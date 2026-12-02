@@ -1,6 +1,6 @@
 # Administração SaaS e Minha conta — NV Hub
 
-Entrega de código local em 2 de dezembro de 2026, baseada nos dois relatórios fornecidos. As alterações anteriores do checkout foram preservadas. Não houve publicação, push, aplicação de migration ou alteração de registros reais.
+Entrega de código em 2 de dezembro de 2026, baseada nos dois relatórios fornecidos. As alterações anteriores do checkout foram preservadas. A entrega inicial foi local; depois, o usuário autorizou aplicação no Supabase, commit, push e deploy de todas as alterações. O registro da publicação está ao final deste documento.
 
 ## Administração SaaS
 
@@ -51,9 +51,23 @@ Antes de ativar a versão, conferir o banco de destino e o histórico real de mi
 | Validação estática de integração | 27 módulos; não comprova execução contra banco |
 | HTTP local sem sessão | 7 rotas retornaram 307 para login |
 | Schema Prisma | Validado com URLs sintéticas, sem conexão |
-| Migration executada e fluxos autenticados em banco | Pendentes |
+| Migrations no Supabase | Três aplicadas; 11 registradas; diff Prisma sem diferenças na conferência posterior |
+| Integração com banco real | Perfil, permissões, evento e auditoria exercitados em transação revertida; nenhum registro sintético remanescente |
+| Fluxos completos no navegador autenticado | Pendentes |
 | Inspeção visual, temas e teclado em 1440/1024/390/360 | Pendentes |
 
 O build padrão com Turbopack falhou dentro da sandbox ao iniciar um processo auxiliar. O build com Webpack passou fora da sandbox. O acesso HTTP local também precisou de execução fora da sandbox. A primeira tentativa no navegador integrado expirou; não há evidência visual das telas autenticadas nesta entrega.
 
 Referências oficiais consultadas, além dos guias locais da versão instalada: [Better Auth 2FA](https://better-auth.com/docs/plugins/2fa), [sessões](https://better-auth.com/docs/concepts/session-management) e [senha](https://better-auth.com/docs/authentication/email-password). O comportamento foi conferido também em `node_modules/better-auth/dist`, versão 1.7.29, e nos guias de Server Actions e rotas do Next instalado.
+
+## Registro da publicação autorizada
+
+Em 2 de dezembro de 2026, as migrations `20261008120000_external_audit_actor`, `20261202120000_security_hardening` e `20261202160000_saas_account` foram ensaiadas com rollback e aplicadas no Supabase configurado para o NV Hub. Um backup privado foi criado antes da aplicação em `backups/nvhub-pre-release-20261202.dump`, excluído do Git e do deploy.
+
+A verificação posterior confirmou o schema Prisma sem diferenças, as 11 migrations concluídas e a preservação das contagens: 7 usuários, 3 empresas, 7 vínculos, 2 clientes, 55 publicações e 221 registros de auditoria. Os estados e comentários das publicações foram preservados; a migration de segurança revogou os links de aprovação anteriores conforme previsto.
+
+A conexão de runtime existente foi validada contra o banco real. Uma transação sintética exercitou perfil, preferências, permissões, eventos e auditoria e foi revertida integralmente. A conferência encontrou 17 tabelas com RLS e nenhum grant nas tabelas verificadas do aplicativo para `anon`, `authenticated` ou `service_role`.
+
+As variáveis de produção da Vercel foram atualizadas para o Supabase verificado e o domínio `https://hub.nvcore.com.br`. O segredo Better Auth existente foi preservado. Um novo login dedicado de runtime não foi criado: a revisão automática rejeitou essa mudança de acesso como fora da autorização de migration/deploy. A conexão existente com papel `postgres` foi mantida; o login restrito continua sendo uma melhoria separada.
+
+O lote incorpora os commits existentes da main remota, preserva a documentação anterior e exclui credenciais, backups e evidências privadas. O build com Webpack e TypeScript e as suítes de segurança, fotos, hooks de Auth e planner passaram após a integração. O limite de uso interrompeu a primeira tentativa antes do push e do deploy; a retomada parte do commit local já conferido.
