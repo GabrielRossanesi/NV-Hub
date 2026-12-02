@@ -59,5 +59,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|(?:icon|file|globe|next|vercel|window)\\.svg$).*)'],
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|apple-icon\\.png$|brand/nv-hub-(?:symbol|logo(?:-dark)?)\\.(?:svg|png)$|(?:icon|file|globe|next|vercel|window)\\.svg$).*)'],
 };

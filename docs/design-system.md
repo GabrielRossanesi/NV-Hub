@@ -18,6 +18,15 @@ O NV Hub é uma ferramenta operacional para uso diário. O Design System prioriz
 
 ## Foundations
 
+### Marca NV Hub
+
+O monograma NV usa formas sólidas douradas (`#D8AA58`) sobre grafite (`#181A20`), com a mesma geometria em todos os tamanhos. O nome usa Geist: NV em peso 700 e Hub em peso 500. A marca não recebe sombras ou efeitos de brilho.
+
+- `components/ui/logo.tsx` centraliza as versões horizontal, compacta e da Sidebar.
+- `public/brand/nv-hub-symbol.svg` é a fonte do símbolo. `nv-hub-logo.svg` e `nv-hub-logo-dark.svg` são exportações para fundos claros e escuros; há versões PNG transparentes. As exportações SVG usam Geist com fallback Arial.
+- `app/icon.svg`, `app/favicon.ico` (16, 32 e 48 px) e `app/apple-icon.png` (180 px) são registrados automaticamente pela convenção de arquivos do Next.js.
+- Após alterar o símbolo, executar `node scripts/generate-brand-assets.mjs` para atualizar as exportações e os favicons.
+
 Os tokens estão em `app/globals.css` e são expostos ao Tailwind CSS 4 por `@theme`.
 
 ### Cores semânticas

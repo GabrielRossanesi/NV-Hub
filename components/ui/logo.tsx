@@ -1,4 +1,4 @@
-import React from 'react';
+import Image from 'next/image';
 
 interface LogoProps {
   className?: string;
@@ -16,50 +16,16 @@ export function LogoIcon({ className = '', size = 'md' }: { className?: string; 
   };
 
   return (
-    <svg
-      viewBox="0 0 100 100"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      className={`${sizeMap[size]} ${className}`}
+    <Image
+      src="/brand/nv-hub-symbol.svg"
+      width={64}
+      height={64}
+      alt=""
       aria-hidden="true"
-    >
-      {/* The Monogram: Distinct N and V Side-by-Side */}
-      {/* N shape: Left leg vertical, diagonal down-right, right leg vertical */}
-      <path
-        d="M25 70 V30 L47 70 V30"
-        stroke="var(--primary)"
-        strokeWidth="9"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        className="transition-all duration-300"
-      />
-
-      {/* V shape: Left leg diagonal down-right, right leg diagonal up-right */}
-      <path
-        d="M51 30 L64 70 L77 30"
-        stroke="var(--primary)"
-        strokeWidth="9"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        className="transition-all duration-300"
-      />
-
-      {/* Core Hub Node */}
-      <circle
-        cx="64"
-        cy="70"
-        r="6.5"
-        fill="var(--surface)"
-        stroke="var(--primary)"
-        strokeWidth="2"
-      />
-      <circle
-        cx="64"
-        cy="70"
-        r="2.5"
-        fill="var(--primary)"
-      />
-    </svg>
+      unoptimized
+      loading="eager"
+      className={`shrink-0 ${sizeMap[size]} ${className}`}
+    />
   );
 }
 
@@ -75,9 +41,9 @@ export function LogoHorizontal({ className = '', iconClassName = '', textClassNa
     <div className={`flex items-center ${textSizeMap[size]} ${className}`}>
       <LogoIcon size={size} className={iconClassName} />
       <div className={`flex flex-col select-none ${textClassName}`}>
-        <div className="flex items-baseline font-bold tracking-tight text-foreground leading-none">
-          <span>NV</span>
-          <span className="text-primary ml-1 font-semibold tracking-wide">Hub</span>
+        <div className="flex items-baseline gap-[0.22em] whitespace-nowrap text-foreground leading-none">
+          <span className="font-bold tracking-[-0.06em]">NV</span>
+          <span className="text-primary font-medium tracking-[-0.035em]">Hub</span>
         </div>
       </div>
     </div>
@@ -87,21 +53,21 @@ export function LogoHorizontal({ className = '', iconClassName = '', textClassNa
 export function LogoSidebar({ className = '', isCollapsed = false }: { className?: string; isCollapsed?: boolean }) {
   if (isCollapsed) {
     return (
-      <div className={`nv-brand-mark flex h-11 w-11 items-center justify-center rounded-lg ${className}`}>
-        <LogoIcon size="md" />
+      <div className={`flex h-11 w-11 items-center justify-center ${className}`}>
+        <LogoIcon size="lg" className="h-11 w-11" />
       </div>
     );
   }
 
   return (
     <div className={`flex select-none items-center gap-3 ${className}`}>
-      <span className="nv-brand-mark flex h-11 w-11 shrink-0 items-center justify-center rounded-lg">
-        <LogoIcon size="md" />
+      <span className="flex h-11 w-11 shrink-0 items-center justify-center">
+        <LogoIcon size="lg" className="h-11 w-11" />
       </span>
       <div className="nv-sidebar-logo-copy flex min-w-0 flex-col">
-        <div className="flex items-baseline text-base font-bold leading-none tracking-[-0.025em] text-foreground">
-          <span>NV</span>
-          <span className="ml-1 font-semibold tracking-wide text-primary">Hub</span>
+        <div className="flex items-baseline gap-[0.22em] whitespace-nowrap text-base leading-none text-foreground">
+          <span className="font-bold tracking-[-0.06em]">NV</span>
+          <span className="font-medium tracking-[-0.035em] text-primary">Hub</span>
         </div>
       </div>
     </div>
