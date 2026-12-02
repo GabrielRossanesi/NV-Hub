@@ -136,7 +136,7 @@ export async function createClient(data: {
           status: data.commercialStatus,
           archivedAt: data.commercialStatus === 'archived' ? new Date() : null,
           notes: data.notes || null,
-          responsibleUser: (await resolveResponsible(activeOrgId, data.responsibleUser))?.name || null,
+          responsibleUser: (await resolveResponsible(activeOrgId, data.responsibleUser, tx))?.name || null,
         },
       });
 
@@ -221,7 +221,7 @@ export async function updateClient(
           status: data.commercialStatus,
           archivedAt: data.commercialStatus === 'archived' ? new Date() : null,
           notes: data.notes || null,
-          responsibleUser: (await resolveResponsible(activeOrgId, data.responsibleUser))?.name || null,
+          responsibleUser: (await resolveResponsible(activeOrgId, data.responsibleUser, tx))?.name || null,
         },
       });
 

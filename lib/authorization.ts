@@ -2,6 +2,7 @@ import { permissionDecision } from './access-policy';
 import prisma from './prisma';
 import { validateTenantAccess } from './tenant';
 import { getPlanDefaultFeatures, type OperationalFeature } from './organization-policy';
+import type { Prisma } from '@prisma/client';
 
 export async function requireTenantFeature(organizationId: string, feature: OperationalFeature, write = false) {
   const membership = await validateTenantAccess(organizationId);
@@ -13,9 +14,10 @@ export async function requireTenantFeature(organizationId: string, feature: Oper
   return membership;
 }
 
-export async function resolveResponsible(organizationId: string, value?: string) {
+// Inside a transaction, pass its client so the lookup uses the reserved connection.
+export async function resolveResponsible(organizationId: string, value?: string, db: Pick<Prisma.TransactionClient, 'member'> = prisma) {
   if (!value) return null;
-  const members = await prisma.member.findMany({
+  const members = await db.member.findMany({
     where: { organizationId, disabledAt: null, user: { disabledAt: null }, OR: [{ userId: value }, { user: { name: value } }] },
     select: { userId: true, user: { select: { name: true } } },
   });

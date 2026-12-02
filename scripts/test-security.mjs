@@ -24,7 +24,7 @@ function reset() {
     publications: [{ id: 'pA', organizationId: 'A', clientId: 'cA', companyName: 'A', caption: 'Teste', approvalToken: token(), status: 'pending_approval', archivedAt: null, clientComments: null, createdAt: date }],
     sessions: [{ id: 'sA', createdAt: date, userId: 'uA', activeOrganizationId: 'A', expiresAt: new Date(Date.now() + 3600000) }, { id: 'other', createdAt: date, userId: 'uA', activeOrganizationId: 'A', expiresAt: new Date(Date.now() + 3600000) }],
     accounts: [{ userId: 'uA', providerId: 'credential', password: 'old' }],
-    personalEvents: [], auditLogs: [], notes: [], failAudit: false, failReads: false, sessionUser: 'uA', omitPlatformRoleFromAuthSession: false,
+    personalEvents: [], auditLogs: [], notes: [], failAudit: false, failReads: false, sessionUser: 'uA', omitPlatformRoleFromAuthSession: false, enforceSingleConnection: false,
   });
 }
 const user = id => state.users.find(u => u.id === id);
@@ -102,15 +102,23 @@ for (const [model, collection] of Object.entries({ organization: 'organizations'
 }
 db.organizationFeature = { async findUnique({ where }) { return org(where.organizationId)?.features ?? null; } };
 let queue = Promise.resolve();
+let transactionActive = false;
+const transactionMemberFindMany = db.member.findMany;
+db.member.findMany = async args => {
+  if (state.enforceSingleConnection && transactionActive) throw Object.assign(new Error('Query outside the reserved transaction connection'), { code: 'P2028' });
+  return transactionMemberFindMany(args);
+};
 db.$transaction = async operation => {
   let release;
   const previous = queue;
   queue = new Promise(resolve => { release = resolve; });
   await previous;
   const snapshot = structuredClone(state);
-  try { return await operation(db); }
+  const tx = { ...db, member: { ...db.member, findMany: transactionMemberFindMany } };
+  transactionActive = true;
+  try { return await operation(tx); }
   catch (error) { Object.assign(state, snapshot); throw error; }
-  finally { release(); }
+  finally { transactionActive = false; release(); }
 };
 globalThis.__nvhubSecurity = { db, state, getSession: async () => {
   if (!state.sessionUser) return null;
@@ -244,6 +252,50 @@ await test('responsáveis de outra organização são recusados', async () => {
   await denyResult(() => publications.createRealPublication({ ...publicationPayload, responsibleUser: 'uB' }));
   await denyResult(() => clients.createClient({ ...clientPayload, responsibleUser: 'uB' }));
   await assert.rejects(() => tasks.createTask({ title: 'Tarefa', priority: 'medium', responsibleUser: 'uB' }));
+});
+await test('pool de uma conexão reproduz query global dentro da transação', async () => {
+  state.enforceSingleConnection = true;
+  await assert.rejects(() => serializable(() => db.member.findMany({ where: { organizationId: 'A' } })), error => error.code === 'P2028');
+});
+for (const responsibleUser of ['uA', 'Pessoa A']) await test(`cadastro com responsável por ${responsibleUser === 'uA' ? 'ID' : 'nome'} usa a conexão da transação`, async () => {
+  state.enforceSingleConnection = true;
+  const result = await clients.createClient({ ...clientPayload, responsibleUser });
+  assert.equal(result.success, true, result.error);
+  assert.equal(result.data.responsibleUser, 'Pessoa A');
+  assert.equal(state.clients.length, 3);
+  assert.equal(state.auditLogs.length, 1);
+  assert.equal(state.auditLogs[0].action, 'CLIENT_CREATED');
+});
+await test('edição com responsável usa a conexão da transação e preserva auditoria', async () => {
+  state.enforceSingleConnection = true;
+  const result = await clients.updateClient('cA', { ...clientPayload, responsibleUser: 'Pessoa A' });
+  assert.equal(result.success, true, result.error);
+  assert.equal(result.data.responsibleUser, 'Pessoa A');
+  assert.equal(state.auditLogs.at(-1).action, 'CLIENT_UPDATED');
+});
+await test('pool único mantém responsável opcional e valida escopo e ambiguidade', async () => {
+  state.enforceSingleConnection = true;
+  const result = await clients.createClient(clientPayload);
+  assert.equal(result.success, true, result.error);
+  assert.equal(result.data.responsibleUser, '');
+  for (const operation of [clients.createClient, data => clients.updateClient('cA', data)]) {
+    const before = JSON.stringify({ clients: state.clients, audit: state.auditLogs });
+    await denyResult(() => operation({ ...clientPayload, responsibleUser: 'uB' }));
+    user('uB').name = 'Pessoa A';
+    await denyResult(() => operation({ ...clientPayload, responsibleUser: 'uB' }));
+    state.members.push({ id: 'ambiguous', userId: 'uB', organizationId: 'A', role: 'member' });
+    await denyResult(() => operation({ ...clientPayload, responsibleUser: 'Pessoa A' }));
+    state.members.pop();
+    assert.equal(JSON.stringify({ clients: state.clients, audit: state.auditLogs }), before);
+  }
+});
+await test('falha na auditoria reverte cliente com responsável em pool único', async () => {
+  state.enforceSingleConnection = true; state.failAudit = true;
+  const before = JSON.stringify(state.clients);
+  await denyResult(() => clients.createClient({ ...clientPayload, responsibleUser: 'uA' }));
+  await denyResult(() => clients.updateClient('cA', { ...clientPayload, responsibleUser: 'uA' }));
+  assert.equal(JSON.stringify(state.clients), before);
+  assert.equal(state.auditLogs.length, 0);
 });
 for (const feature of ['clients', 'tasks', 'publications']) await test(`feature ${feature}: bloqueia consulta, criação, arquivo e restauração`, async () => {
   org('A').features[feature] = false;
