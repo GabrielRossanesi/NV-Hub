@@ -24,7 +24,7 @@ function reset() {
     publications: [{ id: 'pA', organizationId: 'A', clientId: 'cA', companyName: 'A', caption: 'Teste', approvalToken: token(), status: 'pending_approval', archivedAt: null, clientComments: null, createdAt: date }],
     sessions: [{ id: 'sA', createdAt: date, userId: 'uA', activeOrganizationId: 'A', expiresAt: new Date(Date.now() + 3600000) }, { id: 'other', createdAt: date, userId: 'uA', activeOrganizationId: 'A', expiresAt: new Date(Date.now() + 3600000) }],
     accounts: [{ userId: 'uA', providerId: 'credential', password: 'old' }],
-    personalEvents: [], auditLogs: [], notes: [], failAudit: false, failReads: false, sessionUser: 'uA',
+    personalEvents: [], auditLogs: [], notes: [], failAudit: false, failReads: false, sessionUser: 'uA', omitPlatformRoleFromAuthSession: false,
   });
 }
 const user = id => state.users.find(u => u.id === id);
@@ -114,7 +114,9 @@ db.$transaction = async operation => {
 };
 globalThis.__nvhubSecurity = { db, state, getSession: async () => {
   if (!state.sessionUser) return null;
-  return { user: user(state.sessionUser), session: { ...state.sessions.find(s => s.userId === state.sessionUser), expiresAt: new Date(Date.now() + 3600000) } };
+  const sessionUser = { ...user(state.sessionUser) };
+  if (state.omitPlatformRoleFromAuthSession) delete sessionUser.platformRole;
+  return { user: sessionUser, session: { ...state.sessions.find(s => s.userId === state.sessionUser), expiresAt: new Date(Date.now() + 3600000) } };
 } };
 const asUrl = code => `data:text/javascript;base64,${Buffer.from(code).toString('base64')}`;
 const mocks = new Map([
@@ -485,7 +487,7 @@ await test('suporte do administrador grava com identidade real auditada', async 
   assert.equal(state.auditLogs.at(-1).userId, 'uA'); assert.match(state.auditLogs.at(-1).action, /SIMULACAO_OPERADOR/);
 });
 await test('suporte do operador bloqueia criar e alterar equipe antes de qualquer escrita', async () => {
-  privilege(); await support.startCompanySupport('B');
+  privilege(); state.omitPlatformRoleFromAuthSession = true; await support.startCompanySupport('B');
   const before = JSON.stringify({ users: state.users, members: state.members, events: state.personalEvents, audit: state.auditLogs });
   assert.equal((await teamAccess.requireTeam('B')).platform, true);
   assert.equal((await administration.getTeamDirectory()).readOnly, true);

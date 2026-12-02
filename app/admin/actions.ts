@@ -21,8 +21,8 @@ export async function getSaasOverview() {
   return { organizations: organizations.map(org => ({ ...org, archivedAt: org.archivedAt?.toISOString() ?? null })), users, members, updatedAt: new Date().toISOString() };
 }
 export async function getUserDirectory(organizationId?: string) {
+  const access = organizationId ? await requireTeam(organizationId) : null;
   if (!organizationId) await requirePlatform('users');
-  else await requireTeam(organizationId);
   const users = await prisma.user.findMany({
     where: organizationId ? { memberships: { some: { organizationId } } } : undefined,
     select: { id: true, name: true, email: true, platformRole: true, mustChangePassword: true, disabledAt: true, profileVersion: true,
@@ -30,7 +30,7 @@ export async function getUserDirectory(organizationId?: string) {
         select: { id: true, role: true, disabledAt: true, version: true, permissionOverrides: true, permissionLocks: true, delegations: true, organizationId: true,
           organization: { select: { name: true, planId: true, isActive: true, archivedAt: true, features: true } } } } }, orderBy: { name: 'asc' },
   });
-  const session = await getSession();
+  const session = access?.session ?? await getSession();
   const organizations = await prisma.organization.findMany({ where: organizationId ? { id: organizationId } : undefined, select: { id: true, name: true }, orderBy: { name: 'asc' } });
   return { readOnly: !!organizationId && session!.user.platformRole === 'operator' && session!.session.supportOrganizationId === organizationId, executorId: session!.user.id, organizations, users: users.map(user => ({ ...user, disabledAt: user.disabledAt?.toISOString() ?? null, memberships: user.memberships.map(member => ({
     ...member, disabledAt: member.disabledAt?.toISOString() ?? null,
