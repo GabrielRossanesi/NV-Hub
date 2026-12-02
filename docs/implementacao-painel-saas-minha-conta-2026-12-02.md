@@ -53,10 +53,10 @@ Antes de ativar a versão, conferir o banco de destino e o histórico real de mi
 | Schema Prisma | Validado com URLs sintéticas, sem conexão |
 | Migrations no Supabase | Três aplicadas; 11 registradas; diff Prisma sem diferenças na conferência posterior |
 | Integração com banco real | Perfil, permissões, evento e auditoria exercitados em transação revertida; nenhum registro sintético remanescente |
-| Fluxos completos no navegador autenticado | Validação parcial realizada posteriormente com operador e MFA; ver relatório autenticado abaixo |
-| Inspeção visual, temas e teclado em 1440/1024/390/360 | Larguras e teclado conferidos posteriormente; temas aplicados e gravações ainda dependem das autorizações registradas no relatório autenticado |
+| Fluxos completos no navegador autenticado | Validação com operador e administrador, nome/preferências temporários e restauração concluída; ver relatório autenticado abaixo |
+| Inspeção visual, temas e teclado em 1440/1024/390/360 | Larguras, teclado, temas aplicados, gravações e restauração conferidos posteriormente; cobertura detalhada no relatório autenticado |
 
-O build padrão com Turbopack falhou dentro da sandbox ao iniciar um processo auxiliar. O build com Webpack passou fora da sandbox. O acesso HTTP local também precisou de execução fora da sandbox. A primeira tentativa no navegador integrado expirou; não há evidência visual das telas autenticadas nesta entrega.
+O build padrão com Turbopack falhou dentro da sandbox ao iniciar um processo auxiliar. O build com Webpack passou fora da sandbox. O acesso HTTP local também precisou de execução fora da sandbox. A primeira tentativa no navegador integrado expirou; a evidência visual autenticada foi obtida posteriormente no Opera e está no relatório vinculado abaixo.
 
 Referências oficiais consultadas, além dos guias locais da versão instalada: [Better Auth 2FA](https://better-auth.com/docs/plugins/2fa), [sessões](https://better-auth.com/docs/concepts/session-management) e [senha](https://better-auth.com/docs/authentication/email-password). O comportamento foi conferido também em `node_modules/better-auth/dist`, versão 1.7.29, e nos guias de Server Actions e rotas do Next instalado.
 
@@ -77,3 +77,5 @@ Na retomada, o commit da implementação e o registro da migration foram enviado
 No domínio de produção, `/` e `/login` responderam 200, sete rotas internas redirecionaram para o login, `/api/auth/get-session` respondeu 200 com sessão nula sem cookies e 12 arquivos estáticos responderam com sucesso. O Supabase foi reconferido: as 11 migrations e as contagens permaneceram corretas. As suítes passaram novamente: 94 cenários de segurança, 7 casos de foto, 8 casos dos hooks de Auth e planner.
 
 Limites daquela conferência de publicação: o navegador local estava indisponível, impedindo a inspeção visual autenticada naquele momento. Um teste de login sintético em produção foi rejeitado pela revisão automática por gerar estado de autenticação e não foi executado. Na etapa posterior, o usuário concluiu o MFA e autorizou a validação visual. Os resultados, correções e pendências atuais estão em [Validação autenticada em produção](validacao-autenticada-producao-2026-12-02.md).
+
+A sequência autenticada foi concluída após a promoção autorizada do titular: matriz positiva, alterações temporárias de nome e preferências com restauração exata conferida no Supabase, temas, entrada pela Visão SaaS e toasts de sucesso/erro em desktop e mobile. O commit `245a52b` adiciona as notificações e corrige a autorização da página inicial administrativa. As contagens e as 11 migrations permaneceram corretas. Os limites da cobertura estão explicitados no relatório autenticado.

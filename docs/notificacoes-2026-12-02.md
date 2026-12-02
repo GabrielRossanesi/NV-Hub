@@ -36,3 +36,5 @@ O papel de plataforma usado para validar preferências passou a vir da conta con
 Perfil e preferências agora retornam resultados estruturados para erros esperados. Isso permite informar conflitos e validações ao usuário em produção, preservando a mensagem genérica para falhas do banco, em vez de apresentar a mensagem técnica React 441.
 
 Validação automatizada: `npm run test:security`, `npm run test:notifications`, lint e build com Webpack. A evidência de navegação autenticada fica em `validacao-autenticada-producao-2026-12-02.md`.
+
+A validação autenticada foi concluída em produção: indicador e sucesso em desktop e 360 px, erro de conflito em 1440 e 360 px, dispensa manual, ausência de indicador remanescente e restauração exata de nome e preferências. O teste mobile usa emulação no Opera; teclado virtual e aparelho físico não foram exercitados.
