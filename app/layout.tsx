@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
-import Script from "next/script";
 import { headers } from "next/headers";
 import "./globals.css";
 import "./mobile.css";
@@ -29,7 +28,16 @@ const sidebarPreferenceStorageKey = isDatabaseDataMode
   ? "nv-hub-ui-storage-v1"
   : "hub-power-ponto-storage";
 
-const sidebarPreferenceBootstrap = `
+const uiPreferenceBootstrap = `
+try {
+  const theme = localStorage.getItem("hub-theme");
+  const dark = theme === "system"
+    ? window.matchMedia("(prefers-color-scheme: dark)").matches
+    : theme !== "light";
+  document.documentElement.classList.toggle("dark", dark);
+} catch {
+  document.documentElement.classList.add("dark");
+}
 try {
   const persisted = JSON.parse(localStorage.getItem(${JSON.stringify(sidebarPreferenceStorageKey)}) || "null");
   document.documentElement.dataset.sidebarCollapsed = String(persisted?.state?.isSidebarCollapsed === true);
@@ -51,10 +59,10 @@ export default async function RootLayout({
       suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
+      <head>
+        <script id="ui-preference-bootstrap" nonce={nonce} dangerouslySetInnerHTML={{ __html: uiPreferenceBootstrap }} />
+      </head>
       <body className="min-h-full flex flex-col bg-background text-foreground">
-        <Script id="sidebar-preference-bootstrap" strategy="beforeInteractive" nonce={nonce}>
-          {sidebarPreferenceBootstrap}
-        </Script>
         <ThemeProvider>
           {children}
           <Notifications />

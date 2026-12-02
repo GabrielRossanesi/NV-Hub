@@ -20,12 +20,13 @@ O NV Hub é uma ferramenta operacional para uso diário. O Design System prioriz
 
 ### Marca NV Hub
 
-O monograma NV usa formas sólidas douradas (`#D8AA58`) sobre grafite (`#181A20`), com a mesma geometria em todos os tamanhos. O nome usa Geist: NV em peso 700 e Hub em peso 500. A marca não recebe sombras ou efeitos de brilho.
+O monograma NV mantém a mesma geometria em todos os tamanhos. No tema escuro, usa dourado (`#D8AA58`) sobre grafite (`#181A20`); no claro, dourado escuro (`#925D12`) sobre fundo claro (`#F4E8D4`). O nome usa Geist: NV em peso 700 e Hub em peso 500. A marca não recebe sombras ou efeitos de brilho.
 
-- `components/ui/logo.tsx` centraliza as versões horizontal, compacta e da Sidebar.
-- `public/brand/nv-hub-symbol.svg` é a fonte do símbolo. `nv-hub-logo.svg` e `nv-hub-logo-dark.svg` são exportações para fundos claros e escuros; há versões PNG transparentes. As exportações SVG usam Geist com fallback Arial.
+- `lib/brand.json` centraliza geometria e cores das exportações. `components/ui/logo.tsx` renderiza SVG inline com `--brand-mark-background` e `--primary`: a mudança acompanha a classe de tema no mesmo frame, sem download, estado local ou transição de cor.
+- As versões horizontal, compacta e da Sidebar usam o mesmo símbolo. `nv-hub-symbol-light.svg` e `nv-hub-symbol.svg` são exportações para os temas claro e escuro. `nv-hub-logo.svg` e `nv-hub-logo-dark.svg` são as marcas completas; há versões PNG transparentes. As exportações SVG usam Geist com fallback Arial.
 - `app/icon.svg`, `app/favicon.ico` (16, 32 e 48 px) e `app/apple-icon.png` (180 px) são registrados automaticamente pela convenção de arquivos do Next.js.
-- Após alterar o símbolo, executar `node scripts/generate-brand-assets.mjs` para atualizar as exportações e os favicons.
+- Após alterar `lib/brand.json`, executar `node scripts/generate-brand-assets.mjs` para atualizar as exportações e os favicons. Preferências de tema/menu são aplicadas imediatamente e restauradas se a gravação falhar.
+- Um script síncrono no `<head>`, com o nonce da CSP, restaura tema e estado do menu antes de renderizar o corpo, evitando a troca visual inicial na recarga.
 
 Os tokens estão em `app/globals.css` e são expostos ao Tailwind CSS 4 por `@theme`.
 

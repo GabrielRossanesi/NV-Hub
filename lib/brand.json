@@ -1,0 +1,10 @@
+{
+  "paths": [
+    "M8 44V20h6l10 14V20h6v24h-6L14 30v14H8Z",
+    "M32 20h7l5 16 5-16h7l-9 24h-6L32 20Z"
+  ],
+  "colors": {
+    "light": { "background": "#F4E8D4", "foreground": "#925D12" },
+    "dark": { "background": "#181A20", "foreground": "#D8AA58" }
+  }
+}

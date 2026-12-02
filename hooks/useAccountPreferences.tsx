@@ -36,16 +36,19 @@ export function AccountPreferencesProvider({ initial, children }: { initial?: Ac
   async function save(patch: Partial<AccountPreferences>) {
     if (pending.current) throw new Error('Aguarde a preferência anterior ser salva.');
     pending.current = true; setSaving(true); setError('');
-    const next = { ...current.current, ...patch };
+    const previous = current.current;
+    const next = { ...previous, ...patch };
     const finish = notify.saving();
     try {
+      // Theme and navigation respond immediately, even while persistence is slow.
+      apply(next);
       if (isDatabaseDataMode) {
         const result = await savePersonalPreferences(next);
         if (!result.success) throw new Error(result.error);
       }
-      apply(next);
       notify.success('Preferências salvas.');
     } catch (error) {
+      apply(previous);
       const message = notificationMessage(error, 'Não foi possível salvar a preferência.');
       notify.error(message);
       setError(message); throw new Error(message);

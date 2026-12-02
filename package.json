@@ -13,6 +13,7 @@
     "test:client-ads": "node scripts/test-client-ads.mjs",
     "test:profile-photo": "node scripts/test-profile-photo.mjs",
     "test:account-auth": "node scripts/test-account-auth-hooks.mjs",
+    "test:ui-preferences": "node scripts/test-ui-preferences.mjs",
     "test:planner": "node scripts/test-planner.mjs",
     "test:homolog-guards": "node scripts/test-homolog-guards.mjs",
     "homolog:inventory": "node scripts/homologacao.mjs inventory",

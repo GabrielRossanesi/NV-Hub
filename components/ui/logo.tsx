@@ -1,4 +1,4 @@
-import Image from 'next/image';
+import brand from '../../lib/brand.json';
 
 interface LogoProps {
   className?: string;
@@ -7,25 +7,28 @@ interface LogoProps {
   size?: 'sm' | 'md' | 'lg' | 'xl';
 }
 
-export function LogoIcon({ className = '', size = 'md' }: { className?: string; size?: LogoProps['size'] }) {
+export function LogoIcon({ className = '', size = 'md' }: { className?: string; size?: LogoProps['size'] | 'sidebar' }) {
   const sizeMap = {
     sm: 'h-6 w-6',
     md: 'h-9 w-9',
     lg: 'h-12 w-12',
     xl: 'h-16 w-16',
+    sidebar: 'h-11 w-11',
   };
 
   return (
-    <Image
-      src="/brand/nv-hub-symbol.svg"
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 64 64"
       width={64}
       height={64}
-      alt=""
       aria-hidden="true"
-      unoptimized
-      loading="eager"
-      className={`shrink-0 ${sizeMap[size]} ${className}`}
-    />
+      focusable="false"
+      className={`nv-logo-symbol shrink-0 ${sizeMap[size]} ${className}`}
+    >
+      <rect width="64" height="64" rx="15" fill="var(--brand-mark-background)" />
+      {brand.paths.map(path => <path key={path} d={path} fill="var(--primary)" />)}
+    </svg>
   );
 }
 
@@ -54,7 +57,7 @@ export function LogoSidebar({ className = '', isCollapsed = false }: { className
   if (isCollapsed) {
     return (
       <div className={`flex h-11 w-11 items-center justify-center ${className}`}>
-        <LogoIcon size="lg" className="h-11 w-11" />
+        <LogoIcon size="sidebar" />
       </div>
     );
   }
@@ -62,7 +65,7 @@ export function LogoSidebar({ className = '', isCollapsed = false }: { className
   return (
     <div className={`flex select-none items-center gap-3 ${className}`}>
       <span className="flex h-11 w-11 shrink-0 items-center justify-center">
-        <LogoIcon size="lg" className="h-11 w-11" />
+        <LogoIcon size="sidebar" />
       </span>
       <div className="nv-sidebar-logo-copy flex min-w-0 flex-col">
         <div className="flex items-baseline gap-[0.22em] whitespace-nowrap text-base leading-none text-foreground">
