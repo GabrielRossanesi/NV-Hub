@@ -27,6 +27,7 @@ import Table, { TableHeader, TableBody, TableRow, TableHead, TableCell } from '.
 import EmptyState from '../../../components/ui/empty-state';
 import DatePicker from '../../../components/ui/date-picker';
 import { SetupProgressModal, SetupIndicator } from '../../../components/ui/setup-progress-modal';
+import ClientAds from '../../../components/clients/client-ads';
 import { isDatabaseDataMode } from '../../../lib/data-mode';
 import { getClientProfileDbData, getTenantMembers } from '../actions';
 import { createTask, updateTask } from '../../tarefas/actions';
@@ -101,7 +102,7 @@ export default function ClientProfilePage() {
     if (typeof window !== 'undefined') {
       const searchParams = new URLSearchParams(window.location.search);
       const tab = searchParams.get('tab');
-      if (tab && ['dados', 'financeiro', 'onboarding', 'publicacoes', 'tarefas', 'historico'].includes(tab)) {
+      if (tab && ['dados', 'trafego', 'financeiro', 'onboarding', 'publicacoes', 'tarefas', 'historico'].includes(tab)) {
         // eslint-disable-next-line react-hooks/set-state-in-effect
         setActiveTab(tab);
       }
@@ -343,12 +344,17 @@ export default function ClientProfilePage() {
       <Tabs value={activeTab} onValueChange={handleTabChange}>
         <TabsList>
           <TabsTrigger value="dados"><Building2 className="h-3.5 w-3.5 mr-1.5" /> Dados da Empresa</TabsTrigger>
+          <TabsTrigger value="trafego"><ExternalLink className="h-3.5 w-3.5 mr-1.5" /> Tráfego pago</TabsTrigger>
           <TabsTrigger value="financeiro"><CreditCard className="h-3.5 w-3.5 mr-1.5" /> Financeiro &amp; Contratos</TabsTrigger>
           <TabsTrigger value="onboarding"><UserPlus className="h-3.5 w-3.5 mr-1.5" /> Onboarding Checklist</TabsTrigger>
           <TabsTrigger value="publicacoes"><ImageIcon className="h-3.5 w-3.5 mr-1.5" /> Redes Sociais</TabsTrigger>
           <TabsTrigger value="tarefas"><CheckSquare className="h-3.5 w-3.5 mr-1.5" /> Tarefas ({clientTasks.length})</TabsTrigger>
           <TabsTrigger value="historico"><History className="h-3.5 w-3.5 mr-1.5" /> Histórico</TabsTrigger>
         </TabsList>
+
+        <TabsContent value="trafego">
+          <ClientAds key={`${client.organizationId}:${clientId}`} clientId={clientId} databaseMode={isDatabaseMode} />
+        </TabsContent>
 
         {/* Tab 1: CRM Details */}
         <TabsContent value="dados">

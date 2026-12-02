@@ -1,0 +1,119 @@
+import type { AdCredentials, AdProvider, AdReport, CampaignMetric } from './ads-types';
+
+type Row = Record<string, unknown>;
+const row = (value: unknown): Row => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
+const str = (value: unknown) => typeof value === 'string' ? value : '';
+function number(value: unknown) {
+  if (value === undefined || value === null) return 0;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < 0) throw new Error('A plataforma retornou métricas inválidas.');
+  return parsed;
+}
+function integer(value: unknown) {
+  const parsed = number(value);
+  if (!Number.isSafeInteger(parsed)) throw new Error('A plataforma retornou uma contagem inválida.');
+  return parsed;
+}
+async function request(url: string, init: RequestInit = {}) {
+  let response: Response;
+  try { response = await fetch(url, { ...init, cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(25_000) }); }
+  catch { throw new Error('A plataforma não respondeu. Tente sincronizar novamente.'); }
+  if (!response.ok) {
+    // Never surface provider bodies: they may include credentials or request payloads.
+    if ([401, 403].includes(response.status)) throw new Error('Acesso recusado. Verifique as credenciais e as permissões da conta.');
+    if (response.status === 429) throw new Error('Limite da plataforma atingido. Aguarde antes de tentar novamente.');
+    throw new Error(`Não foi possível consultar a plataforma (HTTP ${response.status}). Verifique o ID da conta e a configuração da API.`);
+  }
+  try { return await response.json() as unknown; }
+  catch { throw new Error('Resposta inválida da plataforma. Tente novamente.'); }
+}
+export function reportingPeriod(timezone: string, now = new Date()) {
+  // Same 30 complete civil days in the ad account's timezone for both providers.
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now);
+  const part = (type: string) => parts.find(p => p.type === type)!.value;
+  const today = new Date(`${part('year')}-${part('month')}-${part('day')}T00:00:00Z`);
+  return { periodStart: new Date(today.getTime() - 30 * 86400000).toISOString().slice(0, 10), periodEnd: new Date(today.getTime() - 86400000).toISOString().slice(0, 10) };
+}
+export function parseGoogleCampaign(value: unknown): CampaignMetric {
+  const record = row(value), campaign = row(record.campaign), metrics = row(record.metrics);
+  return { externalId: str(campaign.id), name: str(campaign.name), status: str(campaign.status),
+    spend: number(metrics.costMicros) / 1e6, clicks: integer(metrics.clicks), impressions: integer(metrics.impressions), conversions: number(metrics.conversions) };
+}
+export function parseMetaCampaign(value: unknown, insight: unknown): CampaignMetric {
+  const campaign = row(value), metrics = row(insight);
+  const actions = Array.isArray(metrics.actions) ? metrics.actions.map(row) : [];
+  const lead = ['lead', 'onsite_conversion.lead_grouped', 'offsite_conversion.fb_pixel_lead'].map(type => actions.find(action => action.action_type === type)).find(Boolean);
+  return { externalId: str(campaign.id), name: str(campaign.name), status: str(campaign.effective_status) || str(campaign.status),
+    spend: number(metrics.spend), clicks: integer(metrics.clicks), impressions: integer(metrics.impressions), conversions: number(lead?.value) };
+}
+async function googleReport(accountId: string, credentials: AdCredentials): Promise<AdReport> {
+  const version = process.env.GOOGLE_ADS_API_VERSION || 'v26';
+  if (!/^v\d+$/.test(version)) throw new Error('Versão da API Google inválida no servidor.');
+  const token = row(await request('https://oauth2.googleapis.com/token', { method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: credentials.clientId!, client_secret: credentials.clientSecret!, refresh_token: credentials.refreshToken!, grant_type: 'refresh_token' }) }));
+  if (!str(token.access_token)) throw new Error('O Google não concedeu acesso. Gere uma nova autorização.');
+  const headers: Record<string, string> = { Authorization: `Bearer ${token.access_token}`, 'developer-token': credentials.developerToken!, 'Content-Type': 'application/json' };
+  if (credentials.loginCustomerId) headers['login-customer-id'] = credentials.loginCustomerId;
+  const search = async (query: string) => {
+    const data = await request(`https://googleads.googleapis.com/${version}/customers/${accountId}/googleAds:searchStream`, { method: 'POST', headers, body: JSON.stringify({ query }) });
+    if (!Array.isArray(data)) throw new Error('Resposta inválida do Google Ads.');
+    return data.flatMap(batch => Array.isArray(row(batch).results) ? row(batch).results as unknown[] : []);
+  };
+  const customer = row(row((await search('SELECT customer.id, customer.descriptive_name, customer.currency_code, customer.time_zone FROM customer LIMIT 1'))[0]).customer);
+  const currency = str(customer.currencyCode), timezone = str(customer.timeZone);
+  if (!/^[A-Z]{3}$/.test(currency) || !timezone) throw new Error('Não foi possível identificar a moeda e o fuso da conta.');
+  const period = reportingPeriod(timezone);
+  const [inventory, metrics] = await Promise.all([
+    search("SELECT campaign.id, campaign.name, campaign.status FROM campaign WHERE campaign.status != 'REMOVED'"),
+    search(`SELECT campaign.id, campaign.name, campaign.status, metrics.cost_micros, metrics.clicks, metrics.impressions, metrics.conversions FROM campaign WHERE segments.date BETWEEN '${period.periodStart}' AND '${period.periodEnd}'`),
+  ]);
+  const merged = new Map(inventory.map(value => { const item = parseGoogleCampaign(value); return [item.externalId, item]; }));
+  for (const value of metrics) { const item = parseGoogleCampaign(value); merged.set(item.externalId, item); }
+  const campaigns = [...merged.values()];
+  return { accountName: str(customer.descriptiveName) || accountId, currency, timezone, ...period, amountDue: null, campaigns };
+}
+async function metaReport(accountId: string, credentials: AdCredentials): Promise<AdReport> {
+  const version = process.env.META_ADS_API_VERSION || 'v27.0';
+  if (!/^v\d+\.0$/.test(version)) throw new Error('Versão da API Meta inválida no servidor.');
+  const root = `https://graph.facebook.com/${version}/act_${accountId}`;
+  const headers = { Authorization: `Bearer ${credentials.accessToken}` };
+  const get = (path: string, params: Record<string, string>) => request(`${root}${path}?${new URLSearchParams(params)}`, { headers });
+  const account = row(await get('', { fields: 'id,name,currency,timezone_name,balance' }));
+  const currency = str(account.currency), timezone = str(account.timezone_name);
+  if (!/^[A-Z]{3}$/.test(currency) || !timezone) throw new Error('Não foi possível identificar a moeda e o fuso da conta.');
+  const period = reportingPeriod(timezone);
+  const list = async (path: string, params: Record<string, string>) => {
+    const items: unknown[] = [];
+    let after = '';
+    for (let page = 0; page < 100; page++) {
+      const data = row(await get(path, { ...params, limit: '500', ...(after ? { after } : {}) }));
+      if (!Array.isArray(data.data)) throw new Error('Resposta inválida da Meta.');
+      items.push(...data.data);
+      const paging = row(data.paging);
+      if (!paging.next) return items;
+      const next = str(row(paging.cursors).after);
+      if (!next || next === after) throw new Error('A Meta retornou uma paginação incompleta. Tente novamente.');
+      after = next;
+    }
+    throw new Error('A conta excedeu o limite de consulta. Nenhum resultado parcial foi salvo.');
+  };
+  const [campaigns, insights] = await Promise.all([
+    list('/campaigns', { fields: 'id,name,status,effective_status' }),
+    list('/insights', { level: 'campaign', fields: 'campaign_id,spend,clicks,impressions,actions', time_range: JSON.stringify({ since: period.periodStart, until: period.periodEnd }) }),
+  ]);
+  const metrics = new Map(insights.map(value => [str(row(value).campaign_id), value]));
+  // Include insight-only campaigns as well, so historical spend is never silently lost.
+  const seen = new Set(campaigns.map(value => str(row(value).id)));
+  for (const insight of insights) if (!seen.has(str(row(insight).campaign_id))) campaigns.push({ id: row(insight).campaign_id, name: `Campanha ${row(insight).campaign_id}`, status: 'UNKNOWN' });
+  return { accountName: str(account.name) || accountId, currency, timezone, ...period,
+    amountDue: account.balance === undefined ? null : number(account.balance) / metaCurrencyOffset(currency),
+    campaigns: campaigns.map(value => parseMetaCampaign(value, metrics.get(str(row(value).id)))) };
+}
+export async function fetchAdReport(provider: AdProvider, accountId: string, credentials: AdCredentials) {
+  return provider === 'google' ? googleReport(accountId, credentials) : metaReport(accountId, credentials);
+}
+
+export function metaCurrencyOffset(currency: string) {
+  return ['CLP', 'COP', 'CRC', 'HUF', 'ISK', 'IDR', 'JPY', 'KRW', 'PYG', 'TWD', 'VND'].includes(currency) ? 1 : 100;
+}

@@ -260,9 +260,93 @@ model Client {
   @@unique([id, organizationId])
   @@index([organizationId, status])
   @@map("client")
+  adConnections   AdConnection[]
+  leadIntake      LeadIntake?
+  capturedLeads   CapturedLead[]
+
 }
 
 // --- Task & TaskNote Models ---
+
+model AdConnection {
+  id             String       @id @default(uuid())
+  organizationId String
+  clientId       String
+  client         Client       @relation(fields: [clientId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  provider       String
+  accountId      String
+  credentials    String
+  revision       Int          @default(0)
+  accountName    String?
+  currency       String?
+  timezone       String?
+  budget         Decimal?     @db.Decimal(18, 2)
+  amountDue      Decimal?     @db.Decimal(18, 2)
+  periodStart    String?
+  periodEnd      String?
+  lastSyncAt     DateTime?
+  lastError      String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  campaigns      AdCampaign[]
+
+  @@unique([organizationId, clientId, provider, accountId])
+  @@unique([organizationId, provider, accountId])
+  @@index([organizationId, clientId])
+  @@map("ad_connection")
+}
+
+model AdCampaign {
+  id           String       @id @default(uuid())
+  connectionId String
+  connection   AdConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  externalId   String
+  name         String
+  status       String
+  spend        Decimal      @db.Decimal(18, 6)
+  impressions  BigInt
+  clicks       BigInt
+  conversions  Float
+
+  @@unique([connectionId, externalId])
+  @@map("ad_campaign")
+}
+
+model LeadIntake {
+  id             String   @id @default(uuid())
+  organizationId String
+  clientId       String
+  client         Client   @relation(fields: [clientId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  keyHash        String   @unique
+  updatedAt      DateTime @updatedAt
+
+  @@unique([clientId, organizationId])
+  @@map("lead_intake")
+}
+
+model CapturedLead {
+  id             String   @id @default(uuid())
+  organizationId String
+  clientId       String
+  client         Client   @relation(fields: [clientId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  externalId     String
+  name           String
+  email          String?
+  phone          String?
+  source         String?
+  medium         String?
+  campaign       String?
+  campaignId     String?
+  content        String?
+  term           String?
+  gclid          String?
+  fbclid         String?
+  createdAt      DateTime @default(now())
+
+  @@unique([organizationId, clientId, externalId])
+  @@index([organizationId, clientId, createdAt])
+  @@map("captured_lead")
+}
 
 model Task {
   id              String       @id @default(uuid())

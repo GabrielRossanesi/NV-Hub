@@ -1,6 +1,9 @@
 import { isDatabaseDataMode } from '../../lib/data-mode';
-import ModuleUnavailable from '../../components/module-unavailable';
 import SandboxPage from './SandboxPage';
-export default function Page() {
-  return isDatabaseDataMode ? <ModuleUnavailable title="Configurações e integrações" /> : <SandboxPage />;
+import CompanySettings from './CompanySettings';
+import { getCompanySettings } from '../clientes/ads-actions';
+export default async function Page() {
+  if (!isDatabaseDataMode) return <SandboxPage />;
+  const settings = await getCompanySettings();
+  return <CompanySettings key={settings.organization.slug} settings={settings} />;
 }
