@@ -108,6 +108,65 @@ Esta retomada não exigiu nova alteração no código do aplicativo nem nova mig
 
 As pendências solicitadas de promoção, validação positiva da matriz, nome, preferências, temas, redirecionamento e toasts foram concluídas. Mobile representa emulação de viewport no Opera, e não teste em aparelho físico ou com teclado virtual de celular.
 
-Cadastro de contas, concessão/revogação de acesso, arquivamento/restauração de empresas, troca de senha e revogação de sessões reais não foram executados no navegador. As ações reais desta rodada se limitaram ao nome e às preferências da própria conta. As proteções desses outros fluxos têm testes automatizados e inspeção dos formulários, o que não equivale a exercitar todas as operações reais em produção.
+A primeira sequência limitou as gravações ao nome e às preferências da própria conta. Posteriormente, o usuário autorizou cadastro de empresas e usuários e arquivamento/restauração com dados sintéticos em produção; essa rodada está detalhada abaixo. Alteração de acesso em vínculos reais, troca de senha e revogação de sessões reais continuam fora da execução no navegador. Testes automatizados e inspeção de formulários não equivalem a exercitar todos esses outros fluxos em produção.
 
 O iframe da barra da Vercel foi bloqueado pela CSP. O conteúdo do NV Hub permaneceu utilizável e a CSP foi preservada. Não foram criadas empresas, usuários ou vínculos de teste no banco de produção.
+
+## Cadastro de empresas em produção — concluído com dados sintéticos
+
+Autorização adicional do titular: testar cadastro de empresas e usuários, arquivamento e restauração em produção, preservar os registros reais e limpar os testes ao final. A validação ocorreu em 2 de dezembro de 2026, na versão `6bfcc0d` publicada no domínio oficial, com a sessão administrativa já verificada por MFA.
+
+Foi criada pela interface desktop a empresa `QA NV Hub Cadastro a7f3`, identificador `qa-nvhub-20261202-a7f3`, plano Pro, com responsável fictício e um proprietário inicial. Os e-mails dos testes usaram exclusivamente o domínio reservado `example.invalid`. O cadastro persistiu após recarga completa e apareceu como Ativa, com um vínculo. O formulário inicialmente manteve Salvar desabilitado enquanto faltavam os dados obrigatórios.
+
+A consulta ao Supabase confirmou a empresa, a configuração de módulos, a identidade do proprietário, seu vínculo `owner` restrito à empresa sintética e uma conta de credencial com hash. A troca de senha ficou obrigatória no primeiro acesso. Nenhuma identidade recebeu papel de plataforma. Não houve envio de e-mail ou uso de dados de contato reais.
+
+## Cadastro de usuários em produção — concluído com dados sintéticos
+
+Na interface emulada de 360 px, foi criado `QA Usuário a7f3`, papel Membro, exclusivamente na empresa de teste. A empresa foi selecionada e conferida antes de salvar. O formulário coube no modal mobile; o cadastro exibiu confirmação e persistiu após recarga.
+
+A listagem filtrada da empresa passou de uma para duas identidades. O banco confirmou exatamente dois usuários novos e dois vínculos no tenant sintético, uma credencial com hash por identidade e troca de senha inicial obrigatória para ambas. Não foram criados operadores nem vínculos em empresas reais. Não foi realizado login com as identidades sintéticas; a obrigatoriedade da troca foi conferida pelo estado persistido, sem afirmar uma validação de seu fluxo de autenticação.
+
+## Arquivamento e restauração em produção — concluído
+
+| Verificação | Resultado observado |
+| --- | --- |
+| Isolamento do alvo | Busca exata exibiu somente a empresa sintética antes de qualquer ação |
+| Arquivamento em 360 px | Confirmar desabilitado sem o nome exato e também com texto incorreto; habilitado com o nome correto |
+| Resultado do arquivamento | Mensagem Empresa arquivada, estado Arquivada e ação Restaurar; Visualizar operação removida |
+| Usuários durante o arquivamento | Proprietário e membro permaneceram cadastrados, com seus vínculos exibidos como Indisponível |
+| Persistência do arquivamento | Banco com `isActive=false`, data e executor do arquivo preenchidos; estado também carregado em outra aba |
+| Restauração em desktop | Confirmação pelo nome exato; mensagem Empresa restaurada; estado Ativa após recarga |
+| Usuários após restaurar | Mesmas duas identidades e vínculos, novamente exibidos como Ativo |
+| Preservação dos dados sintéticos | Plano, configuração de módulos, IDs, papéis, estado dos vínculos e hashes das credenciais idênticos antes, durante e depois do arquivo |
+| Auditoria | `ORGANIZATION_CREATED`, `ORGANIZATION_USER_CREATED`, `ORGANIZATION_ARCHIVED` e `ORGANIZATION_RESTORED`, com o executor administrativo real |
+
+A indisponibilidade foi observada nas listagens e no estado persistido da empresa. Não foi simulado um login de usuário do tenant arquivado. Também não foram criados clientes, tarefas ou publicações dentro do tenant sintético.
+
+## Limpeza e preservação dos registros reais — concluído
+
+Antes dos testes, foram capturados IDs e fingerprints SHA-256 de 335 registros preexistentes em 13 modelos: empresas, módulos, usuários, credenciais, vínculos, clientes, tarefas, observações de tarefas, publicações, convites, fatores MFA, eventos pessoais e auditoria. Nenhuma senha, sessão ou conteúdo real foi incluído no relatório; os fingerprints e IDs de controle ficam em `.homologacao`, excluída do Git e do deploy.
+
+A limpeza usou uma transação serializável com IDs registrados e conferências do slug, nome, e-mails fictícios, data de criação, ausência de papel de plataforma e exclusividade dos vínculos. Também confirmou ausência de sessões, fatores MFA, convites e dados operacionais sintéticos. Foram excluídos somente a empresa de teste e suas duas identidades, com remoção relacionada da configuração de módulos, dos dois vínculos e das duas credenciais. Uma conta com vínculo remanescente em outra empresa impediria a conclusão da limpeza.
+
+| Entidade | Antes | Durante o teste | Ao final |
+| --- | ---: | ---: | ---: |
+| Empresas | 3 | 4 | 3 |
+| Configurações de módulos | 3 | 4 | 3 |
+| Usuários | 7 | 9 | 7 |
+| Credenciais | 7 | 9 | 7 |
+| Vínculos | 7 | 9 | 7 |
+| Clientes | 2 | 2 | 2 |
+| Publicações | 55 | 55 | 55 |
+| Fatores MFA | 1 | 1 | 1 |
+
+A verificação final, às 15:04:37 no fuso de São Paulo, confirmou:
+
+- Os 335 registros preexistentes mantiveram os mesmos fingerprints e nenhum foi removido.
+- Todas as contagens funcionais voltaram à referência, sem empresa, usuário, credencial ou vínculo de teste remanescente.
+- Sessões, MFA e contexto de suporte do administrador ficaram idênticos à referência; nome e preferências da conta também foram preservados.
+- As buscas na interface retornaram zero para a empresa e para as identidades sintéticas. Limpar os filtros mostrou as 3 empresas e 7 identidades originais.
+- As abas voltaram às rotas anteriores: preferências da conta em desktop e Tarefas na aba emulada, sem rascunhos ou filtros de teste.
+
+A trilha legítima das ações foi preservada: quatro novos registros de auditoria e um evento pessoal `TEAM_ACCESS_CREATED` do administrador. Assim, a auditoria passou de 229 para 233 registros e os eventos pessoais de 21 para 22; esse histórico não representa cadastro de teste pendente.
+
+Os quatro fluxos solicitados passaram sem exigir alteração no código ou migration. A cobertura mobile usa emulação de viewport no Opera, e não aparelho físico. Esta rodada não valida cadastro de operadores de plataforma, alteração de permissões em vínculos reais, troca de senha ou revogação de sessões reais.
