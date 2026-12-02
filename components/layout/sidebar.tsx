@@ -179,7 +179,12 @@ export function Sidebar({ isOpen, onClose, triggerRef }: SidebarProps) {
   }, [hasMounted, storedSidebarCollapsed]);
 
   useEffect(() => {
-    if (!isOpen || isDesktop) return;
+    if (!isOpen) return;
+    if (isDesktop) {
+      onClose();
+      document.getElementById('nvhub-sidebar-toggle')?.focus();
+      return;
+    }
 
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -199,7 +204,7 @@ export function Sidebar({ isOpen, onClose, triggerRef }: SidebarProps) {
         panelRef.current.querySelectorAll<HTMLElement>(
           'a[href], button:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
         ),
-      ).filter(element => element.getClientRects().length > 0);
+      ).filter(element => element.tabIndex >= 0 && element.getClientRects().length > 0);
       if (focusableElements.length === 0) return;
 
       const first = focusableElements[0];
@@ -219,7 +224,7 @@ export function Sidebar({ isOpen, onClose, triggerRef }: SidebarProps) {
       document.body.style.overflow = previousOverflow;
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [closeMobileNavigation, isDesktop, isOpen]);
+  }, [closeMobileNavigation, isDesktop, isOpen, onClose]);
 
   const filterMenuItems = (items: MenuItem[]) => items.filter(item => {
     if (item.feature) {
@@ -238,6 +243,10 @@ export function Sidebar({ isOpen, onClose, triggerRef }: SidebarProps) {
     .map(group => ({ ...group, items: filterMenuItems(group.items) }))
     .filter(group => group.items.length > 0);
   const navigationKey = visibleGroups.flatMap(group => group.items.map(item => item.href)).join('|');
+  const activeHref = visibleGroups.flatMap(group => group.items)
+    .reduce((best, { href }) => (
+      href.length > best.length && (pathname === href || pathname?.startsWith(`${href}/`)) ? href : best
+    ), '');
 
   useEffect(() => {
     const nav = navigationRef.current;
@@ -283,12 +292,31 @@ export function Sidebar({ isOpen, onClose, triggerRef }: SidebarProps) {
       entryAnimation?.cancel();
       observer.disconnect();
     };
-  }, [pathname, showCompact, navigationKey]);
+  }, [activeHref, showCompact, navigationKey, isDesktop, isOpen]);
 
   const showTooltip = (element: HTMLElement, label: string) => {
     if (!showCompact) return;
     const rect = element.getBoundingClientRect();
     setNavigationTooltip({ label, top: rect.top + rect.height / 2, left: rect.right + 12 });
+  };
+
+  const updateTooltipAfterScroll = (event: React.UIEvent<HTMLElement>) => {
+    const nav = event.currentTarget;
+    const focused = document.activeElement;
+    if (!(focused instanceof HTMLAnchorElement) || !nav.contains(focused)) {
+      setNavigationTooltip(null);
+      return;
+    }
+
+    const rect = focused.getBoundingClientRect();
+    const bounds = nav.getBoundingClientRect();
+    const top = rect.top + rect.height / 2;
+    const label = focused.getAttribute('aria-label');
+    setNavigationTooltip(current => (
+      current && current.label === label && top >= bounds.top && top <= bounds.bottom
+        ? { label: current.label, top, left: rect.right + 12 }
+        : null
+    ));
   };
 
   return (
@@ -309,12 +337,10 @@ export function Sidebar({ isOpen, onClose, triggerRef }: SidebarProps) {
         aria-modal={!isDesktop && isOpen ? true : undefined}
         aria-hidden={!isDesktop && !isOpen}
         inert={!isDesktop && !isOpen}
-        className={`nv-glass-sidebar fixed inset-y-0 left-0 z-50 flex w-64 flex-col shadow-elevated lg:relative lg:translate-x-0 lg:shadow-none ${
+        className={`nv-sidebar fixed inset-y-0 left-0 z-50 flex w-64 flex-col shadow-elevated lg:relative lg:translate-x-0 lg:shadow-none ${
           isOpen ? 'translate-x-0' : '-translate-x-full'
         } ${showCompact ? 'lg:w-18' : 'lg:w-64'}`}
       >
-        <span className={`nv-brand-signal absolute left-0 top-0 h-0.5 ${showCompact ? 'w-18' : 'w-24'}`} aria-hidden="true" />
-
         <div
           id="nvhub-sidebar-header"
           className="nv-sidebar-header relative flex h-[4.25rem] shrink-0 items-center justify-between gap-2 px-3"
@@ -358,7 +384,7 @@ export function Sidebar({ isOpen, onClose, triggerRef }: SidebarProps) {
           )}
         </div>
 
-        <div id="nvhub-sidebar-workspace" className={`shrink-0 ${showCompact ? 'p-3' : 'px-3 py-4'}`}>
+        <div id="nvhub-sidebar-workspace" className="relative z-10 shrink-0 px-3 pb-3 pt-2">
           <WorkspaceSwitcher
             organizations={organizations}
             currentOrganization={currentOrganization}
@@ -368,7 +394,7 @@ export function Sidebar({ isOpen, onClose, triggerRef }: SidebarProps) {
           />
         </div>
 
-        <nav ref={navigationRef} id="nvhub-sidebar-navigation" aria-label="Módulos" className="nv-sidebar-navigation min-h-0 flex-1 overflow-y-auto" onScroll={() => setNavigationTooltip(null)} onKeyDown={event => { if (event.key === 'Escape') setNavigationTooltip(null); }}>
+        <nav ref={navigationRef} id="nvhub-sidebar-navigation" aria-label="Módulos" className="nv-sidebar-navigation min-h-0 flex-1 overflow-y-auto" onScroll={updateTooltipAfterScroll} onKeyDown={event => { if (event.key === 'Escape') setNavigationTooltip(null); }}>
           <div ref={navigationContentRef} className="nv-sidebar-navigation-content">
             <span ref={activeIndicatorRef} className="nv-sidebar-active-indicator" aria-hidden="true" />
             {visibleGroups.map(group => {
@@ -380,7 +406,7 @@ export function Sidebar({ isOpen, onClose, triggerRef }: SidebarProps) {
                   <div className="space-y-0.5">
                     {group.items.map(item => {
                       const Icon = item.icon;
-                      const isActive = pathname === item.href || pathname?.startsWith(`${item.href}/`) || false;
+                      const isActive = item.href === activeHref;
 
                       return (
                         <div key={item.href} className="group relative">
@@ -397,7 +423,7 @@ export function Sidebar({ isOpen, onClose, triggerRef }: SidebarProps) {
                             className="nv-sidebar-item relative flex h-11 items-center gap-3 text-body-small font-medium"
                           >
                             <span className="nv-sidebar-icon flex h-8 w-8 shrink-0 items-center justify-center rounded-md">
-                              <Icon className="h-5 w-5" aria-hidden="true" />
+                              <Icon className="h-4.5 w-4.5" aria-hidden="true" />
                             </span>
                             <span className="nv-sidebar-label min-w-0 flex-1 truncate" aria-hidden={showCompact}>{item.label}</span>
                             {item.isOperator && (
@@ -414,7 +440,7 @@ export function Sidebar({ isOpen, onClose, triggerRef }: SidebarProps) {
           </div>
         </nav>
 
-        <div id="nvhub-sidebar-account" className="shrink-0 border-t border-border/60 p-3">
+        <div id="nvhub-sidebar-account" className="relative z-10 shrink-0 border-t border-border p-3">
           <AccountMenu
             name={displayUserName}
             role={displayUserRole}

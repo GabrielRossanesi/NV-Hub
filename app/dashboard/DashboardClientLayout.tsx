@@ -6,7 +6,6 @@ import Link from 'next/link';
 import { Lock } from 'lucide-react';
 import Sidebar from '../../components/layout/sidebar';
 import Topbar from '../../components/layout/topbar';
-import AppShellAtmosphere from '../../components/layout/app-shell-atmosphere';
 import AppContentContainer from '../../components/layout/app-content-container';
 import { getPlanDefaultFeatures, useStore } from '../../lib/store';
 import { useMounted } from '../../hooks/useMounted';
@@ -67,8 +66,7 @@ export default function DashboardClientLayout({
       <div className="nv-app-shell relative isolate flex h-dvh w-full overflow-hidden bg-background text-foreground">
         <Sidebar isOpen={sidebarOpen} onClose={closeMobileSidebar} triggerRef={menuButtonRef} />
 
-        <div className="nv-app-workspace relative z-10 flex min-w-0 flex-1 flex-col overflow-hidden">
-          <AppShellAtmosphere />
+        <div inert={sidebarOpen} className="nv-app-workspace relative z-10 flex min-w-0 flex-1 flex-col overflow-hidden">
           <Topbar
             onMenuClick={openMobileSidebar}
             isMobileMenuOpen={sidebarOpen}

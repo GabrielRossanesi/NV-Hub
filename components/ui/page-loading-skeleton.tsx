@@ -18,21 +18,17 @@ export default function PageLoadingSkeleton({
       {variant === 'dashboard' ? (
         <>
           <div className="space-y-4">
-            <div className="space-y-2">
-              <SkeletonBlock className="h-3 w-20" />
-              <SkeletonBlock className="h-5 w-52" />
-            </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4 2xl:gap-4">
+            <SkeletonBlock className="h-5 w-52" />
+            <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border md:grid-cols-4">
               {Array.from({ length: 4 }).map((_, index) => (
-                <div key={index} className="h-28 rounded-lg border border-border bg-surface p-card shadow-subtle">
-                  <SkeletonBlock className="h-3 w-24" />
-                  <SkeletonBlock className="mt-4 h-7 w-16" />
-                  <SkeletonBlock className="mt-2 h-3 w-36" />
+                <div key={index} className="bg-surface p-card">
+                  <SkeletonBlock className="h-4 w-24 max-w-full" />
+                  <SkeletonBlock className="mt-4 h-7 w-12" />
                 </div>
               ))}
             </div>
           </div>
-          <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.55fr)_minmax(19rem,0.85fr)] 2xl:gap-5 2xl:grid-cols-[minmax(0,1.7fr)_minmax(22rem,0.8fr)]">
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
             {[5, 4].map((rows, index) => (
               <div key={index} className="min-h-80 rounded-lg border border-border bg-surface p-card shadow-subtle">
                 <SkeletonBlock className="h-5 w-40" />
@@ -45,14 +41,6 @@ export default function PageLoadingSkeleton({
         </>
       ) : variant === 'table' ? (
         <>
-          <div className="grid grid-cols-2 overflow-hidden rounded-lg border border-border bg-surface md:grid-cols-5">
-            {Array.from({ length: 5 }).map((_, index) => (
-              <div key={index} className="border-b border-r border-border p-4 even:border-r-0 last:col-span-2 last:border-b-0 last:border-r-0 md:col-span-1 md:border-b-0 md:even:border-r md:last:col-span-1 md:last:border-r-0">
-                <SkeletonBlock className="h-3 w-20" />
-                <SkeletonBlock className="mt-3 h-6 w-12" />
-              </div>
-            ))}
-          </div>
           <div className="rounded-lg border border-border bg-surface p-3">
             <SkeletonBlock className="h-10 w-full max-w-md" />
             <div className="mt-3 flex gap-2 border-t border-border pt-3">

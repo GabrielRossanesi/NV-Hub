@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
-import { Plus, Building2, SearchCode, Edit3, Archive, RotateCcw, ArrowRight, SlidersHorizontal, Mail, Phone } from 'lucide-react';
+import { Plus, Building2, SearchCode, Edit3, Archive, RotateCcw, ArrowRight, Mail, Phone } from 'lucide-react';
 import { useTenantStore } from '../../lib/store';
 import { useMounted } from '../../hooks/useMounted';
 import { PageHeader as UIHeader } from '../../components/ui/page-header';
@@ -68,6 +68,11 @@ export default function ClientesPageClient({
   const [statusFilter, setStatusFilter] = useState<ClientFilter>('all');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingClient, setEditingClient] = useState<Client | null>(null);
+  const [archivingClient, setArchivingClient] = useState<Client | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [formError, setFormError] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [feedback, setFeedback] = useState('');
 
   // Form States
   const [nome, setNome] = useState('');
@@ -80,8 +85,7 @@ export default function ClientesPageClient({
   const [observacoes, setObservacoes] = useState('');
 
   // CNPJ search simulation states
-  const [isSearchingCnpj, setIsSearchingCnpj] = useState(false);
-  const [cnpjSearchMessage, setCnpjSearchMessage] = useState('');
+  const [cnpjSearchMessage, setCnpjSearchMessage] = useState<{ text: string; success: boolean } | null>(null);
 
   // Load clients in database mode
   const loadClients = useCallback(async () => {
@@ -89,7 +93,7 @@ export default function ClientesPageClient({
     try {
       setLoadError(null);
       const [fetchedClients, fetchedMembers] = await Promise.all([
-        getClients(true), // Include archived for client-side status filtering
+        getClients(true, true), // Include archived for client-side status filtering
         getTenantMembers(),
       ]);
       setDbClients(fetchedClients);
@@ -109,7 +113,7 @@ export default function ClientesPageClient({
         try {
           setLoadError(null);
           const [fetchedClients, fetchedMembers] = await Promise.all([
-            getClients(true),
+            getClients(true, true),
             getTenantMembers(),
           ]);
           if (active) {
@@ -140,12 +144,14 @@ export default function ClientesPageClient({
   const activeClients = isDatabaseMode ? dbClients : sandboxStore.clients;
 
   // Filter clients locally
+  const search = searchTerm.trim().toLocaleLowerCase('pt-BR');
+  const documentSearch = /^[\d.\-\/\s]+$/.test(search) ? search.replace(/\D/g, '') : '';
   const filteredClients = activeClients.filter((client) => {
     const matchesSearch =
-      client.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      client.companyName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      client.cnpj.replace(/\D/g, '').includes(searchTerm.replace(/\D/g, '')) ||
-      client.email.toLowerCase().includes(searchTerm.toLowerCase());
+      client.name.toLocaleLowerCase('pt-BR').includes(search) ||
+      client.companyName.toLocaleLowerCase('pt-BR').includes(search) ||
+      client.email.toLocaleLowerCase('pt-BR').includes(search) ||
+      Boolean(documentSearch && client.cnpj.replace(/\D/g, '').includes(documentSearch));
 
     // If 'all', hide archived ones in database mode
     const matchesStatus =
@@ -175,33 +181,27 @@ export default function ClientesPageClient({
   // Handle CNPJ search simulation
   const handleCnpjSearch = () => {
     if (!cnpj) {
-      setCnpjSearchMessage('Digite um documento para consultar.');
+      setCnpjSearchMessage({ text: 'Digite um documento para consultar.', success: false });
       return;
     }
 
-    setIsSearchingCnpj(true);
-    setCnpjSearchMessage('');
-
-    setTimeout(() => {
-      const result = sandboxStore.simulateCnpjSearch(cnpj);
-      setIsSearchingCnpj(false);
-
-      if (result) {
-        setEmpresa(result.companyName);
-        setObservacoes(
-          `Endereço: ${result.address}, ${result.city}-${result.state}\n` +
-          `Situação Cadastral: ${result.status}\n` +
-          `Atividade Principal: ${result.activity}\n` +
-          (observacoes ? `\nObservações Adicionais:\n${observacoes}` : '')
-        );
-        setCnpjSearchMessage('Dados preenchidos automaticamente! ✅');
-      } else {
-        setCnpjSearchMessage('Documento inválido ou simulado não encontrado.');
-      }
-    }, 1000);
+    const result = sandboxStore.simulateCnpjSearch(cnpj);
+    if (!result) {
+      setCnpjSearchMessage({ text: 'CNPJ não encontrado na base de teste.', success: false });
+      return;
+    }
+    setEmpresa(result.companyName);
+    setObservacoes(
+      `Endereço: ${result.address}, ${result.city}-${result.state}\n` +
+      `Situação Cadastral: ${result.status}\n` +
+      `Atividade Principal: ${result.activity}\n` +
+      (observacoes ? `\nObservações Adicionais:\n${observacoes}` : '')
+    );
+    setCnpjSearchMessage({ text: 'Dados de teste preenchidos.', success: true });
   };
 
   const handleOpenCreateModal = () => {
+    setFormError('');
     setEditingClient(null);
     setNome('');
     setEmpresa('');
@@ -214,11 +214,12 @@ export default function ClientesPageClient({
     setResponsavel(defaultResponsavel);
     setStatus('lead');
     setObservacoes('');
-    setCnpjSearchMessage('');
+    setCnpjSearchMessage(null);
     setIsModalOpen(true);
   };
 
   const handleOpenEditModal = (client: Client) => {
+    setFormError('');
     setEditingClient(client);
     setNome(client.name);
     setEmpresa(client.companyName);
@@ -228,62 +229,73 @@ export default function ClientesPageClient({
     setResponsavel(client.responsibleUser);
     setStatus(client.commercialStatus);
     setObservacoes(client.notes || '');
-    setCnpjSearchMessage('');
+    setCnpjSearchMessage(null);
     setIsModalOpen(true);
   };
 
-  const handleArchiveClient = async (id: string) => {
-    if (!window.confirm('Tem certeza que deseja arquivar este cliente?')) return;
+  const handleArchiveClient = async () => {
+    if (!archivingClient || isSaving) return;
+    setFormError('');
+    setFeedback('');
+    setIsSaving(true);
     try {
-      setIsLoading(true);
-      const res = await archiveClient(id);
+      const res = await archiveClient(archivingClient.id);
       if (!res.success) {
-        alert(res.error || 'Erro ao arquivar cliente.');
+        setFormError(res.error || 'Não foi possível arquivar o cliente.');
         return;
       }
       await loadClients();
-    } catch (err) {
-      alert(err instanceof Error ? err.message : 'Erro ao arquivar cliente.');
+      setArchivingClient(null);
+      setFeedback('Cliente arquivado.');
+    } catch {
+      setFormError('Não foi possível arquivar o cliente. Tente novamente.');
     } finally {
-      setIsLoading(false);
+      setIsSaving(false);
     }
   };
 
   const handleRestoreClient = async (id: string) => {
+    if (isSaving) return;
+    setActionError('');
+    setFeedback('');
+    setIsSaving(true);
     try {
-      setIsLoading(true);
       const res = await restoreClient(id);
       if (!res.success) {
-        alert(res.error || 'Erro ao restaurar cliente.');
+        setActionError(res.error || 'Não foi possível restaurar o cliente.');
         return;
       }
       await loadClients();
-    } catch (err) {
-      alert(err instanceof Error ? err.message : 'Erro ao restaurar cliente.');
+      setFeedback('Cliente restaurado.');
+    } catch {
+      setActionError('Não foi possível restaurar o cliente. Tente novamente.');
     } finally {
-      setIsLoading(false);
+      setIsSaving(false);
     }
   };
 
   const handleSaveClient = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSaving) return;
+    setFormError('');
+    setFeedback('');
 
     // Validations
     if (!empresa.trim()) {
-      alert('Razão Social / Nome da Empresa é obrigatório.');
+      setFormError('Informe a razão social ou o nome da empresa.');
       return;
     }
     if (!nome.trim()) {
-      alert('Nome do Contato Principal é obrigatório.');
+      setFormError('Informe o nome do contato principal.');
       return;
     }
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      alert('Por favor, informe um e-mail em formato válido.');
+      setFormError('Informe um e-mail válido.');
       return;
     }
 
     if (isDatabaseMode) {
-      setIsLoading(true);
+      setIsSaving(true);
       try {
         const payload = {
           name: nome,
@@ -299,28 +311,29 @@ export default function ClientesPageClient({
         if (editingClient) {
           const res = await updateClient(editingClient.id, payload);
           if (!res.success) {
-            alert(res.error || 'Erro ao atualizar cliente.');
+            setFormError(res.error || 'Não foi possível atualizar o cliente.');
             return;
           }
         } else {
           const res = await createClient(payload);
           if (!res.success) {
-            alert(res.error || 'Erro ao cadastrar cliente.');
+            setFormError(res.error || 'Não foi possível cadastrar o cliente.');
             return;
           }
         }
 
         await loadClients();
         setIsModalOpen(false);
-      } catch (err) {
-        alert(err instanceof Error ? err.message : 'Erro ao salvar cliente.');
+        setFeedback(editingClient ? 'Alterações salvas.' : 'Cliente cadastrado.');
+      } catch {
+        setFormError('Não foi possível salvar o cliente. Tente novamente.');
       } finally {
-        setIsLoading(false);
+        setIsSaving(false);
       }
     } else {
       // Sandbox mode original logic (with fallback validations)
       if (!nome || !empresa || !cnpj || !email) {
-        alert('Nome, empresa, CNPJ e e-mail são obrigatórios no modo sandbox.');
+        setFormError('Informe o nome, a empresa, o CNPJ e o e-mail.');
         return;
       }
 
@@ -336,10 +349,11 @@ export default function ClientesPageClient({
       });
 
       if (!result) {
-        alert('Limite do Plano Atingido! Faça o upgrade do seu plano nas Configurações para continuar.');
+        setFormError('Você atingiu o limite de clientes do plano. Consulte as opções em Configurações.');
         return;
       }
       setIsModalOpen(false);
+      setFeedback('Cliente cadastrado.');
     }
   };
 
@@ -371,15 +385,15 @@ export default function ClientesPageClient({
     <div className="space-y-section" aria-busy={isLoading}>
       <UIHeader
         variant="operational"
-        eyebrow="Carteira comercial"
         title="Clientes"
-        description="Acompanhe contatos, responsáveis e o estágio comercial de cada cliente da organização."
         actions={
           <Button onClick={handleOpenCreateModal} className="gap-2">
             <Plus className="h-4 w-4" aria-hidden="true" /> Novo cliente
           </Button>
         }
       />
+      {feedback && <p role="status" className="rounded-md border border-success/20 bg-success-subtle px-4 py-3 text-body-small text-success">{feedback}</p>}
+      {actionError && <ErrorState compact description={actionError} />}
 
       {loadError && (
         <ErrorState
@@ -389,28 +403,11 @@ export default function ClientesPageClient({
         />
       )}
 
-      <section aria-label="Resumo da carteira" className="overflow-hidden rounded-lg border border-border bg-surface shadow-subtle">
-        <dl className="grid grid-cols-2 md:grid-cols-5">
-          {[
-            { label: 'Na carteira', value: statusCounts.all },
-            { label: 'Ativos', value: statusCounts.active },
-            { label: 'Em onboarding', value: statusCounts.onboarding },
-            { label: 'Leads', value: statusCounts.lead },
-            { label: 'Inativos', value: statusCounts.inactive },
-          ].map((item) => (
-            <div key={item.label} className="min-w-0 border-b border-r border-border px-4 py-3.5 even:border-r-0 last:col-span-2 last:border-b-0 last:border-r-0 md:col-span-1 md:border-b-0 md:even:border-r md:last:col-span-1 md:last:border-r-0">
-              <dt className="truncate text-caption font-semibold uppercase tracking-[0.12em] text-foreground-muted">{item.label}</dt>
-              <dd className="mt-1.5 font-mono text-xl font-semibold tabular-nums text-foreground">{item.value}</dd>
-            </div>
-          ))}
-        </dl>
-      </section>
-
       <TableToolbar
         search={
           <SearchInput
             label="Buscar clientes"
-            placeholder={isDatabaseMode ? 'Buscar por nome, empresa ou documento' : 'Buscar por nome, empresa ou CNPJ'}
+            placeholder={isDatabaseMode ? 'Nome, e-mail ou documento' : 'Nome, e-mail ou CNPJ'}
             value={searchTerm}
             onChange={event => setSearchTerm(event.target.value)}
             onClear={() => setSearchTerm('')}
@@ -418,36 +415,34 @@ export default function ClientesPageClient({
         }
         resultSummary={
           <span aria-live="polite">
-            <strong className="font-mono font-semibold tabular-nums text-foreground">{filteredClients.length}</strong>
-            {' '}de {statusFilter === 'all' ? statusCounts.all : statusCounts[statusFilter]}
+            <strong className="font-semibold tabular-nums text-foreground">{filteredClients.length}</strong>
+            {filteredClients.length === 1 ? ' cliente encontrado' : ' clientes encontrados'}
           </span>
         }
         filters={
           <>
-            <SlidersHorizontal className="h-4 w-4 shrink-0 text-foreground-muted" aria-hidden="true" />
-            <span className="shrink-0 text-label font-semibold text-foreground-secondary">Status</span>
-            <div className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-0.5">
+            <div role="group" aria-label="Status comercial" className="flex min-w-0 flex-wrap gap-1.5">
               {statusFiltersList.map((statusKey) => (
                 <button
                   key={statusKey}
                   type="button"
                   aria-pressed={statusFilter === statusKey}
                   onClick={() => setStatusFilter(statusKey)}
-                  className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-label font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 ${
+                  className={`inline-flex min-h-9 items-center gap-1.5 rounded-md border px-2.5 text-label font-medium transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary ${
                     statusFilter === statusKey
                       ? 'border-primary/25 bg-primary-subtle text-primary'
-                      : 'border-border bg-surface-subtle text-foreground-muted hover:border-border-strong hover:text-foreground'
+                      : 'border-transparent text-foreground-secondary hover:border-border hover:bg-surface-subtle'
                   }`}
                 >
                   {clientStatusLabels[statusKey]}
-                  <span className="font-mono text-[0.625rem] tabular-nums opacity-75">{statusCounts[statusKey]}</span>
+                  <span className="text-caption tabular-nums">{statusCounts[statusKey]}</span>
                 </button>
               ))}
             </div>
             {hasActiveFilters && (
-              <Button type="button" variant="ghost" size="sm" aria-label="Limpar filtros" className="h-7 shrink-0 gap-1.5 px-2" onClick={clearFilters}>
+              <Button type="button" variant="ghost" size="sm" className="ml-auto shrink-0 gap-1.5 px-2" onClick={clearFilters}>
                 <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">Limpar filtros</span>
+                Limpar filtros
               </Button>
             )}
           </>
@@ -455,22 +450,16 @@ export default function ClientesPageClient({
       />
 
       <section aria-labelledby="client-list-title" className="space-y-3">
-        <div className="flex items-end justify-between gap-4">
-          <div>
-            <h2 id="client-list-title" className="text-section-title font-semibold text-foreground">Carteira de clientes</h2>
-            <p className="mt-1 text-body-small text-foreground-muted">Dados essenciais e ações comerciais em uma única superfície.</p>
-          </div>
-          <span className="hidden font-mono text-caption tabular-nums text-foreground-muted sm:block">
-            {filteredClients.length} {filteredClients.length === 1 ? 'registro' : 'registros'}
-          </span>
-        </div>
+        <h2 id="client-list-title" className="text-section-title font-semibold text-foreground">Carteira de clientes</h2>
 
         {filteredClients.length === 0 ? (
           <EmptyState
-            title={hasActiveFilters ? 'Nenhum cliente corresponde aos filtros.' : 'Nenhum cliente cadastrado ainda.'}
+            title={hasActiveFilters
+              ? 'Nenhum cliente para os filtros selecionados'
+              : activeClients.length > 0 ? 'Nenhum cliente na carteira' : 'Nenhum cliente cadastrado'}
             description={hasActiveFilters
-              ? 'Ajuste a busca ou remova os filtros para voltar a visualizar a carteira.'
-              : 'Cadastre o primeiro cliente para começar a organizar a operação comercial.'}
+              ? 'Ajuste a busca ou limpe os filtros.'
+              : activeClients.length > 0 ? 'Consulte o filtro Arquivados.' : undefined}
             actionLabel={hasActiveFilters ? 'Limpar filtros' : 'Cadastrar cliente'}
             onAction={hasActiveFilters ? clearFilters : handleOpenCreateModal}
             icon={<Building2 className="h-5 w-5" aria-hidden="true" />}
@@ -478,15 +467,15 @@ export default function ClientesPageClient({
         ) : (
           <>
             <div className="hidden lg:block">
-              <Table variant="operational">
+              <Table variant="operational" className="table-fixed" regionLabel="Tabela de clientes">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Cliente</TableHead>
                     <TableHead className="hidden xl:table-cell">Contato</TableHead>
                     <TableHead className="hidden 2xl:table-cell">{isDatabaseMode ? 'Documento' : 'CNPJ'}</TableHead>
                     <TableHead className="hidden xl:table-cell">Responsável</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Ações</TableHead>
+                    <TableHead className="w-28">Status</TableHead>
+                    <TableHead className="w-32 text-right">Ações</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -494,23 +483,23 @@ export default function ClientesPageClient({
                     <TableRow key={client.id}>
                       <TableCell>
                         <div className="flex min-w-0 items-center gap-3">
-                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-primary/20 bg-primary-subtle font-mono text-caption font-bold tracking-wide text-primary">
+                          <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border bg-surface-subtle text-label font-semibold text-foreground-secondary">
                             {getClientInitials(client.companyName)}
                           </span>
                           <div className="min-w-0">
-                            <div className="truncate font-semibold text-foreground">{client.companyName}</div>
-                            <div className="mt-0.5 truncate text-caption font-normal text-foreground-muted">{client.email || 'E-mail não informado'}</div>
+                            <div className="truncate font-semibold text-foreground" title={client.companyName}>{client.companyName}</div>
+                            <div className="mt-0.5 truncate text-caption font-normal text-foreground-muted" title={client.email}>{client.email || 'E-mail não informado'}</div>
                           </div>
                         </div>
                       </TableCell>
                       <TableCell className="hidden xl:table-cell">
-                        <div className="font-medium text-foreground-secondary">{client.name}</div>
+                        <div className="truncate font-medium text-foreground-secondary" title={client.name}>{client.name}</div>
                         <div className="mt-0.5 text-caption font-normal text-foreground-muted">{client.phone || 'Telefone não informado'}</div>
                       </TableCell>
                       <TableCell className="hidden font-mono text-caption font-normal text-foreground-muted 2xl:table-cell">
                         {client.cnpj || 'Não informado'}
                       </TableCell>
-                      <TableCell className="hidden text-body-small font-medium text-foreground-secondary xl:table-cell">
+                      <TableCell className="hidden truncate text-body-small font-medium text-foreground-secondary xl:table-cell" title={client.responsibleUser}>
                         {client.responsibleUser || 'Não atribuído'}
                       </TableCell>
                       <TableCell>
@@ -542,7 +531,7 @@ export default function ClientesPageClient({
                                   : {
                                       label: 'Arquivar cliente',
                                       icon: <Archive className="h-4 w-4" aria-hidden="true" />,
-                                      onClick: () => handleArchiveClient(client.id),
+                                      onClick: () => { setFormError(''); setArchivingClient(client); },
                                       variant: 'danger' as const,
                                     },
                               ]}
@@ -561,7 +550,7 @@ export default function ClientesPageClient({
                 {filteredClients.map((client) => (
                   <li key={client.id} className="px-4 py-4 sm:px-5">
                     <div className="flex items-start gap-3">
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-primary/20 bg-primary-subtle font-mono text-caption font-bold tracking-wide text-primary">
+                      <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border bg-surface-subtle text-label font-semibold text-foreground-secondary">
                         {getClientInitials(client.companyName)}
                       </span>
                       <div className="min-w-0 flex-1">
@@ -573,7 +562,7 @@ export default function ClientesPageClient({
                           <StatusBadge type="client" status={client.commercialStatus} />
                         </div>
 
-                        <dl className="mt-3 grid gap-x-4 gap-y-2 text-caption sm:grid-cols-2">
+                        <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-caption">
                           <div className="flex min-w-0 items-center gap-2">
                             <Mail className="h-3.5 w-3.5 shrink-0 text-foreground-muted" aria-hidden="true" />
                             <dt className="sr-only">E-mail</dt>
@@ -594,10 +583,10 @@ export default function ClientesPageClient({
                           </div>
                         </dl>
 
-                        <div className="mt-3 flex items-center justify-end gap-1 border-t border-border pt-3">
+                        <div className="mt-2 flex items-center justify-between gap-1">
                           <Link
                             href={`/clientes/${client.id}`}
-                            className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-label font-semibold text-foreground-secondary transition-colors hover:bg-surface-subtle hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35"
+                            className="inline-flex min-h-11 items-center gap-1.5 rounded-md text-label font-semibold text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                           >
                             Abrir cliente <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                           </Link>
@@ -619,7 +608,7 @@ export default function ClientesPageClient({
                                   : {
                                       label: 'Arquivar cliente',
                                       icon: <Archive className="h-4 w-4" aria-hidden="true" />,
-                                      onClick: () => handleArchiveClient(client.id),
+                                      onClick: () => { setFormError(''); setArchivingClient(client); },
                                       variant: 'danger' as const,
                                     },
                               ]}
@@ -639,20 +628,19 @@ export default function ClientesPageClient({
       {/* Register/Edit Client Modal */}
       <Modal
         isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        title={editingClient ? "Editar Cliente" : "Cadastrar Novo Cliente"}
-        description={isDatabaseMode ? "Insira os dados da empresa e contato operacional." : "Preencha os dados cadastrais. Você pode usar o preenchimento por CNPJ para acelerar."}
+        onClose={() => { if (!isSaving) setIsModalOpen(false); }}
+        title={editingClient ? 'Editar cliente' : 'Novo cliente'}
         size="lg"
       >
-        <form onSubmit={handleSaveClient} className="space-y-4 pt-2">
+        <form onSubmit={handleSaveClient} className="space-y-4 pt-2" aria-busy={isSaving}>
           {(!isDatabaseMode && !sandboxStore.checkLimit('clients')) && (
             <div className="p-3 bg-danger/10 border border-danger/20 text-danger text-xs font-semibold rounded-lg">
               Aviso: O limite de clientes do seu plano foi atingido. Faça o upgrade nas Configurações para continuar.
             </div>
           )}
           {/* CNPJ / Document Field with autofill button */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
-            <div className="md:col-span-2">
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="min-w-40 flex-1">
               <Input
                 label={isDatabaseMode ? "Documento (Opcional)" : "CNPJ da Empresa"}
                 type="text"
@@ -662,22 +650,21 @@ export default function ClientesPageClient({
                 required={!isDatabaseMode}
               />
             </div>
-            <div>
+            {!isDatabaseMode && <div>
               <Button
                 type="button"
                 variant="secondary"
                 className="w-full flex items-center justify-center gap-1.5 h-10 border border-border"
                 onClick={handleCnpjSearch}
-                isLoading={isSearchingCnpj}
               >
-                <SearchCode className="h-4 w-4 text-primary" /> Consultar
+                <SearchCode className="h-4 w-4 text-primary" aria-hidden="true" /> Consultar base de teste
               </Button>
-            </div>
+            </div>}
           </div>
 
           {cnpjSearchMessage && (
-            <p className={`text-xs font-semibold ${cnpjSearchMessage.includes('✅') ? 'text-success' : 'text-danger'}`}>
-              {cnpjSearchMessage}
+            <p role="status" className={`text-xs font-semibold ${cnpjSearchMessage.success ? 'text-success' : 'text-danger'}`}>
+              {cnpjSearchMessage.text}
             </p>
           )}
 
@@ -703,7 +690,7 @@ export default function ClientesPageClient({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <Input
               label={isDatabaseMode ? "E-mail de Contato (Opcional)" : "E-mail de Contato"}
-              type="text"
+              type="email"
               placeholder="contato@empresa.com.br"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -741,15 +728,32 @@ export default function ClientesPageClient({
             rows={4}
           />
 
-          <div className="flex justify-end gap-3 pt-4 border-t border-border/20">
-            <Button type="button" variant="outline" onClick={() => setIsModalOpen(false)}>
+          {formError && <p role="alert" className="rounded-md bg-danger-subtle px-3 py-2 text-body-small text-danger">{formError}</p>}
+          <div className="flex justify-end gap-3 border-t border-border pt-4">
+            <Button type="button" variant="outline" disabled={isSaving} onClick={() => setIsModalOpen(false)}>
               Cancelar
             </Button>
-            <Button type="submit">
-              {editingClient ? "Salvar Alterações" : "Gravar Cliente"}
+            <Button isLoading={isSaving} type="submit">
+              {isSaving ? 'Salvando…' : editingClient ? 'Salvar alterações' : 'Cadastrar cliente'}
             </Button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        isOpen={Boolean(archivingClient)}
+        onClose={() => { if (!isSaving) setArchivingClient(null); }}
+        title="Arquivar cliente"
+        description={`${archivingClient?.companyName} sairá da carteira e poderá ser restaurado pelo filtro Arquivados.`}
+        size="sm"
+      >
+        {formError && <p role="alert" className="mb-4 rounded-md bg-danger-subtle px-3 py-2 text-body-small text-danger">{formError}</p>}
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" disabled={isSaving} onClick={() => setArchivingClient(null)}>Cancelar</Button>
+          <Button variant="danger" isLoading={isSaving} onClick={handleArchiveClient}>
+            {isSaving ? 'Arquivando…' : 'Arquivar cliente'}
+          </Button>
+        </div>
       </Modal>
     </div>
   );

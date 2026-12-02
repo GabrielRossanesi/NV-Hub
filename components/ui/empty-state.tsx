@@ -5,7 +5,7 @@ import Button from './button';
 
 interface EmptyStateProps {
   title: string;
-  description: string;
+  description?: string;
   actionLabel?: string;
   onAction?: () => void;
   href?: string;
@@ -16,15 +16,13 @@ interface EmptyStateProps {
 export function EmptyState({ title, description, actionLabel, onAction, href, icon, compact = false }: EmptyStateProps) {
   return (
     <div className={`flex flex-col items-center justify-center px-4 text-center ${compact ? 'py-8' : 'py-12'} border border-dashed border-border rounded-lg bg-surface-subtle`}>
-      <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-md bg-primary-subtle text-primary">
+      <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-md bg-muted text-foreground-secondary" aria-hidden="true">
         {icon || <FolderOpen className="h-6 w-6" />}
       </div>
       <h3 className="text-card-title font-semibold text-foreground">
         {title}
       </h3>
-      <p className="mt-1 max-w-sm text-body-small text-foreground-muted">
-        {description}
-      </p>
+      {description && <p className="mt-1 max-w-sm text-body-small text-foreground-muted">{description}</p>}
       {actionLabel && onAction && (
         <Button onClick={onAction} size="sm" className="mt-5">
           {actionLabel}

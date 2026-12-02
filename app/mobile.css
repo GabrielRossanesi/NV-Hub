@@ -2,7 +2,6 @@
 @media (width < 1024px) {
   .nv-app-shell {
     --section-gap: 1.5rem;
-    --page-padding: 1rem;
     -webkit-tap-highlight-color: transparent;
   }
 
@@ -21,17 +20,9 @@
     padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
   }
 
-  .nv-app-workspace > .app-shell-atmosphere {
-    opacity: 0.3;
-  }
-
   .nv-topbar {
     height: calc(3.75rem + env(safe-area-inset-top));
     padding-top: env(safe-area-inset-top);
-  }
-
-  .nv-topbar .text-body-small {
-    font-size: 0.9375rem;
   }
 
   .nv-app-shell button:not([role='switch']),
@@ -134,7 +125,7 @@
   }
 
   .nv-page-header h1 {
-    font-size: 1.5rem;
+    font-size: var(--text-page-title);
     line-height: 1.2;
     overflow-wrap: anywhere;
   }
@@ -386,62 +377,8 @@
     flex: 1;
   }
 
-  .nv-priority-metrics,
-  .nv-task-metrics {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.625rem;
-  }
-
-  .nv-task-metrics {
-    gap: 0;
-    overflow: hidden;
-    border: 1px solid var(--border);
-    border-radius: var(--nv-radius-lg);
-    background: var(--surface);
-  }
-
-  .nv-priority-metrics .nv-metric {
-    min-height: 7rem;
-    padding: 0.875rem;
-    box-shadow: none;
-  }
-
   .nv-metric .text-caption {
     white-space: normal;
-    line-height: 1.4;
-  }
-
-  .nv-task-metrics > div {
-    min-width: 0;
-    gap: 0.625rem;
-    padding: 0.875rem;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
-  }
-
-  .nv-task-metrics > div:nth-child(odd) {
-    border-right: 1px solid var(--border);
-  }
-
-  .nv-task-metrics > div:nth-child(-n + 2) {
-    border-bottom: 1px solid var(--border);
-  }
-
-  .nv-task-metrics > div > div:first-child {
-    height: 1.75rem;
-    width: 1.75rem;
-    border-radius: 0.5rem;
-  }
-
-  .nv-task-metrics > div > div:first-child svg {
-    height: 1rem;
-    width: 1rem;
-  }
-
-  .nv-task-metrics .text-xs {
-    font-size: 0.6875rem;
     line-height: 1.4;
   }
 

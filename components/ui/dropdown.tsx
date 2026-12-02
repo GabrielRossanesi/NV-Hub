@@ -34,6 +34,7 @@ function getServerSnapshot() {
 
 export function Dropdown({ items, trigger, label = 'Abrir menu de ações' }: DropdownProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const [anchor, setAnchor] = useState<DOMRect | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -56,10 +57,19 @@ export function Dropdown({ items, trigger, label = 'Abrir menu de ações' }: Dr
   }, [isOpen, isMobile]);
 
   useEffect(() => {
-    if (isOpen) {
-      requestAnimationFrame(() => menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus());
-    }
-  }, [isOpen]);
+    if (!isOpen) return;
+    const frame = requestAnimationFrame(() => menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus());
+    const dismissDetachedMenu = () => {
+      if (!isMobile) setIsOpen(false);
+    };
+    window.addEventListener('resize', dismissDetachedMenu);
+    document.addEventListener('scroll', dismissDetachedMenu, true);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('resize', dismissDetachedMenu);
+      document.removeEventListener('scroll', dismissDetachedMenu, true);
+    };
+  }, [isOpen, isMobile]);
 
   const closeAndRestoreFocus = () => {
     setIsOpen(false);
@@ -73,6 +83,9 @@ export function Dropdown({ items, trigger, label = 'Abrir menu de ações' }: Dr
     if (event.key === 'Escape') {
       event.preventDefault();
       closeAndRestoreFocus();
+    } else if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      menuItems.at(event.key === 'Home' ? 0 : -1)?.focus();
     } else if (event.key === 'ArrowDown') {
       event.preventDefault();
       menuItems[(currentIndex + 1) % menuItems.length]?.focus();
@@ -85,13 +98,23 @@ export function Dropdown({ items, trigger, label = 'Abrir menu de ações' }: Dr
     }
   };
 
+  const desktopPosition = !isMobile && anchor && isOpen
+    ? {
+        right: Math.max(8, window.innerWidth - anchor.right),
+        ...(window.innerHeight - anchor.bottom >= items.length * 36 + 16
+          ? { top: anchor.bottom + 4 }
+          : { bottom: window.innerHeight - anchor.top + 4 }),
+      }
+    : undefined;
+
   const menu = (
     <div
       ref={menuRef}
       role="menu"
       aria-label={label}
       onKeyDown={handleMenuKeyDown}
-      className="nv-action-menu absolute right-0 z-40 mt-2 w-48 origin-top-right animate-in rounded-lg border border-border bg-surface-elevated py-1 shadow-elevated fade-in zoom-in-95 duration-100"
+      style={desktopPosition}
+      className={`nv-action-menu z-[70] w-48 rounded-lg border border-border bg-surface-elevated py-1 shadow-elevated ${isMobile ? 'absolute' : 'fixed'}`}
     >
       {items.map((item, index) => (
         <button
@@ -99,7 +122,7 @@ export function Dropdown({ items, trigger, label = 'Abrir menu de ações' }: Dr
           type="button"
           role="menuitem"
           onClick={() => {
-            if (isMobile) triggerRef.current?.focus();
+            triggerRef.current?.focus();
             item.onClick();
             setIsOpen(false);
           }}
@@ -124,7 +147,10 @@ export function Dropdown({ items, trigger, label = 'Abrir menu de ações' }: Dr
         label={label}
         aria-haspopup="menu"
         aria-expanded={isOpen}
-        onClick={() => setIsOpen(!isOpen)}
+        onClick={event => {
+          setAnchor(event.currentTarget.getBoundingClientRect());
+          setIsOpen(!isOpen);
+        }}
       >
         {trigger || <MoreVertical className="h-4 w-4" aria-hidden="true" />}
       </IconButton>
@@ -135,7 +161,7 @@ export function Dropdown({ items, trigger, label = 'Abrir menu de ações' }: Dr
           {menu}
         </div>,
         document.body,
-      ) : menu)}
+      ) : createPortal(menu, document.body))}
     </div>
   );
 }

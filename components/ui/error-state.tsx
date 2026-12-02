@@ -18,12 +18,12 @@ export function ErrorState({
   return (
     <div
       role="alert"
-      className={`flex gap-3 rounded-md border border-danger/20 bg-danger-subtle text-danger ${
+      className={`flex flex-wrap gap-3 rounded-md border border-danger/20 bg-danger-subtle text-danger ${
         compact ? 'items-center px-3 py-2.5' : 'items-start p-4'
       }`}
     >
       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-      <div className="min-w-0 flex-1">
+      <div className="min-w-40 flex-1">
         <p className="text-body-small font-semibold">{title}</p>
         <p className="mt-0.5 text-label leading-5 text-foreground-secondary">{description}</p>
       </div>

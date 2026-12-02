@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { Plus, Search, Check, AlertTriangle, CheckSquare, Clock, UserCheck, LayoutList, Calendar } from 'lucide-react';
+import { Plus, Check, Clock, LayoutList, Calendar } from 'lucide-react';
 import { useTenantStore } from '../../lib/store';
 import TaskCalendar from '../../components/ui/task-calendar';
 import OperationalPlanner from '../../components/ui/operational-planner';
@@ -13,10 +13,13 @@ import Textarea from '../../components/ui/textarea';
 import Select from '../../components/ui/select';
 import Modal from '../../components/ui/modal';
 import MobileDisclosure from '../../components/ui/mobile-disclosure';
-import Card, { CardContent } from '../../components/ui/card';
+import Card from '../../components/ui/card';
 import Table, { TableHeader, TableBody, TableRow, TableHead, TableCell } from '../../components/ui/table';
 import StatusBadge from '../../components/ui/status-badge';
 import EmptyState from '../../components/ui/empty-state';
+import SearchInput from '../../components/ui/search-input';
+import TableToolbar from '../../components/ui/table-toolbar';
+import { formatDateBR } from '../../lib/date';
 import DatePicker from '../../components/ui/date-picker';
 import { TaskPriority, TaskStatus, TeamTask, Publication } from '../../types';
 import { getPlannerPublications } from '../publicacoes/actions';
@@ -356,7 +359,7 @@ export default function TarefasPageClient({
   const percentCompleted = totalTasks ? Math.round((completedTasks / totalTasks) * 100) : 0;
   const overdueTasks = activeTasks.filter(
     t => t.status === 'overdue' ||
-    (t.status !== 'completed' && t.status !== 'archived' && t.status !== 'cancelled' && t.dueDate && new Date(t.dueDate) < new Date())
+    (t.status !== 'completed' && t.status !== 'archived' && t.status !== 'cancelled' && t.dueDate && t.dueDate < new Date().toLocaleDateString('en-CA'))
   ).length;
 
   // Leaderboard statistics mapping
@@ -386,18 +389,22 @@ export default function TarefasPageClient({
   const statusFiltersList = isDatabaseMode
     ? ['all', 'pending', 'in_progress', 'in_review', 'completed', 'cancelled', 'archived']
     : ['all', 'pending', 'in_progress', 'completed'];
+  const hasTaskFilters = Boolean(searchTerm.trim()) || statusFilter !== 'all' || respFilter !== 'all';
+  const clearTaskFilters = () => {
+    setSearchTerm('');
+    setStatusFilter('all');
+    setRespFilter('all');
+  };
 
   return (
     <div className="nv-tasks-page space-y-6">
       {/* Page Header */}
       <UIHeader
         variant="operational"
-        eyebrow="Operações"
-        title="Planner da equipe"
-        description={publicationsEnabled ? 'Organize tarefas e publicações no mesmo calendário.' : 'Organize os prazos e as atividades da equipe.'}
+        title="Tarefas"
         actions={
           <Button onClick={() => openNewTask()} className="flex items-center gap-2">
-            <Plus className="h-4 w-4" /> Nova Tarefa
+            <Plus className="h-4 w-4" aria-hidden="true" /> Nova tarefa
           </Button>
         }
       />
@@ -412,48 +419,19 @@ export default function TarefasPageClient({
 
       {viewMode !== 'planner' && <>
 
-      {/* Metrics Row Grid */}
-      <div className="nv-task-metrics grid grid-cols-1 md:grid-cols-4 gap-4">
-        <Card className="p-4 flex items-center gap-4">
-          <div className="h-10 w-10 bg-primary/10 rounded-full flex items-center justify-center text-primary shrink-0">
-            <CheckSquare className="h-5 w-5" />
+      <dl aria-label="Resumo das tarefas" className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border md:grid-cols-4">
+        {[
+          { label: 'Total de tarefas', value: totalTasks },
+          { label: 'Concluídas', value: completedTasks },
+          { label: 'Progresso geral', value: `${percentCompleted}%` },
+          { label: 'Em atraso', value: overdueTasks, attention: overdueTasks > 0 },
+        ].map(({ label, value, attention }) => (
+          <div key={label} className="min-w-0 bg-surface p-card">
+            <dt className="text-label font-medium text-foreground-secondary">{label}</dt>
+            <dd className={`mt-1 text-xl font-semibold tabular-nums ${attention ? 'text-danger' : 'text-foreground'}`}>{value}</dd>
           </div>
-          <div>
-            <span className="text-xs text-muted-foreground block font-medium">Total de Tarefas</span>
-            <strong className="text-xl font-bold text-foreground">{totalTasks}</strong>
-          </div>
-        </Card>
-
-        <Card className="p-4 flex items-center gap-4">
-          <div className="h-10 w-10 bg-success/10 rounded-full flex items-center justify-center text-success shrink-0">
-            <Check className="h-5 w-5" />
-          </div>
-          <div>
-            <span className="text-xs text-muted-foreground block font-medium">Concluídas</span>
-            <strong className="text-xl font-bold text-foreground">{completedTasks}</strong>
-          </div>
-        </Card>
-
-        <Card className="p-4 flex items-center gap-4">
-          <div className="h-10 w-10 bg-primary/10 rounded-full flex items-center justify-center text-primary shrink-0">
-            <UserCheck className="h-5 w-5" />
-          </div>
-          <div>
-            <span className="text-xs text-muted-foreground block font-medium">Progresso Geral</span>
-            <strong className="text-xl font-bold text-foreground">{percentCompleted}%</strong>
-          </div>
-        </Card>
-
-        <Card className="p-4 flex items-center gap-4">
-          <div className="h-10 w-10 bg-danger/10 rounded-full flex items-center justify-center text-danger shrink-0">
-            <AlertTriangle className="h-5 w-5" />
-          </div>
-          <div>
-            <span className="text-xs text-muted-foreground block font-medium">Atrasadas / Pendentes</span>
-            <strong className="text-xl font-bold text-foreground">{overdueTasks}</strong>
-          </div>
-        </Card>
-      </div>
+        ))}
+      </dl>
 
       <div className="nv-task-layout grid grid-cols-1 lg:grid-cols-4 gap-6 items-start">
         {/* Sidebar Leaders & Filter */}
@@ -532,45 +510,34 @@ export default function TarefasPageClient({
 
         {/* Tasks Container */}
         <div className="nv-task-workspace lg:col-span-3 space-y-4">
-          {/* Filters Row */}
-          <div className="flex flex-col md:flex-row gap-3 items-center justify-between bg-card p-4 rounded-xl border border-border/80 shadow-sm">
-            {/* Search */}
-            <div className="relative w-full md:w-72 flex items-center">
-              <Search className="absolute left-3 h-4 w-4 text-muted-foreground" />
-              <input
-                type="text"
-                aria-label="Buscar tarefa ou cliente"
-                placeholder="Buscar tarefa, cliente..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="h-9 w-full pl-9 pr-3 rounded-lg border border-border bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:border-primary transition-all placeholder:text-muted-foreground/75"
-              />
-            </div>
-
-            {/* Status Tabs */}
-            <div className="nv-mobile-filter-strip flex gap-1 overflow-x-auto w-full md:w-auto">
+          <TableToolbar
+            search={<SearchInput label="Buscar tarefas" placeholder="Tarefa, cliente ou descrição" value={searchTerm} onChange={event => setSearchTerm(event.target.value)} onClear={() => setSearchTerm('')} />}
+            resultSummary={<span aria-live="polite" className="tabular-nums">{filteredTasks.length} {filteredTasks.length === 1 ? 'tarefa encontrada' : 'tarefas encontradas'}</span>}
+            actions={hasTaskFilters && <Button type="button" variant="ghost" size="sm" onClick={clearTaskFilters}>Limpar filtros</Button>}
+            filters={<div role="group" aria-label="Status da tarefa" className="flex min-w-0 flex-wrap gap-1.5">
               {statusFiltersList.map((statusKey) => (
                 <button
                   key={statusKey}
+                  type="button"
                   aria-pressed={statusFilter === statusKey}
                   onClick={() => setStatusFilter(statusKey)}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all cursor-pointer shrink-0 ${
+                  className={`min-h-9 rounded-md border px-2.5 text-label font-medium transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary ${
                     statusFilter === statusKey
-                      ? 'bg-primary text-primary-foreground border-primary shadow-sm'
-                      : 'bg-background text-muted-foreground border-border hover:text-foreground hover:bg-muted/10'
+                      ? 'border-primary/25 bg-primary-subtle text-primary'
+                      : 'border-transparent text-foreground-secondary hover:bg-surface-subtle'
                   }`}
                 >
                   {statusKey === 'all' && 'Todas'}
                   {statusKey === 'pending' && 'Pendentes'}
-                  {statusKey === 'in_progress' && 'Em Andamento'}
-                  {statusKey === 'in_review' && 'Em Revisão'}
+                  {statusKey === 'in_progress' && 'Em andamento'}
+                  {statusKey === 'in_review' && 'Em revisão'}
                   {statusKey === 'completed' && 'Concluídas'}
                   {statusKey === 'cancelled' && 'Canceladas'}
                   {statusKey === 'archived' && 'Arquivadas'}
                 </button>
               ))}
-            </div>
-          </div>
+            </div>}
+          />
 
           {/* Tasks List or Calendar */}
           {viewMode === 'calendar' ? (
@@ -584,25 +551,23 @@ export default function TarefasPageClient({
               addTaskNote={handleAddTaskNote}
             />
           ) : (
-            <Card>
-              <CardContent className="p-0">
+            <div>
                 {filteredTasks.length === 0 ? (
-                  <div className="p-12">
+                  <div>
                     <EmptyState
-                      title="Nenhuma tarefa localizada"
-                      description="Não existem tarefas correspondentes à busca."
-                      actionLabel="Criar Tarefa"
-                      onAction={() => setIsModalOpen(true)}
+                      title={hasTaskFilters ? 'Nenhuma tarefa para os filtros selecionados' : 'Nenhuma tarefa cadastrada'}
+                      actionLabel={hasTaskFilters ? 'Limpar filtros' : 'Nova tarefa'}
+                      onAction={hasTaskFilters ? clearTaskFilters : () => openNewTask()}
                     />
                   </div>
                 ) : (
                   <>
                     {/* Desktop Table View */}
                     <div className="hidden md:block">
-                      <Table>
+                      <Table variant="operational" regionLabel="Tabela de tarefas">
                         <TableHeader>
                           <TableRow>
-                            <TableHead>Título da Tarefa</TableHead>
+                            <TableHead>Tarefa</TableHead>
                             <TableHead>Responsável</TableHead>
                             <TableHead>Prazo</TableHead>
                             <TableHead>Prioridade</TableHead>
@@ -615,13 +580,13 @@ export default function TarefasPageClient({
                             <TableRow key={task.id}>
                               <TableCell>
                                 <div className="font-semibold text-foreground" title={task.description || task.title}>{task.title}</div>
-                                <div className="text-xs text-primary font-medium mt-0.5">{task.clientName || 'Sem cliente'}</div>
+                                <div className="mt-0.5 text-caption text-foreground-muted">{task.clientName || 'Sem cliente'}</div>
                               </TableCell>
                               <TableCell className="text-xs text-foreground font-medium">{task.responsibleUser || 'Não atribuído'}</TableCell>
                               <TableCell className="text-xs text-muted-foreground py-4.5">
                                 <div className="flex items-center gap-1">
                                   <Clock className="h-3.5 w-3.5" />
-                                  {task.dueDate ? new Date(task.dueDate + 'T12:00:00').toLocaleDateString('pt-BR') : 'Sem prazo'}
+                                  {formatDateBR(task.dueDate) || 'Sem prazo'}
                                 </div>
                               </TableCell>
                               <TableCell><StatusBadge type="priority" status={task.priority} /></TableCell>
@@ -685,13 +650,13 @@ export default function TarefasPageClient({
                     </div>
 
                     {/* Mobile Card List View */}
-                    <div className="nv-task-mobile-list block md:hidden divide-y divide-border/40">
+                    <div className="nv-task-mobile-list divide-y divide-border rounded-lg border border-border bg-surface md:hidden">
                       {filteredTasks.map((task) => (
                         <div key={task.id} className="p-4 space-y-3">
                           <div className="flex items-start justify-between gap-2">
                             <div>
                               <div className="font-semibold text-foreground text-sm leading-snug">{task.title}</div>
-                              <div className="text-[11px] text-primary font-medium mt-0.5">{task.clientName || 'Sem cliente'}</div>
+                              <div className="mt-0.5 text-caption text-foreground-muted">{task.clientName || 'Sem cliente'}</div>
                             </div>
                             <div className="flex flex-col items-end gap-1 shrink-0">
                               <StatusBadge type="task" status={task.status} />
@@ -707,9 +672,9 @@ export default function TarefasPageClient({
 
                           <div className="flex items-center justify-between text-xs py-1.5 border-t border-border/10">
                             <div className="flex items-center gap-1 text-muted-foreground">
-                              <Clock className="h-3.5 w-3.5" /> {task.dueDate ? new Date(task.dueDate + 'T12:00:00').toLocaleDateString('pt-BR') : 'Sem prazo'}
+                              <Clock className="h-3.5 w-3.5" aria-hidden="true" /> {formatDateBR(task.dueDate) || 'Sem prazo'}
                             </div>
-                            <span className="font-medium text-foreground">Resp: {task.responsibleUser || 'N/A'}</span>
+                            <span className="min-w-0 break-words font-medium text-foreground">{task.responsibleUser || 'Sem responsável'}</span>
                           </div>
 
                           <div className="flex gap-2 pt-1">
@@ -762,8 +727,7 @@ export default function TarefasPageClient({
                     </div>
                   </>
                 )}
-              </CardContent>
-            </Card>
+            </div>
           )}
         </div>
       </div>

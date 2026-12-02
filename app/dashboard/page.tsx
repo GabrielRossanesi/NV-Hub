@@ -1,3 +1,5 @@
+import { getRealPublications } from '../publicacoes/actions';
+import { getCurrentDatabaseTenantContext } from '../../lib/tenant-context-actions';
 import { isDatabaseDataMode } from '../../lib/data-mode';
 import { measureServerTiming } from '../../lib/performance';
 import { getClients } from '../clientes/actions';
@@ -9,12 +11,19 @@ export default async function DashboardPage() {
     return <DashboardPageClient initialClients={[]} initialTasks={[]} />;
   }
 
-  const [clients, tasks] = await measureServerTiming('dashboard/data-total', () =>
-    Promise.all([
-      getClients(),
-      getTasks(false, false),
+  const context = await getCurrentDatabaseTenantContext();
+  const [clients, tasks, publications] = await measureServerTiming('dashboard/data-total', () =>
+    Promise.allSettled([
+      context?.features.clients ? getClients(false, true) : Promise.resolve([]),
+      context?.features.tasks ? getTasks(false, false) : Promise.resolve([]),
+      context?.features.publications ? getRealPublications(true) : Promise.resolve([]),
     ]),
   );
-
-  return <DashboardPageClient initialClients={clients} initialTasks={tasks} />;
+  return (
+    <DashboardPageClient
+      initialClients={clients.status === 'fulfilled' ? clients.value : null}
+      initialTasks={tasks.status === 'fulfilled' ? tasks.value : null}
+      initialPublications={publications.status === 'fulfilled' ? publications.value : null}
+    />
+  );
 }

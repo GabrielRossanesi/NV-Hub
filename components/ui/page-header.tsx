@@ -31,7 +31,7 @@ export function PageHeader({
           </p>
         )}
         <h1 className={isOperational
-          ? 'text-page-title font-semibold tracking-[-0.025em] text-foreground sm:text-display'
+          ? 'text-page-title font-semibold tracking-tight text-foreground'
           : 'text-2xl font-bold tracking-tight text-foreground sm:text-3xl'}>
           {title}
         </h1>

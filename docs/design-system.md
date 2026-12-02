@@ -13,7 +13,7 @@ O NV Hub é uma ferramenta operacional para uso diário. O Design System prioriz
 1. **Menos elementos visuais, mais hierarquia.** Agrupar por estrutura, espaço e tipografia antes de adicionar bordas ou superfícies.
 2. **Informação antes de decoração.** Ícones, cores e movimento precisam explicar estado, prioridade ou ação.
 3. **Densidade confortável.** O produto deve permitir leitura rápida sem comprimir controles ou criar grandes áreas vazias.
-4. **Contexto contínuo.** A linha de sinal NV identifica a rota ativa, o contexto do cabeçalho e os indicadores prioritários.
+4. **Contexto contínuo.** A aba ativa se encaixa no canvas e o cabeçalho identifica o workspace.
 5. **Evolução incremental.** Componentes compartilhados devem manter compatibilidade enquanto cada módulo é migrado.
 
 ## Foundations
@@ -24,22 +24,22 @@ Os tokens estão em `app/globals.css` e são expostos ao Tailwind CSS 4 por `@th
 
 | Conceito | Light | Dark | Uso |
 | --- | --- | --- | --- |
-| `background` | `#F1F2F5` | `#090A0D` | Canvas geral neutro |
-| `surface` | `#FBFBFC` | `#15181F` | Painéis e controles |
-| `surface-subtle` | `#F5F5F7` | `#11141A` | Agrupamentos discretos |
-| `surface-elevated` | `#FFFFFF` | `#1C2028` | Menus e overlays |
-| `shell-sidebar` | `#F8F8FA` | `#0D0F14` | Navegação estrutural |
-| `shell-topbar` | `#FBFBFC` | `#101217` | Token legado; Topbar atual usa fundo transparente |
+| `background` | `#F5F5F7` | `#18191D` | Canvas geral neutro |
+| `surface` | `#FFFFFF` | `#202126` | Painéis e controles |
+| `surface-subtle` | `#F6F6F8` | `#24252A` | Agrupamentos discretos |
+| `surface-elevated` | `#FFFFFF` | `#292A30` | Menus e overlays |
+| `shell-sidebar` | `#E9E9EE` | `#121316` | Navegação estrutural |
+| `shell-topbar` | `#F5F5F7` | `#18191D` | Cabeçalho fixo do workspace |
 | `foreground` | `#181A20` | `#F2F1ED` | Texto principal |
 | `foreground-secondary` | `#4B4E58` | `#C9C9C5` | Texto de apoio forte |
-| `foreground-muted` | `#747883` | `#8F929B` | Legendas e metadados |
-| `border` | `#DFE1E7` | `#262A33` | Divisores sutis |
-| `border-strong` | `#C8CBD3` | `#383E49` | Controles e hover |
-| `primary` | `#A66C18` | `#D8AA58` | Identidade NV e ação primária |
+| `foreground-muted` | `#626673` | `#A4A6B0` | Legendas e metadados |
+| `border` | `#DFE1E7` | `#303137` | Divisores sutis |
+| `border-strong` | `#C8CBD3` | `#464850` | Controles e hover |
+| `primary` | `#925D12` | `#D8AA58` | Identidade NV e ação primária |
 | `primary-hover` | `#8C570E` | `#E4B968` | Hover da ação primária |
 | `primary-subtle` | `#F4E8D4` | `#2A2114` | Seleção e contexto ativo |
 | `success` | `#2F6B55` | `#6DB394` | Conclusão confirmada |
-| `warning` | `#9A6318` | `#D7A557` | Atenção sem falha |
+| `warning` | `#8B5913` | `#D7A557` | Atenção sem falha |
 | `danger` | `#A7443F` | `#DF8078` | Falha, atraso e ação destrutiva |
 | `info` | `#3D657B` | `#78A9BF` | Estado informativo |
 
@@ -172,7 +172,7 @@ O shell preserva o conteúdo como `children` server-renderizado. A shell client-
 
 - Ordem estrutural: marca, workspace, navegação rolável e conta fixa no rodapé.
 - Agrupar módulos por domínio real: Comercial, Operações, Gestão e Administração.
-- A Sidebar desktop usa uma superfície neutra translúcida com blur estático de `16px`, como exceção restrita à navegação estrutural.
+- A Sidebar usa uma superfície neutra sólida com luminosidade própria em ambos os temas.
 - Estado ativo usa uma superfície contínua com o canvas, curvas côncavas na borda direita, texto forte e icon well dourado. Um único indicador desliza entre os módulos por transform; `ResizeObserver` mantém o encaixe ao recolher, redimensionar ou filtrar itens.
 - Modo compacto mantém marca, workspace, ícones, indicador ativo, tooltips acessíveis e avatar da conta.
 - Itens continuam filtrados por permissões e feature flags.
@@ -196,7 +196,7 @@ O shell preserva o conteúdo como `children` server-renderizado. A shell client-
 - Combina monograma da organização, nome real, plano real e chevron quando há alternância disponível.
 - Em database-mode com uma única organização, permanece informativo e não simula dropdown.
 - Em sandbox, reutiliza `currentOrganizationId` e `setCurrentOrganizationId` do Zustand.
-- Menu usa `menuitemradio`, `aria-checked`, Escape e restauração de foco.
+- Menu usa `menuitemradio`, `aria-checked`, setas, Home, End, Escape e restauração de foco.
 
 ### AccountMenu
 
@@ -204,16 +204,16 @@ O shell preserva o conteúdo como `children` server-renderizado. A shell client-
 - Ações permitidas nesta fase: Configurações e logout.
 - Não duplicar perfil, tema ou outras ações sem comportamento implementado.
 - No compacto, mostra apenas avatar; o menu contextual abre ao lado.
-- Usa `aria-haspopup="menu"`, `aria-expanded`, Escape e restauração de foco.
+- Usa `aria-haspopup="menu"`, `aria-expanded`, setas, Home, End, Escape e restauração de foco.
 
 ### Topbar
 
-- Mostra o contexto da rota atual.
+- Mostra o workspace ativo em todos os tamanhos. O nome completo fica disponível quando o texto é truncado.
 - Contém somente controles globais reais.
 - Não simular busca ou notificações sem comportamento implementado.
-- Complementa a Sidebar com contexto da página, workspace atual, tema e abertura do menu móvel.
+- Agrupa o tema e o acionador da gaveta móvel. Cada página apresenta seu título na área principal.
 - Topbar e conteúdo usam o mesmo `AppContentContainer`, com alinhamento contínuo dos gutters.
-- A Topbar usa fundo transparente, sem borda inferior, sombra, blur ou conector decorativo. A atmosfera do workspace aparece continuamente atrás do cabeçalho nos temas claro e escuro.
+- A Topbar usa fundo sólido e um divisor inferior. Permanece visível durante a rolagem do conteúdo.
 - Não repetir logout: essa ação pertence ao AccountMenu.
 - No mobile, o trigger informa `aria-expanded` e controla o off-canvas por `aria-controls`.
 
@@ -303,26 +303,7 @@ Deve responder:
 
 ## Movimento
 
-Usar transições rápidas apenas para hover, foco, abertura e feedback. O App Shell pode usar atmosfera estática e parallax de baixa amplitude exclusivamente nas camadas decorativas do canvas.
-
-- O parallax escreve CSS variables por `requestAnimationFrame`; nunca atualiza estado React em `pointermove`.
-- Amplitudes oficiais: `8px`, `5px` e `3px`, conforme a profundidade da camada.
-- O listener de ponteiro existe somente em desktop com ponteiro preciso e possui cleanup.
-- Em mobile, touch e `prefers-reduced-motion: reduce`, todas as camadas permanecem estáticas.
-- Conteúdo, cards, Sidebar e Topbar nunca participam do deslocamento.
-- Não usar animações contínuas de ping, pulse ou bounce, nem glow forte em superfícies funcionais.
-
-### NV Signal e Atmosphere
-
-`NV Signal` é a assinatura gráfica abstrata do App Shell. Representa fluxos operacionais conectados por trajetórias contínuas e poucos pontos de sinal.
-
-- Composição: curvas neutras de `1px`, um trecho dourado curto e até três nós discretos.
-- Distribuição: extremidades, topo e áreas vazias do canvas; nunca posicionar intencionalmente atrás de títulos ou controles.
-- Atmosphere: no máximo três layers — profundidade neutra, NV Signal e field/grid.
-- Light Mode usa linhas ainda mais discretas para não sujar o canvas; Dark Mode preserva graphite/charcoal sem azul dominante.
-- O dourado permanece raro e não deve virar wallpaper, halo central ou superfície colorida.
-- O SVG é decorativo, não recebe foco e se move apenas junto da layer por `translate3d`.
-- Não usar blur animado, filter animado, partículas ou sombras gigantes nas layers.
+O canvas do App Shell é estático. A navegação usa transições de 240 ms para o indicador de rota e o recolhimento. Os controles usam transições breves para hover, foco e feedback. As transições respeitam `prefers-reduced-motion`.
 
 ## Boas práticas
 
@@ -338,7 +319,7 @@ Usar transições rápidas apenas para hover, foco, abertura e feedback. O App S
 - Hex, RGB, shadow ou radius arbitrário quando existe token.
 - Cards dentro de cards.
 - Gradiente sem função informacional.
-- Glassmorphism, blur ou sombra pesada em superfícies comuns. A translucidez neutra e o blur estático da Sidebar desktop são a única exceção para o App Shell.
+- Glassmorphism, blur ou sombra pesada em superfícies comuns.
 - Ícones grandes em KPIs.
 - Títulos de landing page em telas operacionais.
 - Badge saturado ocupando área grande.
@@ -349,4 +330,4 @@ Usar transições rápidas apenas para hover, foco, abertura e feedback. O App S
 
 ## Status da migração
 
-O Design System foi aplicado ao App Shell, ao Dashboard piloto e à tela principal de Clientes. O detalhe de Clientes e os módulos Leads, Propostas, Contratos, Cobranças, Onboarding, Publicações, Tarefas, Histórico, Financeiro, Configurações e Empresas continuam fora desta migração e devem evoluir somente em rodadas próprias.
+O redesign do App Shell e dos tokens alcança todos os módulos autenticados. Dashboard, Clientes, a lista de Tarefas e Cobranças no sandbox usam os padrões de listagem e hierarquia desta revisão. O Planner mantém suas visualizações.

@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useEffect, useId, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import IconButton from './icon-button';
+import { useMounted } from '../../hooks/useMounted';
 
 interface ModalProps {
   isOpen: boolean;
@@ -18,13 +20,14 @@ export function Modal({ isOpen, onClose, title, description, children, size = 'm
   const onCloseRef = useRef(onClose);
   const titleId = useId();
   const descriptionId = useId();
+  const mounted = useMounted();
 
   useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || !mounted) return;
 
     const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const previousOverflow = document.body.style.overflow;
@@ -40,7 +43,8 @@ export function Modal({ isOpen, onClose, title, description, children, size = 'm
 
       if (event.key !== 'Tab' || !dialog) return;
 
-      const focusableElements = Array.from(dialog.querySelectorAll<HTMLElement>(focusableSelector));
+      const focusableElements = Array.from(dialog.querySelectorAll<HTMLElement>(focusableSelector))
+        .filter(element => element.tabIndex >= 0 && element.getClientRects().length > 0);
       const first = focusableElements[0];
       const last = focusableElements[focusableElements.length - 1];
 
@@ -58,19 +62,20 @@ export function Modal({ isOpen, onClose, title, description, children, size = 'm
 
     document.body.style.overflow = 'hidden';
     window.addEventListener('keydown', handleKeyDown);
-    requestAnimationFrame(() => {
+    const focusFrame = requestAnimationFrame(() => {
       const initialTarget = dialog?.querySelector<HTMLElement>(focusableSelector) ?? dialog;
       initialTarget?.focus();
     });
 
     return () => {
       document.body.style.overflow = previousOverflow;
+      cancelAnimationFrame(focusFrame);
       window.removeEventListener('keydown', handleKeyDown);
       previouslyFocused?.focus();
     };
-  }, [isOpen]);
+  }, [isOpen, mounted]);
 
-  if (!isOpen) return null;
+  if (!isOpen || !mounted) return null;
 
   const sizeClasses = {
     sm: 'max-w-md',
@@ -79,11 +84,11 @@ export function Modal({ isOpen, onClose, title, description, children, size = 'm
     xl: 'max-w-4xl',
   };
 
-  return (
-    <div className="nv-modal-overlay fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6">
+  return createPortal(
+    <div className="nv-modal-overlay fixed inset-0 z-[80] flex items-center justify-center p-4 sm:p-6">
       {/* Backdrop */}
       <div 
-        className="fixed inset-0 bg-black/60 backdrop-blur-sm transition-opacity duration-300 ease-out" 
+        className="fixed inset-0 bg-black/55"
         onClick={onClose}
       />
 
@@ -95,7 +100,7 @@ export function Modal({ isOpen, onClose, title, description, children, size = 'm
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
         tabIndex={-1}
-        className={`nv-modal-dialog relative w-full ${sizeClasses[size]} transform overflow-hidden rounded-lg border border-border bg-surface-elevated p-6 text-left align-middle shadow-elevated transition-all duration-300 ease-out animate-in fade-in zoom-in-95 slide-in-from-bottom-10`}
+        className={`nv-modal-dialog relative w-full ${sizeClasses[size]} overflow-hidden rounded-lg border border-border bg-surface-elevated p-6 text-left shadow-elevated`}
       >
         {/* Header */}
         <div className="nv-modal-header flex items-start justify-between border-b border-border/10 pb-4 mb-4">
@@ -119,7 +124,8 @@ export function Modal({ isOpen, onClose, title, description, children, size = 'm
           {children}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

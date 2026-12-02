@@ -48,7 +48,7 @@ function mapDbClientToClient(dbClient: {
   };
 }
 
-export async function getClients(includeArchived = false): Promise<Client[]> {
+export async function getClients(includeArchived = false, reportError = false): Promise<Client[]> {
   if (!isDatabaseDataMode) return [];
 
   try {
@@ -89,6 +89,7 @@ export async function getClients(includeArchived = false): Promise<Client[]> {
     return dbClients.map(mapDbClientToClient);
   } catch (err) {
     console.error('Error fetching clients:', err);
+    if (reportError) throw new Error('Não foi possível carregar a carteira de clientes.');
     return [];
   }
 }

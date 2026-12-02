@@ -3,6 +3,7 @@ import React from 'react';
 interface TableProps extends React.HTMLAttributes<HTMLTableElement> {
   variant?: 'default' | 'operational';
   containerClassName?: string;
+  regionLabel?: string;
 }
 
 function headerText(node: React.ReactNode): string {
@@ -38,13 +39,14 @@ export function Table({
   className = '',
   containerClassName = '',
   variant = 'default',
+  regionLabel,
   children,
   ...props
 }: TableProps) {
   const isOperational = variant === 'operational';
 
   return (
-    <div className={`nv-table-container w-full overflow-x-auto ${isOperational
+    <div role={regionLabel ? 'region' : undefined} aria-label={regionLabel} tabIndex={regionLabel ? 0 : undefined} className={`nv-table-container w-full overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${isOperational
       ? 'rounded-lg border border-border bg-surface shadow-subtle'
       : 'rounded-xl border border-border/20 bg-card/30 shadow-sm backdrop-blur-sm'} ${containerClassName}`}>
       <table className={`nv-table-mobile w-full border-collapse text-left text-sm ${isOperational ? 'min-w-[680px]' : 'min-w-[600px]'} ${className}`} {...props}>
@@ -67,7 +69,7 @@ export function TableRow({ className = '', children, ...props }: React.HTMLAttri
 }
 
 export function TableHead({ className = '', children, ...props }: React.HTMLAttributes<HTMLTableCellElement>) {
-  return <th className={`px-4 py-3 text-[10px] font-extrabold text-muted-foreground/75 uppercase tracking-[0.14em] select-none ${className}`} {...props}>{children}</th>;
+  return <th scope="col" className={`px-4 py-3 text-label font-semibold text-foreground-muted ${className}`} {...props}>{children}</th>;
 }
 
 export function TableCell({ className = '', children, ...props }: React.HTMLAttributes<HTMLTableCellElement>) {

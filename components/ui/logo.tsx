@@ -103,9 +103,6 @@ export function LogoSidebar({ className = '', isCollapsed = false }: { className
           <span>NV</span>
           <span className="ml-1 font-semibold tracking-wide text-primary">Hub</span>
         </div>
-        <span className="mt-1.5 truncate font-mono text-[0.5625rem] font-semibold uppercase tracking-[0.08em] text-foreground-muted">
-          Operações conectadas
-        </span>
       </div>
     </div>
   );

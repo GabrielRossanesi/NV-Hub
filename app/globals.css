@@ -8,26 +8,26 @@
   --font-mono: var(--font-geist-mono), "SFMono-Regular", Consolas, monospace;
 
   /* NV Hub semantic colors — light */
-  --background: #f1f2f5;
-  --surface: #fbfbfc;
-  --surface-subtle: #f5f5f7;
+  --background: #f5f5f7;
+  --surface: #ffffff;
+  --surface-subtle: #f6f6f8;
   --surface-elevated: #ffffff;
-  --shell-sidebar: #f8f8fa;
-  --shell-topbar: #fbfbfc;
+  --shell-sidebar: #e9e9ee;
+  --shell-topbar: #f5f5f7;
   --foreground: #181a20;
   --foreground-secondary: #4b4e58;
-  --foreground-muted: #747883;
+  --foreground-muted: #626673;
   --border: #dfe1e7;
   --border-strong: #c8cbd3;
   --input: #c8cbd3;
-  --primary: #a66c18;
+  --primary: #925d12;
   --primary-hover: #8c570e;
   --primary-subtle: #f4e8d4;
   --primary-foreground: #ffffff;
   --success: #2f6b55;
   --success-subtle: #e8f2ed;
   --success-foreground: #ffffff;
-  --warning: #9a6318;
+  --warning: #8b5913;
   --warning-subtle: #fbf0dc;
   --warning-foreground: #ffffff;
   --danger: #a7443f;
@@ -46,15 +46,6 @@
   --muted-foreground: var(--foreground-muted);
   --accent-cool: var(--info);
 
-  /* App Shell atmosphere — light */
-  --atmosphere-signal: rgba(166, 108, 24, 0.12);
-  --atmosphere-depth: rgba(76, 92, 124, 0.095);
-  --atmosphere-grid: rgba(35, 38, 47, 0.018);
-  --atmosphere-vignette: rgba(255, 255, 255, 0.72);
-  --nv-signal-line: rgba(50, 54, 65, 0.075);
-  --nv-signal-line-quiet: rgba(50, 54, 65, 0.045);
-  --nv-signal-node: rgba(166, 108, 24, 0.2);
-
   /* Layout and shape */
   --page-padding: 1rem;
   --section-gap: 1.75rem;
@@ -63,25 +54,25 @@
   --toolbar-gap: 0.75rem;
   --nv-radius-sm: 0.375rem;
   --nv-radius-md: 0.625rem;
-  --nv-radius-lg: 0.875rem;
-  --nv-shadow-subtle: 0 1px 2px rgba(18, 20, 26, 0.035), 0 10px 28px rgba(18, 20, 26, 0.045);
+  --nv-radius-lg: 1rem;
+  --nv-shadow-subtle: 0 1px 2px rgba(18, 20, 26, 0.05);
   --nv-shadow-elevated: 0 20px 56px rgba(18, 20, 26, 0.15);
 }
 
 .dark {
   color-scheme: dark;
-  --background: #090a0d;
-  --surface: #15181f;
-  --surface-subtle: #11141a;
-  --surface-elevated: #1c2028;
-  --shell-sidebar: #0d0f14;
-  --shell-topbar: #101217;
+  --background: #18191d;
+  --surface: #202126;
+  --surface-subtle: #24252a;
+  --surface-elevated: #292a30;
+  --shell-sidebar: #121316;
+  --shell-topbar: #18191d;
   --foreground: #f2f1ed;
   --foreground-secondary: #c9c9c5;
-  --foreground-muted: #8f929b;
-  --border: #262a33;
-  --border-strong: #383e49;
-  --input: #383e49;
+  --foreground-muted: #a4a6b0;
+  --border: #303137;
+  --border-strong: #464850;
+  --input: #464850;
   --primary: #d8aa58;
   --primary-hover: #e4b968;
   --primary-subtle: #2a2114;
@@ -91,6 +82,7 @@
   --warning: #d7a557;
   --warning-subtle: #2e2518;
   --danger: #df8078;
+  --danger-foreground: #201413;
   --danger-subtle: #301e1d;
   --info: #78a9bf;
   --info-subtle: #1b2930;
@@ -101,14 +93,7 @@
   --muted: #20242c;
   --muted-foreground: var(--foreground-muted);
   --accent-cool: var(--info);
-  --atmosphere-signal: rgba(216, 170, 88, 0.13);
-  --atmosphere-depth: rgba(73, 88, 123, 0.095);
-  --atmosphere-grid: rgba(255, 255, 255, 0.019);
-  --atmosphere-vignette: rgba(9, 10, 13, 0.74);
-  --nv-signal-line: rgba(220, 220, 215, 0.075);
-  --nv-signal-line-quiet: rgba(220, 220, 215, 0.042);
-  --nv-signal-node: rgba(216, 170, 88, 0.24);
-  --nv-shadow-subtle: 0 1px 2px rgba(0, 0, 0, 0.24), 0 14px 34px rgba(0, 0, 0, 0.16);
+  --nv-shadow-subtle: 0 1px 2px rgba(0, 0, 0, 0.14);
   --nv-shadow-elevated: 0 24px 64px rgba(0, 0, 0, 0.42);
 }
 
@@ -182,9 +167,9 @@
 
   --text-display: 2rem;
   --text-display--line-height: 2.25rem;
-  --text-page-title: 1.5rem;
-  --text-page-title--line-height: 1.875rem;
-  --text-section-title: 1rem;
+  --text-page-title: clamp(1.625rem, 1.34rem + 0.8vw, 2.125rem);
+  --text-page-title--line-height: 1.16;
+  --text-section-title: 1.0625rem;
   --text-section-title--line-height: 1.5rem;
   --text-card-title: 0.875rem;
   --text-card-title--line-height: 1.25rem;
@@ -198,8 +183,10 @@
   --text-metric--line-height: 2rem;
 }
 
-* {
-  border-color: var(--border);
+@layer base {
+  * {
+    border-color: var(--border);
+  }
 }
 
 html {
@@ -221,105 +208,9 @@ body {
   padding-inline: var(--page-padding);
 }
 
-.app-shell-atmosphere {
-  --shell-pointer-x: 0;
-  --shell-pointer-y: 0;
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  overflow: hidden;
-  pointer-events: none;
-  contain: strict;
-}
-
-.app-shell-atmosphere__layer {
-  position: absolute;
-  inset: -6%;
-  transform: translate3d(0, 0, 0);
-  backface-visibility: hidden;
-}
-
-.app-shell-atmosphere__layer--depth {
-  background:
-    radial-gradient(ellipse 50% 42% at 4% 4%, color-mix(in srgb, var(--atmosphere-depth) 82%, transparent), transparent 72%),
-    radial-gradient(ellipse 54% 46% at 76% 96%, var(--atmosphere-depth), transparent 74%),
-    radial-gradient(ellipse 32% 28% at 96% 28%, color-mix(in srgb, var(--atmosphere-depth) 62%, transparent), transparent 76%);
-  transform: translate3d(
-    calc(var(--shell-pointer-x) * -5px),
-    calc(var(--shell-pointer-y) * -4px),
-    0
-  );
-}
-
-.app-shell-atmosphere__layer--signal {
-  transform: translate3d(
-    calc(var(--shell-pointer-x) * 8px),
-    calc(var(--shell-pointer-y) * 6px),
-    0
-  );
-}
-
-.nv-signal {
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-}
-
-.nv-signal__path,
-.nv-signal__accent {
-  fill: none;
-  vector-effect: non-scaling-stroke;
-}
-
-.nv-signal__path {
-  stroke: var(--nv-signal-line);
-  stroke-width: 1;
-}
-
-.nv-signal__path--quiet {
-  stroke: var(--nv-signal-line-quiet);
-}
-
-.nv-signal__accent {
-  stroke: var(--atmosphere-signal);
-  stroke-width: 1.15;
-}
-
-.nv-signal__node {
-  fill: var(--nv-signal-node);
-}
-
-.nv-signal__node--quiet {
-  opacity: 0.62;
-}
-
-.app-shell-atmosphere__layer--field {
-  background-image:
-    linear-gradient(to right, var(--atmosphere-grid) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--atmosphere-grid) 1px, transparent 1px),
-    radial-gradient(ellipse 30% 24% at 94% 10%, color-mix(in srgb, var(--atmosphere-signal) 52%, transparent), transparent 76%),
-    radial-gradient(ellipse 94% 82% at 50% 44%, transparent 54%, var(--atmosphere-vignette) 100%);
-  background-size: 72px 72px, 72px 72px, 100% 100%, 100% 100%;
-  mask-image: radial-gradient(ellipse 78% 64% at 62% 36%, rgba(0, 0, 0, 0.88), transparent 86%);
-  transform: translate3d(
-    calc(var(--shell-pointer-x) * 3px),
-    calc(var(--shell-pointer-y) * 2px),
-    0
-  );
-}
-
-.nv-brand-signal {
-  background: linear-gradient(90deg, var(--primary), color-mix(in srgb, var(--primary) 18%, transparent), transparent);
-  box-shadow: 0 0 18px color-mix(in srgb, var(--primary) 24%, transparent);
-}
-
 .nv-brand-mark {
-  background:
-    radial-gradient(circle at 28% 22%, color-mix(in srgb, var(--primary) 16%, transparent), transparent 52%),
-    var(--surface-subtle);
-  box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--primary) 14%, var(--border)),
-    0 8px 22px color-mix(in srgb, var(--primary) 8%, transparent);
+  background: var(--surface-subtle);
+  box-shadow: inset 0 0 0 1px var(--border);
 }
 
 .nv-app-shell {
@@ -333,12 +224,7 @@ body {
   background: var(--background);
 }
 
-/* The canvas fades at the shared edge so the active item joins one surface. */
-.nv-app-workspace > .app-shell-atmosphere {
-  mask-image: linear-gradient(to right, transparent, black 48px);
-}
-
-.nv-glass-sidebar {
+.nv-sidebar {
   background: var(--shell-sidebar);
   transition: transform var(--navigation-duration) var(--navigation-easing),
     width var(--navigation-duration) var(--navigation-easing);
@@ -375,7 +261,7 @@ body {
 }
 
 .nv-sidebar-navigation-group + .nv-sidebar-navigation-group {
-  margin-top: 20px;
+  margin-top: 12px;
 }
 
 .nv-sidebar-group-label {
@@ -386,7 +272,7 @@ body {
   color: var(--foreground-muted);
   font-size: 0.625rem;
   font-weight: 600;
-  letter-spacing: 0.15em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
@@ -423,14 +309,11 @@ body {
 
 .nv-sidebar-icon {
   color: var(--foreground-muted);
-  background: color-mix(in srgb, var(--surface-elevated) 35%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border) 35%, transparent);
-  transition: color 160ms, background-color 160ms, box-shadow 160ms;
+  transition: color 160ms, background-color 160ms;
 }
 
 .nv-sidebar-item:hover .nv-sidebar-icon {
   color: var(--foreground-secondary);
-  background: var(--surface-subtle);
 }
 
 .nv-sidebar-item[aria-current='page'] {
@@ -448,7 +331,6 @@ body {
 .nv-sidebar-item[aria-current='page'] .nv-sidebar-icon {
   color: var(--primary);
   background: var(--primary-subtle);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 22%, var(--border));
 }
 
 .nv-sidebar-active-indicator {
@@ -498,13 +380,6 @@ body {
   transition: opacity 140ms;
 }
 
-button,
-input,
-select,
-textarea {
-  font: inherit;
-}
-
 ::selection {
   background: var(--primary-subtle);
   color: var(--foreground);
@@ -552,24 +427,17 @@ textarea {
     padding: 12px;
   }
 
-  .nv-glass-sidebar {
+  .nv-sidebar {
     flex-shrink: 0;
     border: 1px solid var(--border);
     border-right: 0;
     border-radius: var(--navigation-radius) 0 0 var(--navigation-radius);
-    background: color-mix(in srgb, var(--shell-sidebar) 88%, transparent);
-    backdrop-filter: blur(16px);
-    box-shadow: inset 1px 0 0 color-mix(in srgb, var(--surface-elevated) 30%, transparent);
   }
 
   .nv-app-workspace {
     border: 1px solid var(--border);
     border-left: 0;
     border-radius: 0 var(--navigation-radius) var(--navigation-radius) 0;
-  }
-
-  .nv-brand-signal {
-    left: 16px;
   }
 
   html[data-sidebar-collapsed='true'] #nvhub-sidebar {
@@ -638,20 +506,22 @@ textarea {
     padding: 0.75rem;
   }
 
-  html[data-sidebar-collapsed='true'] #nvhub-sidebar-workspace > div > p,
-  html[data-sidebar-collapsed='true'] #nvhub-sidebar-workspace > div > button > span:not(:first-child),
-  html[data-sidebar-collapsed='true'] #nvhub-sidebar-workspace > div > button > svg,
+  html[data-sidebar-collapsed='true'] .nv-sidebar-workspace-copy,
   html[data-sidebar-collapsed='true'] #nvhub-sidebar .nv-sidebar-expanded-only {
     display: none;
   }
 
-  html[data-sidebar-collapsed='true'] #nvhub-sidebar-workspace > div > button {
+  html[data-sidebar-collapsed='true'] .nv-sidebar-workspace-control {
     height: 3rem;
     min-height: 0;
     justify-content: center;
     padding: 0;
     border-color: transparent;
-    box-shadow: none;
+    background: transparent;
+  }
+
+  html[data-sidebar-collapsed='true'] button.nv-sidebar-workspace-control:hover {
+    background: var(--surface);
   }
 
   html[data-sidebar-collapsed='true'] #nvhub-sidebar-navigation {
@@ -696,13 +566,4 @@ textarea {
     transition-duration: 0.01ms !important;
   }
 
-  .app-shell-atmosphere__layer {
-    transform: none !important;
-  }
-}
-
-@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
-  .app-shell-atmosphere__layer {
-    will-change: transform;
-  }
 }
