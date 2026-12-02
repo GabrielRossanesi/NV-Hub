@@ -2,15 +2,17 @@
 
 import { actionError, logServerError } from '../../lib/action-errors';
 import { hashPassword } from 'better-auth/crypto';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import prisma from '../../lib/prisma';
 import { requirePlatform, requireTeam } from '../../lib/administration';
-import { getActiveOrganizationId, getSession } from '../../lib/tenant';
+import { getActiveOrganizationId } from '../../lib/tenant';
 import { serializable } from '../../lib/transaction';
 import { assertPasswordLength } from '../../lib/password-policy';
 import { permissionCatalog, permissionDecision, parseOverrides, parseDelegations, roleLabels, type PermissionOverrides, type Delegations, type MembershipRole } from '../../lib/access-policy';
 import { getPlanDefaultFeatures, effectiveDatabaseFeatures } from '../../lib/organization-policy';
+import { passwordResetRestriction } from '../../lib/team-password-reset';
+import { resetOrganizationUserPassword } from '../empresas/actions';
 
 export async function getSaasOverview() {
   await requirePlatform('overview');
@@ -22,17 +24,20 @@ export async function getSaasOverview() {
 }
 export async function getUserDirectory(organizationId?: string) {
   const access = organizationId ? await requireTeam(organizationId) : null;
-  if (!organizationId) await requirePlatform('users');
+  const platformSession = !organizationId ? await requirePlatform('users') : null;
   const users = await prisma.user.findMany({
     where: organizationId ? { memberships: { some: { organizationId } } } : undefined,
     select: { id: true, name: true, email: true, platformRole: true, mustChangePassword: true, disabledAt: true, profileVersion: true,
-      memberships: { where: organizationId ? { organizationId } : undefined,
+      memberships: {
         select: { id: true, role: true, disabledAt: true, version: true, permissionOverrides: true, permissionLocks: true, delegations: true, organizationId: true,
           organization: { select: { name: true, planId: true, isActive: true, archivedAt: true, features: true } } } } }, orderBy: { name: 'asc' },
   });
-  const session = access?.session ?? await getSession();
+  const session = access?.session ?? platformSession!;
   const organizations = await prisma.organization.findMany({ where: organizationId ? { id: organizationId } : undefined, select: { id: true, name: true }, orderBy: { name: 'asc' } });
-  return { readOnly: !!organizationId && session!.user.platformRole === 'operator' && session!.session.supportOrganizationId === organizationId, executorId: session!.user.id, organizations, users: users.map(user => ({ ...user, disabledAt: user.disabledAt?.toISOString() ?? null, memberships: user.memberships.map(member => ({
+  const readOnly = !!organizationId && session!.user.platformRole === 'operator' && session!.session.supportOrganizationId === organizationId;
+  return { readOnly, executorId: session!.user.id, organizations, users: users.map(user => ({ ...user,
+    passwordResetRestriction: passwordResetRestriction(user, session!.user, { organizationId, platform: !organizationId || !!access?.platform, readOnly, manager: access?.membership }),
+    disabledAt: user.disabledAt?.toISOString() ?? null, memberships: user.memberships.filter(member => !organizationId || member.organizationId === organizationId).map(member => ({
     ...member, disabledAt: member.disabledAt?.toISOString() ?? null,
     permissionOverrides: parseOverrides(member.permissionOverrides), permissionLocks: parseDelegations(member.permissionLocks), delegations: parseDelegations(member.delegations),
     organization: { name: member.organization.name, active: member.organization.isActive && !member.organization.archivedAt,
@@ -42,6 +47,45 @@ export async function getUserDirectory(organizationId?: string) {
 
 export async function getTeamDirectory() {
   return getUserDirectory(await getActiveOrganizationId());
+}
+
+async function generateUserTemporaryPasswordImpl(userId: string, organizationId?: string) {
+  if (typeof userId !== 'string' || !userId || organizationId !== undefined && (typeof organizationId !== 'string' || !organizationId)) throw new Error('Usuário indisponível.');
+  const access = organizationId ? await requireTeam(organizationId, true) : null;
+  const password = randomBytes(18).toString('base64url');
+  if (!access || access.platform) {
+    await resetOrganizationUserPassword(userId, password);
+  } else {
+    const hashedPassword = await hashPassword(password);
+    await serializable(async tx => {
+      const liveSession = await tx.session.findFirst({ where: { id: access.session.session.id, userId: access.session.user.id, expiresAt: { gt: new Date() } } });
+      const executor = await tx.user.findUnique({ where: { id: access.session.user.id } });
+      if (!liveSession || !executor || executor.disabledAt || executor.mustChangePassword || executor.platformRole) throw new Error('Seu acesso mudou. Entre novamente.');
+      const organization = await tx.organization.findUnique({ where: { id: organizationId! }, include: { features: true } });
+      if (!organization || !organization.isActive || organization.archivedAt || !(organization.features?.team ?? organization.planId !== 'starter')) throw new Error('Gestão de equipe indisponível nesta empresa.');
+      const manager = await tx.member.findUnique({ where: { organizationId_userId: { organizationId: organizationId!, userId: executor.id } } });
+      const target = await tx.user.findUnique({ where: { id: userId }, include: { memberships: true } });
+      if (!target) throw new Error('Usuário indisponível nesta empresa.');
+      const restriction = passwordResetRestriction(target, executor, { organizationId, platform: false, manager });
+      if (restriction) throw new Error(restriction);
+      const credentials = await tx.account.updateMany({ where: { userId, providerId: 'credential' }, data: { password: hashedPassword } });
+      if (credentials.count !== 1) throw new Error('Conta de senha indisponível.');
+      await tx.session.deleteMany({ where: { userId } });
+      await tx.user.update({ where: { id: userId }, data: { mustChangePassword: true, passwordChangedAt: null } });
+      await tx.auditLog.create({ data: { action: 'ORGANIZATION_USER_PASSWORD_RESET', target: userId, organizationId: organizationId!, userId: executor.id } });
+    });
+  }
+  revalidatePath('/equipe');
+  revalidatePath('/admin/usuarios');
+  return { password };
+}
+
+export async function generateUserTemporaryPassword(userId: string, organizationId?: string) {
+  try { return await generateUserTemporaryPasswordImpl(userId, organizationId); }
+  catch (error) {
+    logServerError('team.password-reset', error);
+    throw new Error(actionError(error, 'Não foi possível gerar a senha temporária.'));
+  }
 }
 
 export async function getMemberHistory(memberId: string) {

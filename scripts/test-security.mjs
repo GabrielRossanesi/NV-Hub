@@ -658,6 +658,109 @@ await test('gestor pode desfazer sua própria negação delegada sem remover blo
   await administration.saveMembership(updateAccess({ memberId: 'mB2', version: 1, role: 'member', overrides: {} }));
   assert.equal(state.members.find(m => m.id === 'mB2').permissionOverrides['clients.write'], undefined);
 });
+function prepareTeamPasswordReset() {
+  org('A').features.team = true;
+  state.members[0].role = 'owner';
+  Object.assign(state.members[1], { organizationId: 'A', role: 'member' });
+  state.accounts.push({ userId: 'uB', providerId: 'credential', password: 'old' });
+  state.sessions.push({ id: 'sB', userId: 'uB', expiresAt: new Date(Date.now() + 3600000) });
+}
+await test('gestor gera senha aleatória, revoga sessões e exige troca pelo destinatário', async () => {
+  prepareTeamPasswordReset();
+  const result = await administration.generateUserTemporaryPassword('uB', 'A');
+  assert.match(result.password, /^[A-Za-z0-9_-]{24}$/);
+  assert.equal(state.accounts.find(a => a.userId === 'uB').password, `synthetic-hash:${result.password}`);
+  assert.equal(user('uB').mustChangePassword, true);
+  assert.equal(state.sessions.some(s => s.userId === 'uB'), false);
+  assert.equal(state.sessions.some(s => s.userId === 'uA'), true);
+  assert.equal(state.auditLogs.at(-1).action, 'ORGANIZATION_USER_PASSWORD_RESET');
+  assert.equal(state.auditLogs.at(-1).organizationId, 'A');
+  assert.equal(JSON.stringify(state.auditLogs).includes(result.password), false);
+  state.sessionUser = 'uB';
+  state.sessions.push({ id: 'newB', userId: 'uB', activeOrganizationId: 'A', expiresAt: new Date(Date.now() + 3600000) });
+  await assert.rejects(() => tenant.validateTenantAccess('A'), /senha inicial/);
+  await passwords.changeFirstPasswordAction(testPassword, testPassword);
+  assert.equal(user('uB').mustChangePassword, false);
+  assert.equal((await tenant.validateTenantAccess('A')).userId, 'uB');
+});
+for (const role of ['owner', 'admin']) await test(`${role} redefine apenas contas abaixo da sua hierarquia`, async () => {
+  prepareTeamPasswordReset(); state.members[0].role = role;
+  state.members[1].role = role;
+  await assert.rejects(() => administration.generateUserTemporaryPassword('uB', 'A'), /hierarquia/);
+  state.members[1].role = 'member';
+  assert.ok((await administration.generateUserTemporaryPassword('uB', 'A')).password);
+});
+await test('gestor não redefine conta própria, privilegiada, alheia ou com outros vínculos', async () => {
+  prepareTeamPasswordReset();
+  await assert.rejects(() => administration.generateUserTemporaryPassword('uA', 'A'), /própria/);
+  user('uB').platformRole = 'operator';
+  await assert.rejects(() => administration.generateUserTemporaryPassword('uB', 'A'), /recuperação/);
+  user('uB').platformRole = null;
+  state.members[1].organizationId = 'B';
+  await assert.rejects(() => administration.generateUserTemporaryPassword('uB', 'A'), /indisponível/);
+  state.members.push({ id: 'secondB', organizationId: 'A', userId: 'uB', role: 'member' });
+  await assert.rejects(() => administration.generateUserTemporaryPassword('uB', 'A'), /outros vínculos/);
+  assert.equal(state.accounts.find(a => a.userId === 'uB').password, 'old');
+  assert.equal(state.auditLogs.length, 0);
+});
+await test('reset de equipe respeita negação, módulo desabilitado e papel sem gestão', async () => {
+  prepareTeamPasswordReset();
+  state.members[0].permissionOverrides = { 'team.write': 'deny' };
+  await assert.rejects(() => administration.generateUserTemporaryPassword('uB', 'A'));
+  state.members[0].permissionOverrides = {};
+  org('A').features.team = false;
+  await assert.rejects(() => administration.generateUserTemporaryPassword('uB', 'A'));
+  org('A').features.team = true; state.members[0].role = 'member';
+  await assert.rejects(() => administration.generateUserTemporaryPassword('uB', 'A'));
+  assert.equal(state.auditLogs.length, 0);
+});
+await test('reset da equipe revalida sessão e permissões após hash', async () => {
+  prepareTeamPasswordReset();
+  globalThis.__nvhubSecurity.afterPasswordHash = () => { state.members[0].permissionOverrides = { 'team.write': 'deny' }; };
+  try { await assert.rejects(() => administration.generateUserTemporaryPassword('uB', 'A'), /gerenciar senhas/); }
+  finally { delete globalThis.__nvhubSecurity.afterPasswordHash; }
+  state.members[0].permissionOverrides = {};
+  globalThis.__nvhubSecurity.afterPasswordHash = () => { state.sessions = state.sessions.filter(s => s.userId !== 'uA'); };
+  try { await assert.rejects(() => administration.generateUserTemporaryPassword('uB', 'A'), /acesso mudou/); }
+  finally { delete globalThis.__nvhubSecurity.afterPasswordHash; }
+  assert.equal(state.accounts.find(a => a.userId === 'uB').password, 'old');
+});
+await test('falha de auditoria ou credencial ausente desfaz reset da equipe', async () => {
+  prepareTeamPasswordReset(); state.failAudit = true;
+  await assert.rejects(() => administration.generateUserTemporaryPassword('uB', 'A'));
+  assert.equal(state.accounts.find(a => a.userId === 'uB').password, 'old');
+  assert.equal(user('uB').mustChangePassword, false);
+  assert.equal(state.sessions.some(s => s.userId === 'uB'), true);
+  state.failAudit = false; state.accounts = state.accounts.filter(a => a.userId !== 'uB');
+  await assert.rejects(() => administration.generateUserTemporaryPassword('uB', 'A'), /Conta de senha/);
+  assert.equal(state.auditLogs.length, 0);
+});
+await test('diretório da equipe mostra restrições sem expor outros vínculos', async () => {
+  prepareTeamPasswordReset();
+  let directory = await administration.getTeamDirectory();
+  assert.equal(directory.users.find(u => u.id === 'uB').passwordResetRestriction, null);
+  state.members.push({ id: 'foreignB', organizationId: 'B', userId: 'uB', role: 'owner' });
+  directory = await administration.getTeamDirectory();
+  const target = directory.users.find(u => u.id === 'uB');
+  assert.match(target.passwordResetRestriction, /outros vínculos/);
+  assert.deepEqual(target.memberships.map(m => m.organizationId), ['A']);
+  assert.equal('password' in target, false);
+});
+await test('geração administrativa mantém MFA e suporte do operador somente leitura', async () => {
+  prepareTeamPasswordReset(); privilege();
+  state.sessions[0].mfaVerified = false;
+  await assert.rejects(() => administration.generateUserTemporaryPassword('uB'), /segundo fator/);
+  state.sessions[0].mfaVerified = true;
+  await support.startCompanySupport('A');
+  await assert.rejects(() => administration.generateUserTemporaryPassword('uB', 'A'), /somente leitura/);
+  await support.stopCompanySupport();
+  assert.ok((await administration.generateUserTemporaryPassword('uB')).password);
+});
+await test('diretório usa papel verificado para recuperação de operador', async () => {
+  prepareTeamPasswordReset(); privilege('platform_admin');
+  user('uB').platformRole = 'operator'; state.omitPlatformRoleFromAuthSession = true;
+  assert.equal((await administration.getUserDirectory()).users.find(u => u.id === 'uB').passwordResetRestriction, null);
+});
 console.log(`${passed} security fixture scenarios passed (no database).`);
 console.error = originalConsoleError;
 delete globalThis.__nvhubSecurity;
