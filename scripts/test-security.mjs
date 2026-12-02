@@ -47,6 +47,7 @@ function matches(row, where = {}) {
     if (value === undefined) return true;
     if (key === 'OR') return value.some(condition => matches(row, condition));
     if (key === 'organizationId_userId') return matches(row, value);
+    if (key === 'memberships' && value?.some) return state.members.some(member => member.userId === row.id && matches(member, value.some));
     if (key === 'user') return matches(user(row.userId), value);
     if (key === 'organization') return matches(org(row.organizationId), value);
     if (value && typeof value === 'object' && !(value instanceof Date)) {
@@ -157,6 +158,7 @@ const operator = await load('app/empresas/actions.ts');
 const authRoute = await load('app/api/auth/[...better-auth]/route.ts');
 const support = await load('app/admin/context-actions.ts');
 const administration = await load('app/admin/actions.ts');
+const teamAccess = await load('lib/administration.ts');
 const profile = await load('app/perfil/actions.ts');
 const policy = await load('lib/access-policy.ts');
 const { serializable } = await load('lib/transaction.ts');
@@ -481,6 +483,24 @@ await test('suporte do administrador grava com identidade real auditada', async 
   await support.startCompanySupport('A');
   const created = await clients.createClient(clientPayload); assert.equal(created.success, true);
   assert.equal(state.auditLogs.at(-1).userId, 'uA'); assert.match(state.auditLogs.at(-1).action, /SIMULACAO_OPERADOR/);
+});
+await test('suporte do operador bloqueia criar e alterar equipe antes de qualquer escrita', async () => {
+  privilege(); await support.startCompanySupport('B');
+  const before = JSON.stringify({ users: state.users, members: state.members, events: state.personalEvents, audit: state.auditLogs });
+  assert.equal((await teamAccess.requireTeam('B')).platform, true);
+  assert.equal((await administration.getTeamDirectory()).readOnly, true);
+  await assert.rejects(() => administration.createDirectoryUser({ organizationId: 'B', name: 'QA', email: 'qa@example.invalid', password: testPassword, role: 'viewer' }), /somente leitura/);
+  await assert.rejects(() => administration.saveMembership({ memberId: 'mB', version: 0, role: 'viewer', disabled: false, overrides: {}, delegations: {}, reason: 'Teste de bloqueio' }), /somente leitura/);
+  assert.equal(JSON.stringify({ users: state.users, members: state.members, events: state.personalEvents, audit: state.auditLogs }), before);
+  await support.stopCompanySupport();
+  assert.equal((await teamAccess.requireTeam('B', true)).platform, true);
+});
+await test('suporte do administrador preserva gestão de equipe e operador não perde gestão fora do suporte', async () => {
+  privilege('platform_admin'); await support.startCompanySupport('B');
+  assert.equal((await teamAccess.requireTeam('B', true)).platform, true);
+  assert.equal((await administration.getTeamDirectory()).readOnly, false);
+  privilege();
+  assert.equal((await teamAccess.requireTeam('A', true)).platform, true);
 });
 await test('sair do suporte restaura vínculo anterior e remove concessão temporária', async () => {
   privilege(); await support.startCompanySupport('B'); await support.stopCompanySupport();

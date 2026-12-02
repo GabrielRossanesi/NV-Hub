@@ -14,6 +14,9 @@ export async function requireTeam(organizationId: string, write = false) {
   if (!session || !isDatabaseDataMode) throw new Error('Entre na sua conta para continuar.');
   if (await prisma.user.findFirst({ where: { id: session.user.id, platformRole: { in: ['platform_admin', 'operator'] } }, select: { id: true } })) {
     const operator = await requirePlatform('users');
+    if (write && operator.user.platformRole === 'operator' && operator.session.supportOrganizationId === organizationId) {
+      throw new Error('A visualização de suporte do operador é somente leitura. Saia da visualização para gerenciar a equipe pela administração.');
+    }
     return { session: operator, platform: true, membership: null };
   }
   const membership = await validateTenantAccess(organizationId);

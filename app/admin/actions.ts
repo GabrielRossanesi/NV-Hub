@@ -32,7 +32,7 @@ export async function getUserDirectory(organizationId?: string) {
   });
   const session = await getSession();
   const organizations = await prisma.organization.findMany({ where: organizationId ? { id: organizationId } : undefined, select: { id: true, name: true }, orderBy: { name: 'asc' } });
-  return { executorId: session!.user.id, organizations, users: users.map(user => ({ ...user, disabledAt: user.disabledAt?.toISOString() ?? null, memberships: user.memberships.map(member => ({
+  return { readOnly: !!organizationId && session!.user.platformRole === 'operator' && session!.session.supportOrganizationId === organizationId, executorId: session!.user.id, organizations, users: users.map(user => ({ ...user, disabledAt: user.disabledAt?.toISOString() ?? null, memberships: user.memberships.map(member => ({
     ...member, disabledAt: member.disabledAt?.toISOString() ?? null,
     permissionOverrides: parseOverrides(member.permissionOverrides), permissionLocks: parseDelegations(member.permissionLocks), delegations: parseDelegations(member.delegations),
     organization: { name: member.organization.name, active: member.organization.isActive && !member.organization.archivedAt,
