@@ -24,6 +24,8 @@ import TableToolbar from '../../components/ui/table-toolbar';
 import Dropdown from '../../components/ui/dropdown';
 import { ClientStatus, Client } from '../../types';
 import { isDatabaseDataMode } from '../../lib/data-mode';
+import CnpjDocumentField from '../../components/cnpj-document-field';
+import type { CnpjCompany } from '../../lib/cnpj';
 import { getClients, createClient, updateClient, archiveClient, restoreClient, getTenantMembers } from './actions';
 
 type ClientFilter = 'all' | ClientStatus;
@@ -89,6 +91,14 @@ export default function ClientesPageClient({
   const [responsavel, setResponsavel] = useState(isDatabaseDataMode ? '' : 'Ana Silva');
   const [status, setStatus] = useState<ClientStatus>('lead');
   const [observacoes, setObservacoes] = useState('');
+
+  const [isCnpjSearching, setIsCnpjSearching] = useState(false);
+  const applyCnpjData = useCallback((data: CnpjCompany) => {
+    setEmpresa(current => current.trim() ? current : data.companyName);
+    setEmail(current => current.trim() ? current : data.email);
+    setTelefone(current => current.trim() ? current : data.phone);
+    setObservacoes(current => current.trim() ? current : data.address ? `Endereço: ${data.address}` : '');
+  }, []);
 
   // CNPJ search simulation states
   const [cnpjSearchMessage, setCnpjSearchMessage] = useState<{ text: string; success: boolean } | null>(null);
@@ -282,7 +292,7 @@ export default function ClientesPageClient({
 
   const handleSaveClient = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSaving || !canWrite) return;
+    if (isSaving || isCnpjSearching || !canWrite) return;
     setFormError('');
     setFeedback('');
 
@@ -644,6 +654,8 @@ export default function ClientesPageClient({
               Aviso: O limite de clientes do seu plano foi atingido. Faça o upgrade nas Configurações para continuar.
             </div>
           )}
+          {isDatabaseMode ? <CnpjDocumentField value={cnpj} onChange={setCnpj} onAutofill={applyCnpjData}
+            onLoadingChange={setIsCnpjSearching} autoLookup={!editingClient} disabled={isSaving || !canWrite} /> : <>
           {/* CNPJ / Document Field with autofill button */}
           <div className="flex flex-wrap items-end gap-3">
             <div className="min-w-40 flex-1">
@@ -673,6 +685,8 @@ export default function ClientesPageClient({
               {cnpjSearchMessage.text}
             </p>
           )}
+
+          </>}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <Input
@@ -739,7 +753,7 @@ export default function ClientesPageClient({
             <Button type="button" variant="outline" disabled={isSaving} onClick={() => setIsModalOpen(false)}>
               Cancelar
             </Button>
-            <Button disabled={!canWrite} isLoading={isSaving} type="submit">
+            <Button disabled={!canWrite || isCnpjSearching} isLoading={isSaving} type="submit">
               {isSaving ? 'Salvando…' : editingClient ? 'Salvar alterações' : 'Cadastrar cliente'}
             </Button>
           </div>

@@ -136,6 +136,7 @@ Todos os demais módulos — mesmo aqueles que já possuem tabelas no Supabase e
 - **Arquivos principais:** `app/clientes/page.tsx`, `ClientesPageClient.tsx`, `app/clientes/actions.ts`, `app/clientes/[id]/page.tsx`.
 - **O que já existe:**
   - `/clientes`: Server Component + Server Actions (`getClients`, `createClient`, `updateClient`, `archiveClient`, `restoreClient`, `getTenantMembers`) persistidos no Supabase.
+  - Cadastro/edição: consulta gratuita de CNPJ via openCNPJ no servidor, com permissão `clients.write`, limite por usuário/empresa, timeout e retorno restrito a dados empresariais. No cadastro novo, a consulta ocorre após completar um CNPJ válido; na edição, pelo botão Consultar CNPJ. Apenas campos vazios recebem razão social, e-mail, telefone e endereço; contato principal, responsável e status comercial continuam manuais. CPF mantém preenchimento manual. Sem migration ou chave adicional. CNPJs numéricos e alfanuméricos têm dígitos verificadores conferidos.
   - `/clientes/[id]`: carrega dados básicos do cliente, tarefas e histórico via `getClientProfileDbData(clientId)`.
 - **Pendências técnicas encontradas no código:**
   - [ ] **Remover fallback mockado em `app/clientes/actions.ts` (linha 44):** `responsibleUser: dbClient.responsibleUser || 'Ana Silva'` injeta nome fictício quando o campo está vazio no banco; deve retornar string vazia `''` ou "Sem responsável".
@@ -143,6 +144,8 @@ Todos os demais módulos — mesmo aqueles que já possuem tabelas no Supabase e
   - [ ] Converter `app/clientes/[id]/page.tsx` para Server Component + Client Child (removendo waterfall `useEffect`).
   - [ ] Aplicar marcador `[SIMULACAO_OPERADOR]` nos `AuditLog` de `app/clientes/actions.ts` (follow-up de [task.md](../task.md)) e validar papel `viewer`.
 - **Checklist de QA para promover a 100%:**
+  - [x] CNPJ (2/12/2026, local): 13 cenários automatizados de validação, mapeamento, falhas e autorização; consulta real com CNPJ público da documentação; componente em prévia sintética desktop/mobile, preservação de campos, descarte de resposta após troca de documento/fechamento e continuidade manual após falha. Nenhum cliente real criado ou alterado.
+  - [ ] Conferir a consulta de CNPJ no cadastro autenticado após publicação em produção.
   - [ ] Criar, editar, filtrar (ativos/onboarding/inativos/arquivados), arquivar e restaurar clientes em produção.
   - [ ] Confirmar que cliente sem responsável não exibe "Ana Silva".
   - [ ] Abrir `/clientes/[id]` em produção e confirmar que 100% dos dados exibidos são reais do banco (incluindo tarefas e publicações vinculadas), sem vazamento de dados do sandbox.

@@ -10,6 +10,7 @@
     "perf:db": "node scripts/measure-db-latency.mjs",
     "db:compare-counts": "node scripts/compare-db-counts.mjs",
     "test:security": "node scripts/test-security.mjs",
+    "test:cnpj": "node scripts/test-cnpj.mjs",
     "test:client-ads": "node scripts/test-client-ads.mjs",
     "test:profile-photo": "node scripts/test-profile-photo.mjs",
     "test:account-auth": "node scripts/test-account-auth-hooks.mjs",
