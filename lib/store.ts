@@ -15,60 +15,10 @@ import {
   FinancialEntry, FinancialRecurrence
 } from '../types';
 import { isDatabaseDataMode } from './data-mode';
+import { isolateDemoStore } from './demo-isolation';
 
-export const getPlanDefaultFeatures = (planId: PlanType): Omit<OrganizationFeatures, 'organizationId'> => {
-  switch (planId) {
-    case 'starter':
-      return {
-        leads: true,
-        clients: true,
-        proposals: true,
-        contracts: false,
-        charges: false,
-        onboarding: false,
-        publications: false,
-        tasks: true,
-        history: true,
-        integrations: false,
-        team: false,
-        publicProposal: true,
-        financial: true
-      };
-    case 'pro':
-      return {
-        leads: true,
-        clients: true,
-        proposals: true,
-        contracts: true,
-        charges: true,
-        onboarding: true,
-        publications: true,
-        tasks: true,
-        history: true,
-        integrations: true,
-        team: true,
-        publicProposal: true,
-        financial: true
-      };
-    case 'enterprise':
-    default:
-      return {
-        leads: true,
-        clients: true,
-        proposals: true,
-        contracts: true,
-        charges: true,
-        onboarding: true,
-        publications: true,
-        tasks: true,
-        history: true,
-        integrations: true,
-        team: true,
-        publicProposal: true,
-        financial: true
-      };
-  }
-};
+import { getPlanDefaultFeatures, clientLimits } from './organization-policy';
+export { getPlanDefaultFeatures } from './organization-policy';
 
 interface SystemState {
   organizations: Organization[];
@@ -1701,7 +1651,7 @@ const initialFeatures: OrganizationFeatures[] = [
 
 export const useStore = create<SystemState>()(
   persist<SystemState, [], [], Partial<SystemState>>(
-    (set, get) => ({
+    (set, get) => isolateDemoStore<SystemState>({
       organizations: initialOrganizations,
       currentOrganizationId: 'org_hub_power',
       clients: initialClients,
@@ -2412,9 +2362,9 @@ export const useStore = create<SystemState>()(
         if (!org) return true;
 
         const planLimits: Record<PlanType, PlanLimits> = {
-          starter: { clients: 3, users: 2, proposals: 5, tasks: 10, hasIntegrations: false },
-          pro: { clients: 30, users: 5, proposals: 50, tasks: 99999, hasIntegrations: true },
-          enterprise: { clients: 99999, users: 99999, proposals: 99999, tasks: 99999, hasIntegrations: true }
+          starter: { clients: clientLimits.starter, users: 2, proposals: 5, tasks: 10, hasIntegrations: false },
+          pro: { clients: clientLimits.pro, users: 5, proposals: 50, tasks: 99999, hasIntegrations: true },
+          enterprise: { clients: clientLimits.enterprise, users: 99999, proposals: 99999, tasks: 99999, hasIntegrations: true }
         };
 
         const limits = planLimits[org.planId];
@@ -3516,7 +3466,7 @@ export function useTenantStore() {
     contracts: sandboxOperationalData ? store.contracts.filter(c => c.organizationId === currentOrgId) : [],
     charges: sandboxOperationalData ? store.charges.filter(c => c.organizationId === currentOrgId) : [],
     onboardings: sandboxOperationalData ? store.onboardings.filter(o => o.organizationId === currentOrgId) : [],
-    publications: store.publications.filter(p => p.organizationId === currentOrgId),
+    publications: sandboxOperationalData ? store.publications.filter(p => p.organizationId === currentOrgId) : [],
     tasks: sandboxOperationalData ? store.tasks.filter(t => t.organizationId === currentOrgId) : [],
     historyEvents: sandboxOperationalData ? store.historyEvents.filter(h => h.organizationId === currentOrgId) : [],
     teamMembers: sandboxOperationalData ? store.teamMembers.filter(m => m.organizationId === currentOrgId) : [],

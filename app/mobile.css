@@ -21,7 +21,8 @@
   }
 
   .nv-topbar {
-    height: calc(3.75rem + env(safe-area-inset-top));
+    min-height: calc(3.75rem + env(safe-area-inset-top));
+    height: auto;
     padding-top: env(safe-area-inset-top);
   }
 

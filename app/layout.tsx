@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import Script from "next/script";
+import { headers } from "next/headers";
 import "./globals.css";
 import "./mobile.css";
 import { ThemeProvider } from "../components/ui/theme-provider";
@@ -36,11 +37,12 @@ try {
 }
 `;
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const nonce = (await headers()).get('x-nonce') ?? undefined;
   return (
     <html
       lang="pt-BR"
@@ -49,7 +51,7 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col bg-background text-foreground">
-        <Script id="sidebar-preference-bootstrap" strategy="beforeInteractive">
+        <Script id="sidebar-preference-bootstrap" strategy="beforeInteractive" nonce={nonce}>
           {sidebarPreferenceBootstrap}
         </Script>
         <ThemeProvider>

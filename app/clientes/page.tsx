@@ -1,3 +1,5 @@
+import { getCurrentDatabaseTenantContext } from '../../lib/tenant-context-actions';
+import ModuleUnavailable from '../../components/module-unavailable';
 import { isDatabaseDataMode } from '../../lib/data-mode';
 import { measureServerTiming } from '../../lib/performance';
 import { getClients, getTenantMembers } from './actions';
@@ -8,6 +10,8 @@ export default async function ClientesPage() {
     return <ClientesPageClient />;
   }
 
+  const context = await getCurrentDatabaseTenantContext();
+  if (!context?.features.clients) return <ModuleUnavailable title="Clientes" description="Este recurso está desabilitado para sua organização. Consulte o administrador." />;
   const [clients, members] = await measureServerTiming('clients/data-total', () =>
     Promise.all([getClients(true), getTenantMembers()]),
   );

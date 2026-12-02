@@ -2,16 +2,16 @@
 
 Plataforma SaaS B2B multi-tenant de gestão comercial e operacional para agências, consultorias e empresas de serviços recorrentes.
 
-> **Estado atual de produção:** o módulo de **Publicações & Aprovação Pública** (agendamento de posts e envio para aprovação do cliente via link `/a/[token]`) está **100% funcional em produção**. Os demais módulos do core operacional (Auth, Empresas, Clientes, Tarefas/Planner e Dashboard) estão em validação/fechamento, e os módulos comerciais/financeiros avançados seguem em protótipo UI aguardando migração para o banco. Veja o detalhamento completo na [Matriz de Desenvolvimento e QA](docs/status-and-qa-matrix.md).
+> **Estado da entrega de dezembro de 2026:** administração SaaS, suporte por empresa e Minha conta foram incorporados ao core de Auth, Empresas, Clientes, Tarefas/Planner e Publicações. Módulos sem persistência continuam indisponíveis em produção. A validação e a publicação estão registradas em [Implementação SaaS e Minha conta](docs/implementacao-painel-saas-minha-conta-2026-12-02.md).
 
 ---
 
 ## Stack Principal
 
-- **Framework:** Next.js `16.2.9` (App Router + `proxy.ts`) · React `19.2.4` · TypeScript `5`
+- **Framework:** Next.js `16.4.6` (App Router + `proxy.ts`) · React `19.3.1` · TypeScript `5`
 - **Estilização:** Tailwind CSS `4` · `lucide-react`
 - **Banco de Dados & ORM:** PostgreSQL (Supabase `sa-east-1`) · Prisma `6.19.3`
-- **Autenticação & Multi-Tenancy:** Better Auth `1.6.23` (plugin `organization`)
+- **Autenticação & Multi-Tenancy:** Better Auth `1.7.29` (plugin `organization`)
 - **Estado Demo (Sandbox):** Zustand `5.0.14` (desabilitado em produção — fail-closed)
 - **Deploy:** Vercel (`gru1` — São Paulo)
 
@@ -80,3 +80,13 @@ npm run perf:db              # Medição de latência do PostgreSQL
 | [Auditoria Visual do Frontend](docs/frontend-visual-audit.md) | Diagnóstico visual da fase piloto do Dashboard e Design System. |
 | [Avaliação de UI/UX Mobile](docs/mobile-ui-ux-audit.md) | Diagnóstico e melhorias de ergonomia e responsividade mobile. |
 | [Checklist da Sprint de Correções](task.md) | Registro concluído das 12 entregas de segurança, performance e infra + follow-ups pendentes. |
+
+## Segurança e administração
+
+Os papéis de plataforma são independentes dos vínculos com empresas. A navegação, os formulários e as ações de servidor usam o catálogo de acesso compartilhado. Contas privilegiadas exigem MFA; senhas temporárias exigem troca e revogam sessões anteriores.
+
+As migrations de dezembro adicionam MFA e limites persistentes, preservam hashes de senha e estados/comentários das publicações, identificam credenciais por usuário, revogam links antigos e adicionam conta pessoal, preferências, eventos e permissões por vínculo. Os novos links de aprovação devem ser emitidos novamente pela tela de Publicações.
+
+`DATABASE_URL` configura o runtime; `DIRECT_URL`, as migrations. O uso de um login dedicado sem privilégios elevados é recomendado e tem suporte em `scripts/security-runtime-grants.sql`, mas o script depende de um login criado e autorizado separadamente. Não execute seed destrutivo, reset de banco ou concessão de privilégios para contornar falhas de acesso.
+
+O Gate 2B/2C histórico é fixado ao inventário anterior e deve continuar recusando um schema diferente. Os testes atuais de autorização são `npm run test:security`, `npm run test:account-auth` e `npm run test:profile-photo`. A validação `test:integration -- --validate` é estática e não comprova integração real.

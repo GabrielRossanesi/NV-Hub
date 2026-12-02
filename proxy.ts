@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionCookie } from 'better-auth/cookies';
+import { randomBytes } from 'node:crypto';
 import { isDatabaseDataMode } from './lib/data-mode';
 
 /**
@@ -15,9 +16,9 @@ import { isDatabaseDataMode } from './lib/data-mode';
 
 // Rotas públicas por prefixo (aprovação pública por token, proposta pública,
 // login e endpoints do Better Auth).
-const PUBLIC_PREFIXES = ['/login', '/a/', '/publicacao/', '/proposta/', '/api/auth'];
+const PUBLIC_PREFIXES = ['/a/', '/publicacao/', '/proposta/', '/api/auth/'];
 // Rotas públicas exatas (landing e as bases das rotas públicas acima).
-const PUBLIC_EXACT = new Set(['/', '/a', '/publicacao', '/proposta']);
+const PUBLIC_EXACT = new Set(['/', '/login', '/a', '/publicacao', '/proposta', '/api/auth']);
 
 function isPublicPath(pathname: string): boolean {
   if (PUBLIC_EXACT.has(pathname)) return true;
@@ -25,29 +26,37 @@ function isPublicPath(pathname: string): boolean {
 }
 
 export function proxy(request: NextRequest) {
-  // No modo demo/sandbox não há sessão real do Better Auth (sessão é mockada
-  // server-side); o backstop de cookie não se aplica.
-  if (!isDatabaseDataMode) {
-    return NextResponse.next();
-  }
-
   const { pathname } = request.nextUrl;
-
-  if (isPublicPath(pathname)) {
-    return NextResponse.next();
-  }
-
-  const sessionCookie = getSessionCookie(request);
-  if (!sessionCookie) {
+  if (isDatabaseDataMode && !isPublicPath(pathname) && !getSessionCookie(request)) {
     const loginUrl = new URL('/login', request.url);
     loginUrl.searchParams.set('redirect', pathname);
     return NextResponse.redirect(loginUrl);
   }
 
-  return NextResponse.next();
+  if (pathname.startsWith('/api/')) return NextResponse.next();
+
+  const nonce = randomBytes(16).toString('base64');
+  const development = process.env.NODE_ENV === 'development';
+  const policy = [
+    "default-src 'self'",
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${development ? " 'unsafe-eval'" : ''}`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' https: data: blob:",
+    "font-src 'self'",
+    "object-src 'none'",
+    "frame-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join('; ');
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set('x-nonce', nonce);
+  requestHeaders.set('Content-Security-Policy', policy);
+  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  response.headers.set('Content-Security-Policy', policy);
+  return response;
 }
 
 export const config = {
-  // Roda em todas as rotas exceto assets estáticos do Next e arquivos com extensão.
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|.*\\..*).*)'],
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|(?:icon|file|globe|next|vercel|window)\\.svg$).*)'],
 };

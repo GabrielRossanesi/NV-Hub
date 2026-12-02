@@ -4,24 +4,11 @@ import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore }
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import {
-  Briefcase,
-  Building2,
-  CheckSquare,
-  CreditCard,
-  FileText,
-  History,
-  Landmark,
-  LayoutDashboard,
-  Megaphone,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Settings,
-  Target,
-  UserPlus,
-  Users,
-  X,
-} from 'lucide-react';
+import { PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
+import { menuGroups, type MenuItem } from '../../lib/navigation';
+import { routeAllowed } from '../../lib/access-policy';
+import type { ShellAccount } from '../../lib/shell-account';
+import { useAccountPreferences } from '../../hooks/useAccountPreferences';
 import IconButton from '../ui/icon-button';
 import { useStore, getPlanDefaultFeatures } from '../../lib/store';
 import { useMounted } from '../../hooks/useMounted';
@@ -31,15 +18,8 @@ import { LogoSidebar } from '../ui/logo';
 import AccountMenu from './account-menu';
 import WorkspaceSwitcher from './workspace-switcher';
 
-interface MenuItem {
-  label: string;
-  href: string;
-  icon: React.ComponentType<{ className?: string }>;
-  feature?: string;
-  isOperator?: boolean;
-}
-
 interface SidebarProps {
+  account?: ShellAccount;
   isOpen: boolean;
   onClose: () => void;
   triggerRef: React.RefObject<HTMLButtonElement | null>;
@@ -69,42 +49,9 @@ function getServerDesktopSnapshot() {
   return false;
 }
 
-const menuGroups: { title: string; items: MenuItem[] }[] = [
-  {
-    title: 'Comercial',
-    items: [
-      { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
-      { label: 'Leads', href: '/leads', icon: Target, feature: 'leads' },
-      { label: 'Clientes', href: '/clientes', icon: Users, feature: 'clients' },
-      { label: 'Propostas', href: '/propostas', icon: FileText, feature: 'proposals' },
-      { label: 'Contratos', href: '/contratos', icon: Briefcase, feature: 'contracts' },
-      { label: 'Cobranças', href: '/cobrancas', icon: CreditCard, feature: 'charges' },
-    ],
-  },
-  {
-    title: 'Operações',
-    items: [
-      { label: 'Onboarding', href: '/onboarding', icon: UserPlus, feature: 'onboarding' },
-      { label: 'Publicações', href: '/publicacoes', icon: Megaphone, feature: 'publications' },
-      { label: 'Tarefas', href: '/tarefas', icon: CheckSquare, feature: 'tasks' },
-      { label: 'Histórico', href: '/historico', icon: History, feature: 'history' },
-    ],
-  },
-  {
-    title: 'Gestão',
-    items: [
-      { label: 'Financeiro', href: '/financeiro', icon: Landmark, feature: 'financial' },
-      { label: 'Configurações', href: '/configuracoes', icon: Settings },
-    ],
-  },
-  {
-    title: 'Administração',
-    items: [{ label: 'Empresas', href: '/empresas', icon: Building2, isOperator: true }],
-  },
-];
-
-export function Sidebar({ isOpen, onClose, triggerRef }: SidebarProps) {
+export function Sidebar({ isOpen, onClose, triggerRef, account }: SidebarProps) {
   const pathname = usePathname();
+  const preferences = useAccountPreferences();
   const storedSidebarCollapsed = useStore(state => state.isSidebarCollapsed);
   const sandboxCurrentOrganizationId = useStore(state => state.currentOrganizationId);
   const sandboxOrganizations = useStore(state => state.organizations);
@@ -133,7 +80,7 @@ export function Sidebar({ isOpen, onClose, triggerRef }: SidebarProps) {
     ? databaseTenantContext?.organization.id || ''
     : (hasMounted ? sandboxCurrentOrganizationId : 'org_hub_power');
   const currentFeatures = isDatabaseDataMode
-    ? databaseTenantContext?.features || getPlanDefaultFeatures('pro')
+    ? databaseTenantContext?.features || Object.fromEntries(Object.keys(getPlanDefaultFeatures('pro')).map(key => [key, false])) as ReturnType<typeof getPlanDefaultFeatures>
     : (hasMounted ? sandboxFeatures : getPlanDefaultFeatures('pro'));
   const sandboxUser = hasMounted
     ? sandboxCurrentUser
@@ -143,7 +90,7 @@ export function Sidebar({ isOpen, onClose, triggerRef }: SidebarProps) {
     : sandboxOrganizations;
   const currentOrganization = organizations.find(org => org.id === currentOrganizationId) || organizations[0];
   const displayUserName = isDatabaseDataMode
-    ? databaseTenantContext?.userName || 'Usuário'
+    ? account?.name || databaseTenantContext?.userName || 'Usuário'
     : sandboxUser?.name || 'Usuário';
   const displayUserRole = isDatabaseDataMode
     ? databaseTenantContext?.membershipRole || 'Membro'
@@ -166,6 +113,7 @@ export function Sidebar({ isOpen, onClose, triggerRef }: SidebarProps) {
   }, [isDesktop, onClose, triggerRef]);
 
   const toggleSidebarPreference = () => {
+    if (preferences) { void preferences.save({ sidebarCollapsed: !storedSidebarCollapsed }).catch(() => {}); return; }
     const nextCollapsedState = !useStore.getState().isSidebarCollapsed;
     document.documentElement.dataset.sidebarCollapsed = String(nextCollapsedState);
     setNavigationTooltip(null);
@@ -227,14 +175,14 @@ export function Sidebar({ isOpen, onClose, triggerRef }: SidebarProps) {
   }, [closeMobileNavigation, isDesktop, isOpen, onClose]);
 
   const filterMenuItems = (items: MenuItem[]) => items.filter(item => {
+    if (item.href === '/dashboard' && isDatabaseDataMode && !databaseTenantContext) return false;
+    if (item.href === '/equipe' && isDatabaseDataMode && !['owner', 'admin'].includes(databaseTenantContext?.membershipRole || '')) return false;
+    if (item.isOperator && isDatabaseDataMode) return routeAllowed(item.href, currentFeatures, account?.platformRole);
     if (item.feature) {
       const key = item.feature as keyof Omit<typeof currentFeatures, 'organizationId'>;
       if (currentFeatures[key] === false) return false;
     }
 
-    if (item.isOperator && isDatabaseDataMode) {
-      return databaseTenantContext?.platformRole === 'operator' || databaseTenantContext?.platformRole === 'platform_admin';
-    }
 
     return true;
   });
@@ -364,6 +312,7 @@ export function Sidebar({ isOpen, onClose, triggerRef }: SidebarProps) {
             label={storedSidebarCollapsed ? 'Expandir navegação' : 'Recolher navegação'}
             aria-controls="nvhub-sidebar-navigation"
             aria-expanded={!storedSidebarCollapsed}
+            disabled={preferences?.saving}
             onClick={toggleSidebarPreference}
           >
             {storedSidebarCollapsed
@@ -442,6 +391,8 @@ export function Sidebar({ isOpen, onClose, triggerRef }: SidebarProps) {
 
         <div id="nvhub-sidebar-account" className="relative z-10 shrink-0 border-t border-border p-3">
           <AccountMenu
+            email={account?.email}
+            image={account?.image}
             name={displayUserName}
             role={displayUserRole}
             initials={displayUserInitials}

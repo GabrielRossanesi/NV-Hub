@@ -1,0 +1,92 @@
+{
+  "date": "2026-10-09",
+  "target": "local build; synthetic database URL; no authenticated session",
+  "results": [
+    {
+      "path": "/",
+      "method": "GET",
+      "status": 200,
+      "location": null
+    },
+    {
+      "path": "/login",
+      "method": "GET",
+      "status": 200,
+      "location": null
+    },
+    {
+      "path": "/dashboard",
+      "method": "GET",
+      "status": 307,
+      "location": "/login?redirect=%2Fdashboard"
+    },
+    {
+      "path": "/clientes",
+      "method": "GET",
+      "status": 307,
+      "location": "/login?redirect=%2Fclientes"
+    },
+    {
+      "path": "/tarefas",
+      "method": "GET",
+      "status": 307,
+      "location": "/login?redirect=%2Ftarefas"
+    },
+    {
+      "path": "/publicacoes",
+      "method": "GET",
+      "status": 307,
+      "location": "/login?redirect=%2Fpublicacoes"
+    },
+    {
+      "path": "/empresas",
+      "method": "GET",
+      "status": 307,
+      "location": "/login?redirect=%2Fempresas"
+    },
+    {
+      "path": "/primeiro-acesso",
+      "method": "GET",
+      "status": 307,
+      "location": "/login?redirect=%2Fprimeiro-acesso"
+    },
+    {
+      "path": "/proposta/p1",
+      "method": "GET",
+      "status": 404,
+      "location": null
+    },
+    {
+      "path": "/a/invalid",
+      "method": "GET",
+      "status": 200,
+      "location": null
+    },
+    {
+      "path": "/api/auth/get-session",
+      "method": "GET",
+      "status": 200,
+      "location": null,
+      "anonymousSessionIsNull": true
+    },
+    {
+      "path": "/api/auth/organization/create",
+      "method": "POST",
+      "status": 403,
+      "location": null
+    },
+    {
+      "path": "/api/auth/sign-up/email",
+      "method": "POST",
+      "status": 400,
+      "location": null,
+      "code": "EMAIL_PASSWORD_SIGN_UP_DISABLED"
+    },
+    {
+      "path": "/api/auth/sign-out",
+      "method": "POST",
+      "status": 200,
+      "location": null
+    }
+  ]
+}

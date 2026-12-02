@@ -1,11 +1,12 @@
 'use client';
 
+import { useWritePermission } from '../../../hooks/useWritePermission';
 import React, { useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { 
+import {
   Building2, Phone, Mail, User, ShieldAlert, ArrowLeft,
-  FileSignature, CreditCard, UserPlus, Image as ImageIcon, CheckSquare, 
+  FileSignature, CreditCard, UserPlus, Image as ImageIcon, CheckSquare,
   History, ExternalLink, Calendar, Plus, Check, AlertCircle, Save, Copy,
   ChevronDown, ChevronUp
 } from 'lucide-react';
@@ -34,6 +35,7 @@ export default function ClientProfilePage() {
   const params = useParams();
   const router = useRouter();
   const mounted = useMounted();
+  const canWriteTasks = useWritePermission('tasks');
   const clientId = params.id as string;
   const isDatabaseMode = isDatabaseDataMode;
 
@@ -45,9 +47,9 @@ export default function ClientProfilePage() {
   const [isLoadingDb, setIsLoadingDb] = useState(isDatabaseMode);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const { 
-    clients, proposals, contracts, charges, onboardings, 
-    publications, tasks, historyEvents, signContractFlow, 
+  const {
+    clients, proposals, contracts, charges, onboardings,
+    publications, tasks, historyEvents, signContractFlow,
     confirmPaymentFlow, updateOnboardingStep, updateOnboardingLinks,
     updatePublicationStatus, addTask, updateTaskStatus, teamMembers, checkLimit
   } = useTenantStore();
@@ -207,6 +209,7 @@ export default function ClientProfilePage() {
   // Actions
   const handleSaveOnboardingLinks = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isDatabaseMode) { alert('Links de onboarding ainda não possuem persistência real.'); return; }
     updateOnboardingLinks(clientId, {
       googleDrive: driveLink,
       clickup: clickupLink,
@@ -218,7 +221,7 @@ export default function ClientProfilePage() {
   const handleCreateTask = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!taskTitle || !taskDueDate) return;
-    
+
     if (isDatabaseMode) {
       try {
         setIsLoadingDb(true);
@@ -281,7 +284,7 @@ export default function ClientProfilePage() {
   };
 
   const teamOptions = isDatabaseMode
-    ? (dbMembers.length > 0 
+    ? (dbMembers.length > 0
         ? dbMembers.map(m => ({ value: m.name, label: m.name }))
         : [{ value: '', label: 'Nenhum usuário encontrado nesta empresa' }])
     : teamMembers.map(m => ({ value: m.name, label: m.name }));
@@ -296,8 +299,8 @@ export default function ClientProfilePage() {
     <div className="space-y-6">
       {/* Back Button */}
       <div>
-        <button 
-          onClick={() => router.push('/clientes')} 
+        <button
+          onClick={() => router.push('/clientes')}
           className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
         >
           <ArrowLeft className="h-3.5 w-3.5" /> Voltar para Clientes
@@ -322,7 +325,7 @@ export default function ClientProfilePage() {
             </div>
           </div>
         </div>
-        
+
         <div className="flex flex-col items-start md:items-end gap-1.5 text-xs text-muted-foreground shrink-0 border-t border-border/20 pt-4 md:border-t-0 md:pt-0">
           <span>Responsável Operacional: <strong className="text-foreground">{client.responsibleUser}</strong></span>
           <span>Criado em: <strong>{new Date(client.createdAt).toLocaleDateString('pt-BR')}</strong></span>
@@ -402,10 +405,11 @@ export default function ClientProfilePage() {
 
         {/* Tab 2: Financials & Contracts */}
         <TabsContent value="financeiro" className="space-y-4">
-          
+            {isDatabaseMode ? <p className="p-6 text-sm text-muted-foreground">Este módulo ainda não está disponível neste perfil. Consulte os módulos operacionais pelo menu principal.</p> : <>
+
           {/* Section 1: Contrato (ZapSign) */}
           <Card className="border-border/55">
-            <button 
+            <button
               onClick={() => setIsContractsExpanded(!isContractsExpanded)}
               className="w-full flex items-center justify-between p-5 cursor-pointer text-left focus:outline-none"
             >
@@ -421,7 +425,7 @@ export default function ClientProfilePage() {
                 {isContractsExpanded ? <ChevronUp className="h-4 w-4 text-muted-foreground" /> : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
               </div>
             </button>
-            
+
             {isContractsExpanded && (
               <CardContent className="pt-0 pb-5">
                 {!clientContract ? (
@@ -461,17 +465,17 @@ export default function ClientProfilePage() {
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
-                          <Button 
-                            size="sm" 
+                          <Button
+                            size="sm"
                             onClick={() => signContractFlow(clientContract.id)}
                             className="h-8 text-xs font-semibold gap-1.5"
                           >
                             <Check className="h-3.5 w-3.5" /> Assinar Contrato (Simulado)
                           </Button>
                           {clientContract.documentUrl && (
-                            <a 
-                              href={clientContract.documentUrl} 
-                              target="_blank" 
+                            <a
+                              href={clientContract.documentUrl}
+                              target="_blank"
                               rel="noreferrer"
                               className="text-xs font-semibold text-muted-foreground hover:text-foreground flex items-center gap-1 hover:underline ml-2"
                             >
@@ -495,7 +499,7 @@ export default function ClientProfilePage() {
 
           {/* Section 2: Cobranças & Faturamento (Asaas) */}
           <Card className="border-border/55">
-            <button 
+            <button
               onClick={() => setIsChargesExpanded(!isChargesExpanded)}
               className="w-full flex items-center justify-between p-5 cursor-pointer text-left focus:outline-none"
             >
@@ -515,7 +519,7 @@ export default function ClientProfilePage() {
                 {isChargesExpanded ? <ChevronUp className="h-4 w-4 text-muted-foreground" /> : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
               </div>
             </button>
-            
+
             {isChargesExpanded && (
               <CardContent className="pt-0 pb-5">
                 {clientCharges.length === 0 ? (
@@ -525,8 +529,8 @@ export default function ClientProfilePage() {
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                     {clientCharges.map((charge) => (
-                      <div 
-                        key={charge.id} 
+                      <div
+                        key={charge.id}
                         className="p-4 rounded-xl border border-border bg-muted/10 space-y-3.5 flex flex-col justify-between"
                       >
                         <div>
@@ -534,7 +538,7 @@ export default function ClientProfilePage() {
                             <span className="text-[10px] font-mono text-muted-foreground">Ref: {charge.id}</span>
                             <StatusBadge type="charge" status={charge.status} />
                           </div>
-                          
+
                           <div className="flex items-baseline justify-between mt-2.5">
                             <span className="text-lg font-bold text-foreground">
                               R$ {charge.value.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
@@ -570,7 +574,7 @@ export default function ClientProfilePage() {
                                 <Check className="h-3 w-3" /> Pix copiado para a área de transferência!
                               </div>
                             )}
-                            
+
                             <div className="p-3 bg-warning/5 border border-warning/20 rounded-lg text-xs space-y-2">
                               <div className="text-warning font-semibold flex items-center gap-1.5">
                                 <AlertCircle className="h-4 w-4" /> Webhook Asaas Simulator
@@ -578,9 +582,9 @@ export default function ClientProfilePage() {
                               <p className="text-muted-foreground text-[10px] leading-relaxed">
                                 Simule a compensação do Pix do cliente no Asaas.
                               </p>
-                              <Button 
-                                size="sm" 
-                                variant="secondary" 
+                              <Button
+                                size="sm"
+                                variant="secondary"
                                 onClick={() => confirmPaymentFlow(charge.id)}
                                 className="w-full text-xs font-semibold h-8"
                               >
@@ -606,7 +610,7 @@ export default function ClientProfilePage() {
 
           {/* Section 3: Propostas Comerciais */}
           <Card className="border-border/55">
-            <button 
+            <button
               onClick={() => setIsProposalsExpanded(!isProposalsExpanded)}
               className="w-full flex items-center justify-between p-5 cursor-pointer text-left focus:outline-none"
             >
@@ -626,7 +630,7 @@ export default function ClientProfilePage() {
                 {isProposalsExpanded ? <ChevronUp className="h-4 w-4 text-muted-foreground" /> : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
               </div>
             </button>
-            
+
             {isProposalsExpanded && (
               <CardContent className="pt-0 pb-5 px-0 md:px-6">
                 {clientProposals.length === 0 ? (
@@ -697,10 +701,12 @@ export default function ClientProfilePage() {
               </CardContent>
             )}
           </Card>
-        </TabsContent>
+         </>}
+          </TabsContent>
 
         {/* Tab 3: Onboarding Pipeline */}
         <TabsContent value="onboarding">
+            {isDatabaseMode ? <p className="p-6 text-sm text-muted-foreground">Este módulo ainda não está disponível neste perfil. Consulte os módulos operacionais pelo menu principal.</p> : <>
           <Card>
             <CardHeader>
               <CardTitle>Etapas de Onboarding Operacional</CardTitle>
@@ -716,7 +722,7 @@ export default function ClientProfilePage() {
                   {/* Pipeline Checklist */}
                   <div className="lg:col-span-2 space-y-4">
                     <h3 className="text-sm font-semibold text-foreground border-b border-border pb-1">Checklist de Integrações</h3>
-                    
+
                     <div className="space-y-3">
                       {/* Step 1: Payment */}
                       <div className="p-3.5 rounded-xl border border-border flex items-center justify-between gap-4">
@@ -822,8 +828,8 @@ export default function ClientProfilePage() {
                         </div>
                         <div className="flex items-center gap-2">
                           {onboarding.steps.onboardingMeeting === 'pending' && (
-                            <Button 
-                              size="sm" 
+                            <Button
+                              size="sm"
                               variant="secondary"
                               onClick={() => updateOnboardingStep(clientId, 'onboardingMeeting', 'completed')}
                               className="h-7 text-xs font-semibold"
@@ -862,7 +868,7 @@ export default function ClientProfilePage() {
                         value={whatsappLink}
                         onChange={(e) => setWhatsappLink(e.target.value)}
                       />
-                      <Button type="submit" size="sm" className="w-full flex items-center justify-center gap-1.5 h-9">
+                      <Button disabled={!canWriteTasks} type="submit" size="sm" className="w-full flex items-center justify-center gap-1.5 h-9">
                         <Save className="h-4 w-4" /> Salvar Links
                       </Button>
                     </form>
@@ -871,10 +877,12 @@ export default function ClientProfilePage() {
               )}
             </CardContent>
           </Card>
-        </TabsContent>
+         </>}
+          </TabsContent>
 
         {/* Tab 4: Marketing & Publications */}
         <TabsContent value="publicacoes">
+            {isDatabaseMode ? <p className="p-6 text-sm text-muted-foreground">Este módulo ainda não está disponível neste perfil. Consulte os módulos operacionais pelo menu principal.</p> : <>
           <Card>
             <CardHeader>
               <CardTitle>Painel de Publicações de Redes Sociais</CardTitle>
@@ -883,8 +891,8 @@ export default function ClientProfilePage() {
             <CardContent>
               {clientPublications.length === 0 ? (
                 <div className="py-6">
-                  <EmptyState 
-                    title="Nenhuma publicação cadastrada" 
+                  <EmptyState
+                    title="Nenhuma publicação cadastrada"
                     description="As publicações aparecerão aqui conforme forem sendo elaboradas pelo designer no ClickUp."
                   />
                 </div>
@@ -896,9 +904,9 @@ export default function ClientProfilePage() {
                         {/* Image preview */}
                         <div className="relative h-44 bg-muted overflow-hidden shrink-0 border-b border-border/60">
                           {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img 
-                            src={pub.imageUrl} 
-                            alt="Criativo preview" 
+                          <img
+                            src={pub.imageUrl}
+                            alt="Criativo preview"
                             className="w-full h-full object-cover"
                           />
                           <div className="absolute top-2 right-2">
@@ -944,18 +952,18 @@ export default function ClientProfilePage() {
                               rows={2}
                               className="text-xs"
                             />
-                            
+
                             <div className="flex items-center gap-2">
-                              <Button 
-                                size="sm" 
+                              <Button
+                                size="sm"
                                 className="flex-1 text-xs h-8.5 gap-1.5"
                                 onClick={() => updatePublicationStatus(pub.id, 'approved')}
                               >
                                 <Check className="h-3.5 w-3.5" /> Aprovar Criativo
                               </Button>
-                              <Button 
-                                size="sm" 
-                                variant="danger" 
+                              <Button
+                                size="sm"
+                                variant="danger"
                                 className="flex-1 text-xs h-8.5 gap-1.5"
                                 onClick={() => {
                                   if (!pubComment[pub.id]) {
@@ -990,7 +998,8 @@ export default function ClientProfilePage() {
               )}
             </CardContent>
           </Card>
-        </TabsContent>
+         </>}
+          </TabsContent>
 
         {/* Tab 5: Client-Specific Tasks */}
         <TabsContent value="tarefas" className="space-y-6">
@@ -1000,15 +1009,15 @@ export default function ClientProfilePage() {
                 <CardTitle>Tarefas do Cliente</CardTitle>
                 <CardDescription>Fluxo de tarefas criadas pela equipe ou geradas automaticamente.</CardDescription>
               </div>
-              <Button size="sm" onClick={() => setIsTaskModalOpen(true)} className="flex items-center gap-1 h-9">
+              <Button size="sm" disabled={!canWriteTasks} onClick={() => setIsTaskModalOpen(true)} className="flex items-center gap-1 h-9">
                 <Plus className="h-4 w-4" /> Nova Tarefa
               </Button>
             </CardHeader>
             <CardContent className="p-0">
               {clientTasks.length === 0 ? (
                 <div className="p-12">
-                  <EmptyState 
-                    title="Nenhuma tarefa vinculada" 
+                  <EmptyState
+                    title="Nenhuma tarefa vinculada"
                     description="Não existem tarefas registradas para este cliente."
                     actionLabel="Criar Tarefa"
                     onAction={() => setIsTaskModalOpen(true)}
@@ -1042,9 +1051,9 @@ export default function ClientProfilePage() {
                             <TableCell><StatusBadge type="task" status={task.status} /></TableCell>
                             <TableCell className="text-right">
                               {task.status !== 'completed' ? (
-                                <Button 
-                                  variant="outline" 
-                                  size="sm" 
+                                <Button
+                                  variant="outline"
+                                  size="sm"
                                   onClick={() => handleUpdateTaskStatus(task.id, 'completed')}
                                   className="h-8 text-xs gap-1 border-success/35 hover:bg-success/5 text-success-foreground hover:text-success-foreground"
                                 >
@@ -1083,9 +1092,9 @@ export default function ClientProfilePage() {
                         <div className="flex items-center justify-between text-xs text-muted-foreground pt-1">
                           <span>Responsável: {task.responsibleUser}</span>
                           {task.status !== 'completed' ? (
-                            <Button 
-                              variant="outline" 
-                              size="sm" 
+                            <Button
+                              variant="outline"
+                              size="sm"
                               onClick={() => handleUpdateTaskStatus(task.id, 'completed')}
                               className="h-7 text-[10px] gap-1 border-success/35 hover:bg-success/5 text-success-foreground"
                             >
@@ -1123,7 +1132,7 @@ export default function ClientProfilePage() {
                   {clientHistory.map((event) => (
                     <div key={event.id} className="relative group">
                       <span className="absolute -left-8.5 top-1 h-3 w-3 rounded-full bg-primary border border-card ring-2 ring-primary/20" />
-                      
+
                       <div className="space-y-0.5">
                         <span className="text-xs font-bold text-foreground block">
                           {event.title}
@@ -1199,7 +1208,7 @@ export default function ClientProfilePage() {
             <Button type="button" variant="outline" onClick={() => setIsTaskModalOpen(false)}>
               Cancelar
             </Button>
-            <Button type="submit">
+            <Button disabled={!canWriteTasks} type="submit">
               Criar Tarefa
             </Button>
           </div>

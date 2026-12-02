@@ -8,15 +8,28 @@
     "start": "next start",
     "lint": "eslint",
     "perf:db": "node scripts/measure-db-latency.mjs",
-    "db:compare-counts": "node scripts/compare-db-counts.mjs"
+    "db:compare-counts": "node scripts/compare-db-counts.mjs",
+    "test:security": "node scripts/test-security.mjs",
+    "test:profile-photo": "node scripts/test-profile-photo.mjs",
+    "test:account-auth": "node scripts/test-account-auth-hooks.mjs",
+    "test:planner": "node scripts/test-planner.mjs",
+    "test:homolog-guards": "node scripts/test-homolog-guards.mjs",
+    "homolog:inventory": "node scripts/homologacao.mjs inventory",
+    "homolog:check": "node scripts/homologacao.mjs check",
+    "homolog:inspect": "node scripts/homologacao.mjs inspect",
+    "homolog:migrate": "node scripts/homologacao.mjs migrate",
+    "homolog:provision": "node scripts/homologacao.mjs provision",
+    "test:integration": "node scripts/test-integration.mjs",
+    "test:http": "node scripts/test-http-homologacao.mjs"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",
-    "better-auth": "^1.6.23",
+    "better-auth": "1.7.29",
     "lucide-react": "^1.17.0",
-    "next": "16.2.9",
-    "react": "19.2.4",
-    "react-dom": "19.2.4",
+    "next": "16.4.6",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "sharp": "0.35.5",
     "zustand": "^5.0.14"
   },
   "devDependencies": {
@@ -25,9 +38,20 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.2.9",
+    "eslint-config-next": "16.4.6",
     "prisma": "^6.19.3",
     "tailwindcss": "^4",
     "typescript": "^5"
+  },
+  "overrides": {
+    "@prisma/config": {
+      "deepmerge-ts": "8.0.2",
+      "effect": "3.22.6"
+    },
+    "cross-spawn@^7": "7.1.2",
+    "@typescript-eslint/typescript-estree": {
+      "minimatch": "11.0.10"
+    },
+    "zod": "4.6.7"
   }
 }

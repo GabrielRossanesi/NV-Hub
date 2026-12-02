@@ -1,0 +1,17 @@
+{
+  "date": "2026-10-09",
+  "scope": "local build; synthetic unreachable loopback database",
+  "proposal": {
+    "path": "/proposta/p1",
+    "status": 404
+  },
+  "login": {
+    "accessibleNameBefore": "Mostrar senha",
+    "pressedBefore": false,
+    "accessibleNameAfter": "Ocultar senha",
+    "pressedAfter": true,
+    "verifiedWith": "browser accessibility tree"
+  },
+  "authenticated": false,
+  "postgresql": false
+}

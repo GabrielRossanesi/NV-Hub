@@ -201,20 +201,23 @@ O shell preserva o conteúdo como `children` server-renderizado. A shell client-
 ### AccountMenu
 
 - Integra avatar, nome, função real e permissão administrativa no rodapé da Sidebar.
-- Ações permitidas nesta fase: Configurações e logout.
-- Não duplicar perfil, tema ou outras ações sem comportamento implementado.
+- Ações: Minha conta (`/perfil`) e Sair da conta, com identidade, e-mail e a mesma lógica de saída no cabeçalho e na sidebar.
+- O avatar superior abre o menu abaixo e à direita; o menu da sidebar abre acima. Tema também fica disponível no menu superior em telas estreitas.
 - No compacto, mostra apenas avatar; o menu contextual abre ao lado.
 - Usa `aria-haspopup="menu"`, `aria-expanded`, setas, Home, End, Escape e restauração de foco.
 
 ### Topbar
 
 - Mostra o workspace ativo em todos os tamanhos. O nome completo fica disponível quando o texto é truncado.
+- Organiza contexto do workspace, atalhos da operação e utilidades em três regiões.
+- Os atalhos Visão geral, Tarefas, Clientes e Cobranças usam o catálogo compartilhado e a decisão efetiva; os destinos indisponíveis são omitidos.
+- Uma container query de 57 rem move os atalhos para a linha central no desktop; de 40 a 57 rem, eles ocupam uma segunda linha. Abaixo de 40 rem, a gaveta móvel mantém os destinos.
 - Contém somente controles globais reais.
 - Não simular busca ou notificações sem comportamento implementado.
 - Agrupa o tema e o acionador da gaveta móvel. Cada página apresenta seu título na área principal.
 - Topbar e conteúdo usam o mesmo `AppContentContainer`, com alinhamento contínuo dos gutters.
 - A Topbar usa fundo sólido e um divisor inferior. Permanece visível durante a rolagem do conteúdo.
-- Não repetir logout: essa ação pertence ao AccountMenu.
+- Os dois avatares reutilizam AccountMenu, incluindo os estados de saída e recuperação de erro.
 - No mobile, o trigger informa `aria-expanded` e controla o off-canvas por `aria-controls`.
 
 ### PageHeader
@@ -331,3 +334,14 @@ O canvas do App Shell é estático. A navegação usa transições de 240 ms par
 ## Status da migração
 
 O redesign do App Shell e dos tokens alcança todos os módulos autenticados. Dashboard, Clientes, a lista de Tarefas e Cobranças no sandbox usam os padrões de listagem e hierarquia desta revisão. O Planner mantém suas visualizações.
+
+## Administração e Minha conta
+
+- Administração: Visão SaaS (`/admin`), Empresas (`/empresas`), Usuários (`/admin/usuarios`) e Permissões (`/admin/permissoes`). A matriz é reservada ao administrador da plataforma.
+- A marca e os tokens permanecem os do NV Hub. Empresas assinantes são workspaces; Clientes são registros operacionais dentro deles.
+- A operação de suporte tem aviso persistente e usa a identidade real do executor. Operador consulta; administrador da plataforma consulta e grava. A entrada é explícita e auditada.
+- `/perfil` oferece Perfil, Segurança, Preferências e Atividade, com hashes, semântica de abas e teclado. Nome, foto, preferências e vínculos vêm do servidor.
+- Fotografias aceitam JPG, PNG e WebP de até 256 KB, são decodificadas, limitadas a 16 milhões de pixels de entrada, reduzidas a 256 px e normalizadas para WebP sem metadados.
+- Tema (claro, escuro ou sistema), sidebar, densidade das listas e página inicial são preferências da conta. As fontes existentes são preservadas até a primeira preferência salva.
+- A atividade pessoal tem paginação por cursor. Não há janela fictícia de 90 dias: os eventos são mantidos enquanto a conta existir, sem expurgo automático configurado.
+- A entrega e os limites de validação constam em `docs/implementacao-painel-saas-minha-conta-2026-12-02.md`.

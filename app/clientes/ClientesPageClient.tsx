@@ -1,5 +1,6 @@
 'use client';
 
+import { useWritePermission } from '../../hooks/useWritePermission';
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { Plus, Building2, SearchCode, Edit3, Archive, RotateCcw, ArrowRight, Mail, Phone } from 'lucide-react';
@@ -52,6 +53,7 @@ export default function ClientesPageClient({
   initialMembers?: { id: string; name: string }[];
 }) {
   const mounted = useMounted();
+  const canWrite = useWritePermission('clients');
   const isDatabaseMode = isDatabaseDataMode;
 
   // Sandbox Store
@@ -80,7 +82,7 @@ export default function ClientesPageClient({
   const [cnpj, setCnpj] = useState('');
   const [telefone, setTelefone] = useState('');
   const [email, setEmail] = useState('');
-  const [responsavel, setResponsavel] = useState('Ana Silva');
+  const [responsavel, setResponsavel] = useState(isDatabaseDataMode ? '' : 'Ana Silva');
   const [status, setStatus] = useState<ClientStatus>('lead');
   const [observacoes, setObservacoes] = useState('');
 
@@ -93,7 +95,7 @@ export default function ClientesPageClient({
     try {
       setLoadError(null);
       const [fetchedClients, fetchedMembers] = await Promise.all([
-        getClients(true, true), // Include archived for client-side status filtering
+        getClients(true), // Include archived for client-side status filtering
         getTenantMembers(),
       ]);
       setDbClients(fetchedClients);
@@ -113,7 +115,7 @@ export default function ClientesPageClient({
         try {
           setLoadError(null);
           const [fetchedClients, fetchedMembers] = await Promise.all([
-            getClients(true, true),
+            getClients(true),
             getTenantMembers(),
           ]);
           if (active) {
@@ -234,7 +236,7 @@ export default function ClientesPageClient({
   };
 
   const handleArchiveClient = async () => {
-    if (!archivingClient || isSaving) return;
+    if (!archivingClient || isSaving || !canWrite) return;
     setFormError('');
     setFeedback('');
     setIsSaving(true);
@@ -255,7 +257,7 @@ export default function ClientesPageClient({
   };
 
   const handleRestoreClient = async (id: string) => {
-    if (isSaving) return;
+    if (isSaving || !canWrite) return;
     setActionError('');
     setFeedback('');
     setIsSaving(true);
@@ -276,7 +278,7 @@ export default function ClientesPageClient({
 
   const handleSaveClient = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSaving) return;
+    if (isSaving || !canWrite) return;
     setFormError('');
     setFeedback('');
 
@@ -387,7 +389,7 @@ export default function ClientesPageClient({
         variant="operational"
         title="Clientes"
         actions={
-          <Button onClick={handleOpenCreateModal} className="gap-2">
+          <Button disabled={!canWrite} onClick={handleOpenCreateModal} className="gap-2">
             <Plus className="h-4 w-4" aria-hidden="true" /> Novo cliente
           </Button>
         }
@@ -461,7 +463,7 @@ export default function ClientesPageClient({
               ? 'Ajuste a busca ou limpe os filtros.'
               : activeClients.length > 0 ? 'Consulte o filtro Arquivados.' : undefined}
             actionLabel={hasActiveFilters ? 'Limpar filtros' : 'Cadastrar cliente'}
-            onAction={hasActiveFilters ? clearFilters : handleOpenCreateModal}
+            onAction={hasActiveFilters ? clearFilters : canWrite ? handleOpenCreateModal : undefined}
             icon={<Building2 className="h-5 w-5" aria-hidden="true" />}
           />
         ) : (
@@ -513,7 +515,7 @@ export default function ClientesPageClient({
                           >
                             Abrir <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                           </Link>
-                          {isDatabaseMode && (
+                          {isDatabaseMode && canWrite && (
                             <Dropdown
                               label={`Ações de ${client.companyName}`}
                               items={[
@@ -548,7 +550,7 @@ export default function ClientesPageClient({
             <div className="nv-client-mobile-list overflow-hidden rounded-lg border border-border bg-surface shadow-subtle lg:hidden">
               <ul className="divide-y divide-border" aria-label="Clientes encontrados">
                 {filteredClients.map((client) => (
-                  <li key={client.id} className="px-4 py-4 sm:px-5">
+                  <li key={client.id} className="nv-data-list-row px-4 py-4 sm:px-5">
                     <div className="flex items-start gap-3">
                       <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border bg-surface-subtle text-label font-semibold text-foreground-secondary">
                         {getClientInitials(client.companyName)}
@@ -590,7 +592,7 @@ export default function ClientesPageClient({
                           >
                             Abrir cliente <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                           </Link>
-                          {isDatabaseMode && (
+                          {isDatabaseMode && canWrite && (
                             <Dropdown
                               label={`Ações de ${client.companyName}`}
                               items={[
@@ -733,7 +735,7 @@ export default function ClientesPageClient({
             <Button type="button" variant="outline" disabled={isSaving} onClick={() => setIsModalOpen(false)}>
               Cancelar
             </Button>
-            <Button isLoading={isSaving} type="submit">
+            <Button disabled={!canWrite} isLoading={isSaving} type="submit">
               {isSaving ? 'Salvando…' : editingClient ? 'Salvar alterações' : 'Cadastrar cliente'}
             </Button>
           </div>
@@ -750,7 +752,7 @@ export default function ClientesPageClient({
         {formError && <p role="alert" className="mb-4 rounded-md bg-danger-subtle px-3 py-2 text-body-small text-danger">{formError}</p>}
         <div className="flex flex-wrap justify-end gap-2">
           <Button variant="outline" disabled={isSaving} onClick={() => setArchivingClient(null)}>Cancelar</Button>
-          <Button variant="danger" isLoading={isSaving} onClick={handleArchiveClient}>
+          <Button variant="danger" disabled={!canWrite} isLoading={isSaving} onClick={handleArchiveClient}>
             {isSaving ? 'Arquivando…' : 'Arquivar cliente'}
           </Button>
         </div>

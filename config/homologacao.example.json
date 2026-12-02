@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "targetMode": "supabase-isolated",
+  "environment": "homologacao",
+  "projectRef": "PREENCHER_REF_DO_PROJETO_SEPARADO",
+  "databaseIdentity": "PREENCHER_UUID_DO_MARCADOR",
+  "isolation": {
+    "separateProjectConfirmed": false,
+    "confirmedBy": "PREENCHER_RESPONSAVEL",
+    "dataApiDisabledConfirmed": false
+  },
+  "runtime": {
+    "host": "PREENCHER_HOST_EXATO_DO_POOLER",
+    "port": 6543,
+    "database": "postgres",
+    "role": "nvhub_homolog_runtime"
+  },
+  "migration": {
+    "host": "PREENCHER_HOST_DIRETO_OU_SESSION_POOLER",
+    "port": 5432,
+    "database": "postgres",
+    "role": "nvhub_homolog_migrator"
+  },
+  "schemaState": "empty",
+  "existingSchemaReviewed": false,
+  "migrationDigest": "PREENCHER_DIGEST_DO_HOMOLOG_INVENTORY",
+  "appOrigin": "http://127.0.0.1:3002",
+  "authorization": {
+    "id": "PREENCHER_UUID_DA_AUTORIZACAO",
+    "runId": "PREENCHER_UUID_DA_MASSA_SINTETICA",
+    "approvedBy": "PREENCHER_RESPONSAVEL",
+    "approvedAt": "PREENCHER_ISO_UTC",
+    "expiresAt": "PREENCHER_ISO_UTC_MAXIMO_4_HORAS",
+    "operations": []
+  }
+}

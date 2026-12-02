@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react';
-import { forbidden } from 'next/navigation';
 import DashboardLayout from '../dashboard/layout';
 import { isDatabaseDataMode } from '../../lib/data-mode';
-import { isOperator } from '../../lib/tenant';
+import { guardPlatformPage } from '../../lib/platform-page';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,10 +11,7 @@ export default async function EmpresasLayout({
   children: ReactNode;
 }) {
   if (isDatabaseDataMode) {
-    const hasOperatorAccess = await isOperator();
-    if (!hasOperatorAccess) {
-      forbidden();
-    }
+    await guardPlatformPage('companies');
   }
 
   return <DashboardLayout>{children}</DashboardLayout>;

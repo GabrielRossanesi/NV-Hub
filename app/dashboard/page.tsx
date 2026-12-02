@@ -1,4 +1,4 @@
-import { getRealPublications } from '../publicacoes/actions';
+import { getPublicationSummaries } from '../publicacoes/actions';
 import { getCurrentDatabaseTenantContext } from '../../lib/tenant-context-actions';
 import { isDatabaseDataMode } from '../../lib/data-mode';
 import { measureServerTiming } from '../../lib/performance';
@@ -14,9 +14,9 @@ export default async function DashboardPage() {
   const context = await getCurrentDatabaseTenantContext();
   const [clients, tasks, publications] = await measureServerTiming('dashboard/data-total', () =>
     Promise.allSettled([
-      context?.features.clients ? getClients(false, true) : Promise.resolve([]),
+      context?.features.clients ? getClients() : Promise.resolve([]),
       context?.features.tasks ? getTasks(false, false) : Promise.resolve([]),
-      context?.features.publications ? getRealPublications(true) : Promise.resolve([]),
+      context?.features.publications ? getPublicationSummaries() : Promise.resolve([]),
     ]),
   );
   return (

@@ -1,4 +1,5 @@
 'use client';
+import { useWritePermission } from '../../hooks/useWritePermission';
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
@@ -30,6 +31,7 @@ const channelNames: Record<string, string> = { instagram: 'Instagram', facebook:
 const friendlyDate = (key: string, options: Intl.DateTimeFormatOptions) => dateFromKey(key).toLocaleDateString('pt-BR', options);
 
 export default function OperationalPlanner({ tasks, publications, publicationsEnabled, clients, members, onOpenTask, onCreateTask }: PlannerProps) {
+  const canWrite = useWritePermission('tasks');
   const [selectedDate, setSelectedDate] = useState(() => dateKey(new Date()));
   const [period, setPeriod] = useState<Period>('week');
   const [scope, setScope] = useState<Scope>('day');
@@ -147,7 +149,7 @@ export default function OperationalPlanner({ tasks, publications, publicationsEn
                 <h3 className="text-section-title font-semibold capitalize text-foreground">{scope === 'overdue' ? 'Atividades atrasadas' : scope === 'undated' ? 'Atividades sem data' : friendlyDate(selectedDate, { weekday: 'long', day: 'numeric', month: 'long' })}</h3>
                 <p className="mt-1 text-caption text-foreground-muted" aria-live="polite">{agenda.length} {agenda.length === 1 ? 'atividade' : 'atividades'}{scope === 'day' && selectedDayAll.length > 0 ? ` · ${doneCount} de ${selectedDayAll.length} finalizadas no dia` : ''}</p>
               </div>
-              {scope === 'day' ? <Button variant="outline" size="sm" className="min-h-9" onClick={() => onCreateTask(selectedDate)}>Adicionar tarefa</Button> : <Button variant="ghost" size="sm" className="min-h-9" onClick={() => setScope('day')}>Voltar ao dia</Button>}
+              {scope === 'day' ? <Button disabled={!canWrite} variant="outline" size="sm" className="min-h-9" onClick={() => onCreateTask(selectedDate)}>Adicionar tarefa</Button> : <Button variant="ghost" size="sm" className="min-h-9" onClick={() => setScope('day')}>Voltar ao dia</Button>}
             </div>
             <div key={`${selectedDate}-${scope}`} className="nv-planner-reveal">
               {agenda.length === 0 ? <div className="px-4 py-10 sm:px-5"><EmptyState icon={<CalendarDays className="h-5 w-5" aria-hidden="true" />} title={scope === 'day' ? 'Nenhuma atividade para este dia' : 'Nenhuma pendência nesta visão'} description={filtersActive ? 'Ajuste os filtros para visualizar mais atividades.' : scope === 'day' ? 'Adicione uma tarefa ou selecione outro dia no planner.' : 'As atividades que precisam de atenção aparecerão aqui.'} actionLabel={filtersActive ? 'Limpar filtros' : scope === 'day' ? 'Adicionar tarefa' : undefined} onAction={filtersActive ? clearFilters : scope === 'day' ? () => onCreateTask(selectedDate) : undefined} /></div>

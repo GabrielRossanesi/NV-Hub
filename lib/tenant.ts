@@ -1,9 +1,13 @@
+import { parseOverrides, type PermissionOverrides } from './access-policy';
+import { tenantRoles } from './organization-policy';
+import { logServerError } from './action-errors';
 import { cache } from 'react';
 import { headers } from 'next/headers';
 import prisma from './prisma';
 import { auth } from './auth';
 import { isDatabaseDataMode } from './data-mode';
 import { measureServerTiming } from './performance';
+import { isPrivilegedRole, platformMfaVerified } from './platform-security';
 
 // Structure of returned session from helpers
 export interface TenantSession {
@@ -19,6 +23,9 @@ export interface TenantSession {
     userId: string;
     expiresAt: Date;
     activeOrganizationId?: string | null;
+    mfaVerified?: boolean;
+    supportOrganizationId?: string | null;
+    supportPreviousOrganizationId?: string | null;
   };
 }
 
@@ -33,9 +40,15 @@ export interface TenantMembership {
    * "operador simulando" — nunca como membership genuína — e marcar o AuditLog.
    */
   viaOperatorBypass?: boolean;
+  permissionOverrides?: PermissionOverrides;
 }
 
 const isDatabaseMode = isDatabaseDataMode;
+
+export const getPlatformAccount = cache((userId: string) => prisma.user.findUnique({
+  where: { id: userId },
+  select: { platformRole: true, mustChangePassword: true, twoFactorEnabled: true, disabledAt: true },
+}));
 
 /**
  * Gets the active session from Better Auth (or a mock session in sandbox mode).
@@ -81,19 +94,22 @@ export const getSession = cache(async (): Promise<TenantSession | null> => {
         userId: sessionData.session.userId,
         expiresAt: sessionData.session.expiresAt,
         activeOrganizationId: (sessionData.session as Record<string, unknown>).activeOrganizationId as string | null,
+        mfaVerified: sessionData.session.mfaVerified === true,
+        supportOrganizationId: sessionData.session.supportOrganizationId,
+        supportPreviousOrganizationId: sessionData.session.supportPreviousOrganizationId,
       },
     };
 
     try {
       await getOrResolveActiveOrganizationId(tenantSession);
     } catch (err) {
-      console.warn('Could not auto-resolve active organization for session:', err instanceof Error ? err.message : err);
+      logServerError('session.organization', err);
     }
 
     return tenantSession;
   } catch (error) {
-    console.error('Error fetching Better Auth session:', error);
-    return null;
+    logServerError('session.load', error);
+    throw new Error('Não foi possível verificar sua sessão. Tente novamente.');
   }
 });
 
@@ -118,6 +134,14 @@ export const validateTenantAccess = cache(async (organizationId: string): Promis
     };
   }
 
+  const accountUser = await getPlatformAccount(session.user.id);
+  if (!accountUser || accountUser.disabledAt || accountUser.mustChangePassword) throw new Error('Altere sua senha inicial antes de acessar a operação.');
+  if (isPrivilegedRole(accountUser.platformRole) && !platformMfaVerified(accountUser, session.session)) {
+    throw new Error('Verifique sua sessão com o segundo fator.');
+  }
+  const organization = await prisma.organization.findUnique({ where: { id: organizationId }, select: { isActive: true, archivedAt: true } });
+  if (!organization || !organization.isActive || organization.archivedAt) throw new Error('Organização suspensa, arquivada ou indisponível.');
+
   // Database validation
   const member = await prisma.member.findUnique({
     where: {
@@ -129,6 +153,8 @@ export const validateTenantAccess = cache(async (organizationId: string): Promis
     select: {
       id: true,
       role: true,
+      disabledAt: true,
+      permissionOverrides: true,
       organizationId: true,
       userId: true,
       organization: {
@@ -137,14 +163,8 @@ export const validateTenantAccess = cache(async (organizationId: string): Promis
     },
   });
 
-  if (!member) {
-    const user = await prisma.user.findUnique({
-      where: { id: session.user.id },
-      select: { platformRole: true },
-    });
-
-    const isPlatformOperator = user?.platformRole === 'operator' || user?.platformRole === 'platform_admin';
-    if (!isPlatformOperator) {
+  if (!member || session.session.supportOrganizationId === organizationId) {
+    if (session.session.supportOrganizationId !== organizationId || !isPrivilegedRole(accountUser.platformRole) || session.session.activeOrganizationId !== organizationId) {
       throw new Error('Forbidden: User is not a member of this organization.');
     }
 
@@ -152,13 +172,14 @@ export const validateTenantAccess = cache(async (organizationId: string): Promis
     // Marcado com viaOperatorBypass para o AuditLog distinguir de ação de membro real.
     return {
       id: 'membership_operator_bypass_id',
-      role: 'owner',
+      role: accountUser.platformRole === 'platform_admin' ? 'owner' : 'viewer',
       organizationId,
       userId: session.user.id,
       viaOperatorBypass: true,
     };
   }
 
+  if (member.disabledAt) throw new Error('Seu vínculo com esta organização está desativado.');
   if (member.organization.archivedAt) {
     throw new Error('Sua organização está arquivada. Entre em contato com o suporte.');
   }
@@ -167,8 +188,10 @@ export const validateTenantAccess = cache(async (organizationId: string): Promis
     throw new Error('Sua organização está suspensa. Entre em contato com o suporte.');
   }
 
+  if (!tenantRoles.has(member.role)) throw new Error('Papel de acesso inválido.');
   return {
     id: member.id,
+    permissionOverrides: parseOverrides(member.permissionOverrides),
     role: member.role as TenantMembership['role'],
     organizationId: member.organizationId,
     userId: member.userId,
@@ -181,12 +204,7 @@ export const isOperator = cache(async (): Promise<boolean> => {
 
   if (!isDatabaseMode) return true; // operator in sandbox mode
 
-  const user = await prisma.user.findUnique({
-    where: { id: session.user.id },
-    select: { platformRole: true },
-  });
-
-  return user?.platformRole === 'operator' || user?.platformRole === 'platform_admin';
+  return isPrivilegedRole((await getPlatformAccount(session.user.id))?.platformRole);
 });
 
 /**
@@ -208,17 +226,15 @@ export const validatePlatformOperatorAccess = cache(async (): Promise<TenantSess
     return session;
   }
 
-  const user = await prisma.user.findUnique({
-    where: { id: session.user.id },
-    select: { platformRole: true },
-  });
+  const user = await getPlatformAccount(session.user.id);
 
-  const isPlatformOperator = user?.platformRole === 'operator' || user?.platformRole === 'platform_admin';
-  if (!isPlatformOperator) {
+  if (!user || user.disabledAt || user.mustChangePassword) throw new Error('Altere sua senha inicial antes de administrar a plataforma.');
+  if (!isPrivilegedRole(user.platformRole)) {
     throw new Error('Forbidden: Ação restrita a operadores da plataforma.');
   }
 
-  return session;
+  if (!platformMfaVerified(user, session.session)) throw new Error('Verifique sua sessão com o segundo fator.');
+  return { ...session, user: { ...session.user, platformRole: user.platformRole } };
 });
 
 /**
@@ -243,10 +259,9 @@ export const getOrResolveActiveOrganizationId = cache(async (session: TenantSess
       }),
     );
 
-    if (org && !org.archivedAt) {
-      if (!org.isActive) {
-        throw new Error('Sua organização está suspensa. Entre em contato com o suporte.');
-      }
+    if (session.session.supportOrganizationId === currentActiveId && (!org || org.archivedAt || !org.isActive)) throw new Error('Organização suspensa, arquivada ou indisponível.');
+    if (org && !org.archivedAt && org.isActive) {
+      // This resolves context only; validateTenantAccess authorizes every query/action.
       return org.id;
     }
   }
@@ -256,6 +271,7 @@ export const getOrResolveActiveOrganizationId = cache(async (session: TenantSess
     prisma.member.findMany({
       where: {
         userId,
+        disabledAt: null,
         organization: {
           archivedAt: null,
         },
@@ -292,29 +308,6 @@ export const getOrResolveActiveOrganizationId = cache(async (session: TenantSess
   // If we only have suspended memberships
   if (memberships.length > 0) {
     throw new Error('Sua organização está suspensa. Entre em contato com o suporte.');
-  }
-
-  // If no membership at all, check if user is operator
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { platformRole: true },
-  });
-
-  const isOperatorUser = user?.platformRole === 'operator' || user?.platformRole === 'platform_admin';
-  if (isOperatorUser) {
-    // For operators, if they don't have an active organization, we can default to the admin org
-    const adminOrg = await prisma.organization.findFirst({
-      where: { slug: 'nv-hub-admin', archivedAt: null },
-      select: { id: true },
-    });
-    if (adminOrg) {
-      await prisma.session.update({
-        where: { id: session.session.id },
-        data: { activeOrganizationId: adminOrg.id },
-      });
-      session.session.activeOrganizationId = adminOrg.id;
-      return adminOrg.id;
-    }
   }
 
   throw new Error('Usuário não está vinculado a nenhuma organização ativa.');

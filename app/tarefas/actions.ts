@@ -1,21 +1,18 @@
 'use server';
 
+import { tenantAuditAction, requireTenantFeature, resolveResponsible } from '../../lib/authorization';
+import { civilDate } from '../../lib/civil-date';
 import prisma from '../../lib/prisma';
-import { getSession, validateTenantAccess } from '../../lib/tenant';
+import { getSession } from '../../lib/tenant';
 import { isDatabaseDataMode } from '../../lib/data-mode';
 import { measureServerTiming } from '../../lib/performance';
 import { getCurrentDatabaseTenantContext } from '../../lib/tenant-context-actions';
 import type { TeamTask, TaskStatus, TaskPriority, TaskNote } from '../../types';
 
-// Helper to check if the 'tasks' feature is enabled for the organization
-async function checkTasksFeature(organizationId: string) {
-  const feature = await prisma.organizationFeature.findUnique({
-    where: { organizationId },
-    select: { tasks: true },
-  });
-  if (feature && feature.tasks === false) {
-    throw new Error('Módulo de tarefas desabilitado para esta organização.');
-  }
+
+function validateTaskInput(data: { status?: string; priority?: string }) {
+  if (data.status !== undefined && !['pending', 'in_progress', 'in_review', 'completed', 'overdue', 'cancelled', 'archived'].includes(data.status)) throw new Error('Status de tarefa inválido.');
+  if (data.priority !== undefined && !['low', 'medium', 'high', 'urgent'].includes(data.priority)) throw new Error('Prioridade inválida.');
 }
 
 // Map database Task to frontend TeamTask type
@@ -68,6 +65,7 @@ export async function getTasks(includeArchived = false, includeNotes = true): Pr
     throw new Error('Tasks module is disabled for this organization.');
   }
   const activeOrgId = tenantContext.organization.id;
+  await requireTenantFeature(activeOrgId, 'tasks');
 
   const dbTasks = await measureServerTiming('tasks/query', () =>
     prisma.task.findMany({
@@ -120,8 +118,8 @@ export async function getTaskById(id: string): Promise<TeamTask | null> {
   }
 
   const activeOrgId = session.session.activeOrganizationId;
-  await validateTenantAccess(activeOrgId);
-  await checkTasksFeature(activeOrgId);
+  await requireTenantFeature(activeOrgId, 'tasks', false);
+
 
   const dbTask = await prisma.task.findFirst({
     where: { id, organizationId: activeOrgId },
@@ -158,8 +156,9 @@ export async function createTask(data: {
 
   const activeOrgId = session.session.activeOrganizationId;
   const executorId = session.user.id;
-  await validateTenantAccess(activeOrgId);
-  await checkTasksFeature(activeOrgId);
+  const membership = await requireTenantFeature(activeOrgId, 'tasks', true);
+  validateTaskInput(data);
+
 
   if (!data.title.trim()) {
     throw new Error('Título da tarefa é obrigatório.');
@@ -176,49 +175,39 @@ export async function createTask(data: {
     resolvedClientId = client.id;
   }
 
-  let resolvedUserId: string | null = null;
-  if (data.responsibleUser) {
-    const member = await prisma.member.findFirst({
-      where: {
+  const responsible = await resolveResponsible(activeOrgId, data.responsibleUser);
+  const resolvedUserId = responsible?.id || null;
+
+  const dbTask = await prisma.$transaction(async (tx) => {
+    const record = await tx.task.create({
+      data: {
         organizationId: activeOrgId,
-        OR: [
-          { userId: data.responsibleUser },
-          { user: { name: data.responsibleUser } },
-        ],
+        title: data.title,
+        description: data.description || null,
+        status: data.status || 'pending',
+        priority: data.priority,
+        dueDate: data.dueDate ? civilDate(data.dueDate) : null,
+        clientId: resolvedClientId,
+        assignedUserId: resolvedUserId,
+      },
+      include: {
+        client: true,
+        assignedUser: true,
+        notes: {
+          orderBy: { createdAt: 'asc' },
+        },
       },
     });
-    if (member) {
-      resolvedUserId = member.userId;
-    }
-  }
 
-  const dbTask = await prisma.task.create({
-    data: {
-      organizationId: activeOrgId,
-      title: data.title,
-      description: data.description || null,
-      status: data.status || 'pending',
-      priority: data.priority,
-      dueDate: data.dueDate ? new Date(data.dueDate) : null,
-      clientId: resolvedClientId,
-      assignedUserId: resolvedUserId,
-    },
-    include: {
-      client: true,
-      assignedUser: true,
-      notes: {
-        orderBy: { createdAt: 'asc' },
+    await tx.auditLog.create({
+      data: {
+        action: tenantAuditAction('TASK_CREATED', membership),
+        target: record.id,
+        organizationId: activeOrgId,
+        userId: executorId,
       },
-    },
-  });
-
-  await prisma.auditLog.create({
-    data: {
-      action: 'TASK_CREATED',
-      target: dbTask.id,
-      organizationId: activeOrgId,
-      userId: executorId,
-    },
+    });
+    return record;
   });
 
   return mapDbTaskToTeamTask(dbTask);
@@ -247,8 +236,9 @@ export async function updateTask(
 
   const activeOrgId = session.session.activeOrganizationId;
   const executorId = session.user.id;
-  await validateTenantAccess(activeOrgId);
-  await checkTasksFeature(activeOrgId);
+  const membership = await requireTenantFeature(activeOrgId, 'tasks', true);
+  validateTaskInput(data);
+
 
   const existingTask = await prisma.task.findFirst({
     where: { id, organizationId: activeOrgId },
@@ -281,7 +271,7 @@ export async function updateTask(
     updateData.status = data.status;
   }
   if (data.dueDate !== undefined) {
-    updateData.dueDate = data.dueDate ? new Date(data.dueDate) : null;
+    updateData.dueDate = data.dueDate ? civilDate(data.dueDate) : null;
   }
   if (data.clientId !== undefined) {
     if (data.clientId) {
@@ -295,42 +285,32 @@ export async function updateTask(
     }
   }
   if (data.responsibleUser !== undefined) {
-    if (data.responsibleUser) {
-      const member = await prisma.member.findFirst({
-        where: {
-          organizationId: activeOrgId,
-          OR: [
-            { userId: data.responsibleUser },
-            { user: { name: data.responsibleUser } },
-          ],
-        },
-      });
-      if (!member) throw new Error('Responsável inválido.');
-      updateData.assignedUserId = member.userId;
-    } else {
-      updateData.assignedUserId = null;
-    }
+    const responsible = await resolveResponsible(activeOrgId, data.responsibleUser);
+    updateData.assignedUserId = responsible?.id || null;
   }
 
-  const dbTask = await prisma.task.update({
-    where: { id },
-    data: updateData,
-    include: {
-      client: true,
-      assignedUser: true,
-      notes: {
-        orderBy: { createdAt: 'asc' },
+  const dbTask = await prisma.$transaction(async (tx) => {
+    const record = await tx.task.update({
+      where: { id },
+      data: updateData,
+      include: {
+        client: true,
+        assignedUser: true,
+        notes: {
+          orderBy: { createdAt: 'asc' },
+        },
       },
-    },
-  });
+    });
 
-  await prisma.auditLog.create({
-    data: {
-      action: 'TASK_UPDATED',
-      target: dbTask.id,
-      organizationId: activeOrgId,
-      userId: executorId,
-    },
+    await tx.auditLog.create({
+      data: {
+        action: tenantAuditAction('TASK_UPDATED', membership),
+        target: record.id,
+        organizationId: activeOrgId,
+        userId: executorId,
+      },
+    });
+    return record;
   });
 
   return mapDbTaskToTeamTask(dbTask);
@@ -348,36 +328,39 @@ export async function completeTask(id: string): Promise<TeamTask> {
 
   const activeOrgId = session.session.activeOrganizationId;
   const executorId = session.user.id;
-  await validateTenantAccess(activeOrgId);
-  await checkTasksFeature(activeOrgId);
+  const membership = await requireTenantFeature(activeOrgId, 'tasks', true);
+
 
   const task = await prisma.task.findFirst({
     where: { id, organizationId: activeOrgId },
   });
   if (!task) throw new Error('Tarefa não encontrada.');
 
-  const dbTask = await prisma.task.update({
-    where: { id },
-    data: {
-      status: 'completed',
-      completedAt: new Date(),
-    },
-    include: {
-      client: true,
-      assignedUser: true,
-      notes: {
-        orderBy: { createdAt: 'asc' },
+  const dbTask = await prisma.$transaction(async (tx) => {
+    const record = await tx.task.update({
+      where: { id },
+      data: {
+        status: 'completed',
+        completedAt: new Date(),
       },
-    },
-  });
+      include: {
+        client: true,
+        assignedUser: true,
+        notes: {
+          orderBy: { createdAt: 'asc' },
+        },
+      },
+    });
 
-  await prisma.auditLog.create({
-    data: {
-      action: 'TASK_COMPLETED',
-      target: dbTask.id,
-      organizationId: activeOrgId,
-      userId: executorId,
-    },
+    await tx.auditLog.create({
+      data: {
+        action: tenantAuditAction('TASK_COMPLETED', membership),
+        target: record.id,
+        organizationId: activeOrgId,
+        userId: executorId,
+      },
+    });
+    return record;
   });
 
   return mapDbTaskToTeamTask(dbTask);
@@ -395,36 +378,39 @@ export async function reopenTask(id: string): Promise<TeamTask> {
 
   const activeOrgId = session.session.activeOrganizationId;
   const executorId = session.user.id;
-  await validateTenantAccess(activeOrgId);
-  await checkTasksFeature(activeOrgId);
+  const membership = await requireTenantFeature(activeOrgId, 'tasks', true);
+
 
   const task = await prisma.task.findFirst({
     where: { id, organizationId: activeOrgId },
   });
   if (!task) throw new Error('Tarefa não encontrada.');
 
-  const dbTask = await prisma.task.update({
-    where: { id },
-    data: {
-      status: 'pending',
-      completedAt: null,
-    },
-    include: {
-      client: true,
-      assignedUser: true,
-      notes: {
-        orderBy: { createdAt: 'asc' },
+  const dbTask = await prisma.$transaction(async (tx) => {
+    const record = await tx.task.update({
+      where: { id },
+      data: {
+        status: 'pending',
+        completedAt: null,
       },
-    },
-  });
+      include: {
+        client: true,
+        assignedUser: true,
+        notes: {
+          orderBy: { createdAt: 'asc' },
+        },
+      },
+    });
 
-  await prisma.auditLog.create({
-    data: {
-      action: 'TASK_REOPENED',
-      target: dbTask.id,
-      organizationId: activeOrgId,
-      userId: executorId,
-    },
+    await tx.auditLog.create({
+      data: {
+        action: tenantAuditAction('TASK_REOPENED', membership),
+        target: record.id,
+        organizationId: activeOrgId,
+        userId: executorId,
+      },
+    });
+    return record;
   });
 
   return mapDbTaskToTeamTask(dbTask);
@@ -442,35 +428,38 @@ export async function archiveTask(id: string): Promise<TeamTask> {
 
   const activeOrgId = session.session.activeOrganizationId;
   const executorId = session.user.id;
-  await validateTenantAccess(activeOrgId);
+  const membership = await requireTenantFeature(activeOrgId, 'tasks', true);
 
   const task = await prisma.task.findFirst({
     where: { id, organizationId: activeOrgId },
   });
   if (!task) throw new Error('Tarefa não encontrada.');
 
-  const dbTask = await prisma.task.update({
-    where: { id },
-    data: {
-      status: 'archived',
-      archivedAt: new Date(),
-    },
-    include: {
-      client: true,
-      assignedUser: true,
-      notes: {
-        orderBy: { createdAt: 'asc' },
+  const dbTask = await prisma.$transaction(async (tx) => {
+    const record = await tx.task.update({
+      where: { id },
+      data: {
+        status: 'archived',
+        archivedAt: new Date(),
       },
-    },
-  });
+      include: {
+        client: true,
+        assignedUser: true,
+        notes: {
+          orderBy: { createdAt: 'asc' },
+        },
+      },
+    });
 
-  await prisma.auditLog.create({
-    data: {
-      action: 'TASK_ARCHIVED',
-      target: dbTask.id,
-      organizationId: activeOrgId,
-      userId: executorId,
-    },
+    await tx.auditLog.create({
+      data: {
+        action: tenantAuditAction('TASK_ARCHIVED', membership),
+        target: record.id,
+        organizationId: activeOrgId,
+        userId: executorId,
+      },
+    });
+    return record;
   });
 
   return mapDbTaskToTeamTask(dbTask);
@@ -488,35 +477,38 @@ export async function restoreTask(id: string): Promise<TeamTask> {
 
   const activeOrgId = session.session.activeOrganizationId;
   const executorId = session.user.id;
-  await validateTenantAccess(activeOrgId);
+  const membership = await requireTenantFeature(activeOrgId, 'tasks', true);
 
   const task = await prisma.task.findFirst({
     where: { id, organizationId: activeOrgId },
   });
   if (!task) throw new Error('Tarefa não encontrada.');
 
-  const dbTask = await prisma.task.update({
-    where: { id },
-    data: {
-      status: 'pending',
-      archivedAt: null,
-    },
-    include: {
-      client: true,
-      assignedUser: true,
-      notes: {
-        orderBy: { createdAt: 'asc' },
+  const dbTask = await prisma.$transaction(async (tx) => {
+    const record = await tx.task.update({
+      where: { id },
+      data: {
+        status: 'pending',
+        archivedAt: null,
       },
-    },
-  });
+      include: {
+        client: true,
+        assignedUser: true,
+        notes: {
+          orderBy: { createdAt: 'asc' },
+        },
+      },
+    });
 
-  await prisma.auditLog.create({
-    data: {
-      action: 'TASK_RESTORED',
-      target: dbTask.id,
-      organizationId: activeOrgId,
-      userId: executorId,
-    },
+    await tx.auditLog.create({
+      data: {
+        action: tenantAuditAction('TASK_RESTORED', membership),
+        target: record.id,
+        organizationId: activeOrgId,
+        userId: executorId,
+      },
+    });
+    return record;
   });
 
   return mapDbTaskToTeamTask(dbTask);
@@ -534,8 +526,8 @@ export async function addTaskNote(taskId: string, content: string): Promise<Task
 
   const activeOrgId = session.session.activeOrganizationId;
   const executorId = session.user.id;
-  await validateTenantAccess(activeOrgId);
-  await checkTasksFeature(activeOrgId);
+  const membership = await requireTenantFeature(activeOrgId, 'tasks', true);
+
 
   if (!content.trim()) {
     throw new Error('Observação não pode ser vazia.');
@@ -546,23 +538,26 @@ export async function addTaskNote(taskId: string, content: string): Promise<Task
   });
   if (!task) throw new Error('Tarefa não encontrada.');
 
-  const dbNote = await prisma.taskNote.create({
-    data: {
-      organizationId: activeOrgId,
-      taskId,
-      authorUserId: executorId,
-      authorName: session.user.name || 'Usuário',
-      content: content.trim(),
-    },
-  });
+  const dbNote = await prisma.$transaction(async (tx) => {
+    const record = await tx.taskNote.create({
+      data: {
+        organizationId: activeOrgId,
+        taskId,
+        authorUserId: executorId,
+        authorName: session.user.name || 'Usuário',
+        content: content.trim(),
+      },
+    });
 
-  await prisma.auditLog.create({
-    data: {
-      action: 'TASK_NOTE_ADDED',
-      target: taskId,
-      organizationId: activeOrgId,
-      userId: executorId,
-    },
+    await tx.auditLog.create({
+      data: {
+        action: tenantAuditAction('TASK_NOTE_ADDED', membership),
+        target: taskId,
+        organizationId: activeOrgId,
+        userId: executorId,
+      },
+    });
+    return record;
   });
 
   return {
@@ -582,8 +577,8 @@ export async function getTaskNotes(taskId: string): Promise<TaskNote[]> {
   }
 
   const activeOrgId = session.session.activeOrganizationId;
-  await validateTenantAccess(activeOrgId);
-  await checkTasksFeature(activeOrgId);
+  await requireTenantFeature(activeOrgId, 'tasks', false);
+
 
   const task = await prisma.task.findFirst({
     where: { id: taskId, organizationId: activeOrgId },
@@ -610,9 +605,10 @@ export async function getOrganizationMembers() {
   if (!tenantContext) {
     throw new Error('Não autorizado.');
   }
+  await requireTenantFeature(tenantContext.organization.id, 'tasks');
 
   const members = await prisma.member.findMany({
-    where: { organizationId: tenantContext.organization.id },
+    where: { organizationId: tenantContext.organization.id, disabledAt: null, user: { disabledAt: null } },
     select: {
       role: true,
       user: { select: { id: true, name: true } },

@@ -1,0 +1,1 @@
+export default function Loading() { return <div role="status" aria-label="Carregando administração" className="space-y-4"><div className="h-8 w-48 animate-pulse rounded-md bg-surface-subtle" /><div className="h-24 animate-pulse rounded-lg bg-surface" /><div className="h-72 animate-pulse rounded-lg bg-surface" /><span className="sr-only">Carregando…</span></div>; }

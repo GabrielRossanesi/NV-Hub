@@ -1,63 +1,55 @@
+import { createHmac, randomInt } from 'node:crypto';
+import { isIP } from 'node:net';
 import { headers } from 'next/headers';
+import prisma from './prisma';
 
-/**
- * Rate limiter simples em memória (fixed-window), sem dependências externas.
- *
- * Observação sobre serverless (Vercel): o estado é por instância/processo, então
- * não é um limite global perfeito — mas é uma defesa best-effort adequada contra
- * abuso/brute-force das rotas públicas de aprovação, sem exigir Redis/Upstash.
- * Se no futuro for necessário um limite forte e distribuído, trocar o backend
- * deste módulo por Upstash Ratelimit mantendo a mesma assinatura.
- */
+export const trustedClientIpHeaders = process.env.VERCEL === '1'
+  ? ['x-vercel-forwarded-for']
+  : process.env.NVHUB_TRUSTED_IP_HEADER ? [process.env.NVHUB_TRUSTED_IP_HEADER] : [];
 
-interface Bucket {
-  count: number;
-  resetAt: number;
-}
-
-const buckets = new Map<string, Bucket>();
-
-// Limpeza oportunista para evitar crescimento ilimitado do Map.
-function sweep(now: number) {
-  if (buckets.size < 5000) return;
-  for (const [key, bucket] of buckets) {
-    if (now > bucket.resetAt) buckets.delete(key);
-  }
-}
-
-export interface RateLimitResult {
-  allowed: boolean;
-  retryAfterSec: number;
-}
-
-export function checkRateLimit(key: string, limit: number, windowMs: number): RateLimitResult {
-  const now = Date.now();
-  sweep(now);
-
-  const bucket = buckets.get(key);
-  if (!bucket || now > bucket.resetAt) {
-    buckets.set(key, { count: 1, resetAt: now + windowMs });
-    return { allowed: true, retryAfterSec: 0 };
-  }
-
-  if (bucket.count >= limit) {
-    return { allowed: false, retryAfterSec: Math.max(1, Math.ceil((bucket.resetAt - now) / 1000)) };
-  }
-
-  bucket.count += 1;
-  return { allowed: true, retryAfterSec: 0 };
-}
-
-/**
- * Resolve um identificador de origem para o request atual (IP do cliente).
- * Usa cabeçalhos de proxy da Vercel; cai para 'unknown' se ausente.
- */
 export async function getClientIp(): Promise<string> {
-  const h = await headers();
-  const forwarded = h.get('x-forwarded-for');
-  if (forwarded) {
-    const first = forwarded.split(',')[0]?.trim();
-    if (first) return first;
+  const [header] = trustedClientIpHeaders;
+  if (!header) return 'unknown';
+  const ip = (await headers()).get(header)?.trim().toLowerCase();
+  if (!ip || ip.includes('%') || !isIP(ip)) return 'unknown';
+  if (isIP(ip) === 4) return ip;
+  const normalized = new URL(`http://[${ip}]`).hostname.slice(1, -1);
+  const mapped = /^::ffff:([a-f0-9]{1,4}):([a-f0-9]{1,4})$/.exec(normalized);
+  if (mapped) {
+    const address = parseInt(mapped[1], 16) * 0x10000 + parseInt(mapped[2], 16);
+    return [address >>> 24, (address >>> 16) & 255, (address >>> 8) & 255, address & 255].join('.');
   }
-  return h.get('x-real-ip')?.trim() || 'unknown';
+  const [start, end] = normalized.split('::');
+  const prefix = start ? start.split(':') : [];
+  const suffix = end ? end.split(':') : [];
+  return [...prefix, ...Array<string>(8 - prefix.length - suffix.length).fill('0'), ...suffix].slice(0, 4).join(':');
+}
+
+export async function checkRateLimit(key: string, limit: number, windowMs: number) {
+  const secret = process.env.BETTER_AUTH_SECRET;
+  if (!secret) throw new Error('Limite de requisições indisponível.');
+  const bucket = createHmac('sha256', secret).update(key).digest('hex');
+  const now = new Date();
+  const resetAt = new Date(now.getTime() + windowMs);
+  if (randomInt(128) === 0) {
+    await prisma.$executeRaw`
+      DELETE FROM public.approval_rate_limit WHERE key IN (
+        SELECT key FROM public.approval_rate_limit WHERE "resetAt" <= ${now} LIMIT 128 FOR UPDATE SKIP LOCKED
+      )
+    `;
+  }
+  const [state] = await prisma.$queryRaw<{ count: number; resetAt: Date }[]>`
+    INSERT INTO public.approval_rate_limit (key, count, "resetAt")
+    VALUES (${bucket}, 1, ${resetAt})
+    ON CONFLICT (key) DO UPDATE SET
+      count = CASE WHEN approval_rate_limit."resetAt" <= ${now} THEN 1
+                   ELSE LEAST(approval_rate_limit.count + 1, ${limit + 1}::integer) END,
+      "resetAt" = CASE WHEN approval_rate_limit."resetAt" <= ${now} THEN ${resetAt}
+                       ELSE approval_rate_limit."resetAt" END
+    RETURNING count, "resetAt"
+  `;
+  return {
+    allowed: state.count <= limit,
+    retryAfterSec: Math.max(1, Math.ceil((state.resetAt.getTime() - now.getTime()) / 1000)),
+  };
 }

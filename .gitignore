@@ -12,6 +12,8 @@
 
 # testing
 /coverage
+/.homologacao/
+/docs/evidencias/
 
 # next.js
 /.next/

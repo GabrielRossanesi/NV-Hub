@@ -16,15 +16,21 @@ model User {
   email              String       @unique
   emailVerified      Boolean      @default(false)
   image              String?
+  phone              String?
+  preferences        Json?
+  profileVersion     Int          @default(0)
+  disabledAt         DateTime?
+  personalEvents     PersonalEvent[]
   platformRole       String?      // "platform_admin", "operator"
   mustChangePassword Boolean      @default(false)
   passwordChangedAt  DateTime?
+  twoFactorEnabled   Boolean      @default(false)
+  twoFactors         TwoFactor[]
   createdAt          DateTime     @default(now())
   updatedAt          DateTime     @updatedAt
   sessions           Session[]
   accounts           Account[]
   memberships        Member[]
-  auditLogs          AuditLog[]
   assignedTasks      Task[]     @relation("TaskAssignedUser")
   taskNotes          TaskNote[] @relation("TaskNoteAuthor")
 
@@ -38,6 +44,9 @@ model Session {
   ipAddress            String?
   userAgent            String?
   activeOrganizationId String?
+  supportOrganizationId String?
+  supportPreviousOrganizationId String?
+  mfaVerified          Boolean  @default(false)
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
   userId               String
@@ -79,6 +88,39 @@ model Verification {
   @@map("verification")
 }
 
+model TwoFactor {
+  id                      String    @id @default(uuid())
+  secret                  String
+  backupCodes             String
+  userId                  String
+  user                    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  verified                Boolean   @default(true)
+  failedVerificationCount Int      @default(0)
+  lockedUntil             DateTime?
+
+  @@index([userId])
+  @@map("two_factor")
+}
+
+model RateLimit {
+  id          String @id @default(uuid())
+  key         String @unique
+  count       Int
+  lastRequest BigInt
+
+  @@index([lastRequest])
+  @@map("rate_limit")
+}
+
+model ApprovalRateLimit {
+  key     String   @id
+  count   Int
+  resetAt DateTime
+
+  @@index([resetAt])
+  @@map("approval_rate_limit")
+}
+
 // --- Better Auth Organization Plugin Models ---
 
 model Organization {
@@ -86,6 +128,7 @@ model Organization {
   name        String
   slug        String                @unique
   logo        String?
+  metadata    String?
   planId      String                @default("starter") // "starter", "pro", "enterprise"
   isActive    Boolean               @default(true)
   archivedAt  DateTime?
@@ -95,7 +138,6 @@ model Organization {
   members     Member[]
   invitations Invitation[]
   features    OrganizationFeature?
-  auditLogs   AuditLog[]
   clients     Client[]
   tasks       Task[]
   taskNotes   TaskNote[]
@@ -107,6 +149,11 @@ model Organization {
 model Member {
   id             String       @id @default(uuid())
   role           String       // "owner", "admin", "member", "viewer"
+  disabledAt     DateTime?
+  permissionOverrides Json?
+  permissionLocks Json?
+  delegations    Json?
+  version        Int          @default(0)
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
   organizationId String
@@ -117,6 +164,19 @@ model Member {
   @@unique([organizationId, userId])
   @@index([userId])
   @@map("member")
+}
+
+// Personal security events never depend on an organization membership.
+model PersonalEvent {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  action    String
+  details   Json?
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt, id])
+  @@map("personal_event")
 }
 
 model Invitation {
@@ -160,14 +220,13 @@ model OrganizationFeature {
 model AuditLog {
   id             String        @id @default(uuid())
   action         String
+  details        Json?
   target         String?
   ipAddress      String?
   userAgent      String?
   createdAt      DateTime      @default(now())
   organizationId String
-  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  userId         String
-  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId         String?
 
   @@index([organizationId, createdAt])
   @@index([organizationId, target])
@@ -198,6 +257,7 @@ model Client {
   publications    Publication[]
 
   @@index([organizationId])
+  @@unique([id, organizationId])
   @@index([organizationId, status])
   @@map("client")
 }
@@ -210,7 +270,7 @@ model Task {
   organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   clientId        String?
-  client          Client?      @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  client          Client?      @relation(fields: [clientId, organizationId], references: [id, organizationId], onDelete: NoAction)
 
   assignedUserId  String?
   assignedUser    User?        @relation("TaskAssignedUser", fields: [assignedUserId], references: [id], onDelete: SetNull)
@@ -234,6 +294,7 @@ model Task {
   @@index([organizationId, clientId])
   @@index([organizationId, assignedUserId])
   @@map("task")
+  @@unique([id, organizationId])
 }
 
 model TaskNote {
@@ -242,7 +303,7 @@ model TaskNote {
   organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   taskId          String
-  task            Task         @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  task            Task         @relation(fields: [taskId, organizationId], references: [id, organizationId], onDelete: Cascade)
 
   authorUserId    String?
   authorUser      User?        @relation("TaskNoteAuthor", fields: [authorUserId], references: [id], onDelete: SetNull)
@@ -264,7 +325,7 @@ model Publication {
   organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   clientId        String?
-  client          Client?      @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  client          Client?      @relation(fields: [clientId, organizationId], references: [id, organizationId], onDelete: NoAction)
 
   clientName      String?
   companyName     String?

@@ -2,3 +2,6 @@
 .env.*
 backups/
 *.dump
+.homologacao/
+docs/evidencias/
+config/homologacao*

@@ -1,5 +1,7 @@
 'use client';
 
+import { passwordLengthHint, validPasswordLength } from '../../lib/password-policy';
+
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Lock, Eye, EyeOff, ShieldAlert, LogOut } from 'lucide-react';
@@ -59,8 +61,8 @@ export default function PrimeiroAcessoPage() {
     e.preventDefault();
     setError('');
     
-    if (newPassword.length < 6) {
-      setError('A nova senha deve conter no mínimo 6 caracteres.');
+    if (!validPasswordLength(newPassword)) {
+      setError(passwordLengthHint);
       return;
     }
 
@@ -199,7 +201,7 @@ export default function PrimeiroAcessoPage() {
                       {showNew ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </button>
                   </div>
-                  <p className="text-[10px] text-muted-foreground font-medium">Mínimo de 6 caracteres.</p>
+                  <p className="text-[10px] text-muted-foreground font-medium">{passwordLengthHint}</p>
                 </div>
 
                 <div className="space-y-1.5">

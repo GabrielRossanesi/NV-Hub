@@ -5,10 +5,12 @@ import { Sun, Moon } from 'lucide-react';
 import { useTheme } from './theme-provider';
 import IconButton from './icon-button';
 import { useMounted } from '../../hooks/useMounted';
+import { useAccountPreferences } from '../../hooks/useAccountPreferences';
 
 export function ThemeToggle() {
   const { theme, toggleTheme } = useTheme();
   const mounted = useMounted();
+  const accountPreferences = useAccountPreferences();
 
   if (!mounted) {
     return (
@@ -21,7 +23,8 @@ export function ThemeToggle() {
       variant="ghost"
       size="sm"
       className="rounded-md border border-border bg-surface-subtle text-foreground-muted shadow-subtle hover:border-border-strong hover:bg-surface hover:text-primary"
-      onClick={toggleTheme}
+      disabled={accountPreferences?.saving}
+      onClick={() => { if (accountPreferences) void accountPreferences.save({ theme: theme === 'dark' ? 'light' : 'dark' }).catch(() => {}); else toggleTheme(); }}
       label={theme === 'dark' ? 'Usar tema claro' : 'Usar tema escuro'}
     >
       {theme === 'dark' ? (

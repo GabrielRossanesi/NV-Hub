@@ -8,7 +8,7 @@ import Input from '../../components/ui/input';
 import Card from '../../components/ui/card';
 import { PLATFORM_DESCRIPTION } from '../../lib/config';
 import { LogoIcon } from '../../components/ui/logo';
-import { signIn, useSession } from '../../lib/auth-client';
+import { authClient, signIn, useSession } from '../../lib/auth-client';
 import { isDatabaseDataMode } from '../../lib/data-mode';
 
 export default function LoginPage() {
@@ -22,10 +22,13 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
+  const [challenge, setChallenge] = useState(false);
+  const [recovery, setRecovery] = useState(false);
+  const [code, setCode] = useState('');
 
   useEffect(() => {
     if (isDatabaseMode && !isPending && session) {
-      router.replace('/dashboard');
+      router.replace('/inicio');
     }
   }, [isDatabaseMode, isPending, router, session]);
 
@@ -36,20 +39,24 @@ export default function LoginPage() {
 
     if (isDatabaseMode) {
       try {
-        const { error: authError } = await signIn.email({
-          email,
-          password,
-        });
+        const { data, error: authError } = challenge
+          ? await (recovery ? authClient.twoFactor.verifyBackupCode({ code: code.trim() }) : authClient.twoFactor.verifyTotp({ code: code.trim() }))
+          : await signIn.email({ email, password });
 
         if (authError) {
-          setError('Não foi possível entrar. Verifique suas credenciais e tente novamente.');
+          setError(challenge ? 'Não foi possível verificar o código. Confira o código ou entre novamente.' : 'Não foi possível entrar. Verifique suas credenciais e tente novamente.');
           return;
         }
 
-        router.replace('/dashboard');
+        if (data && 'twoFactorRedirect' in data && data.twoFactorRedirect) {
+          setPassword('');
+          setChallenge(true);
+          return;
+        }
+
+        router.replace('/inicio');
         router.refresh();
-      } catch (err) {
-        console.error('Erro de login:', err);
+      } catch {
         setError('Não foi possível entrar. Verifique suas credenciais e tente novamente.');
       } finally {
         setIsLoading(false);
@@ -109,10 +116,10 @@ export default function LoginPage() {
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-1">
               <h2 className="text-base font-semibold text-foreground">
-                {isDatabaseMode ? 'Acesso restrito' : 'Ambiente Demonstrativo'}
+                {challenge ? 'Verificação em duas etapas' : isDatabaseMode ? 'Acesso restrito' : 'Ambiente Demonstrativo'}
               </h2>
               <p className="text-xs text-muted-foreground">
-                {isDatabaseMode 
+                {challenge ? 'Use seu aplicativo autenticador ou um código de recuperação.' : isDatabaseMode
                   ? 'Entre com as credenciais fornecidas pela equipe NV Hub.'
                   : 'Use as credenciais abaixo para acessar a demo da NV Hub.'}
               </p>
@@ -124,6 +131,16 @@ export default function LoginPage() {
               </div>
             )}
 
+            {challenge ? (
+              <>
+                <Input label={recovery ? 'Código de recuperação' : 'Código do autenticador'} value={code}
+                  onChange={e => setCode(e.target.value)} autoComplete="one-time-code"
+                  inputMode={recovery ? 'text' : 'numeric'} maxLength={recovery ? 36 : 6} required autoFocus />
+                <button type="button" className="text-sm text-primary" onClick={() => { setRecovery(!recovery); setCode(''); setError(''); }}>
+                  {recovery ? 'Usar aplicativo autenticador' : 'Usar código de recuperação'}
+                </button>
+              </>
+            ) : <>
             <Input
               label="E-mail Operacional"
               type="email"
@@ -144,15 +161,18 @@ export default function LoginPage() {
               />
               <button
                 type="button"
+                aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                aria-pressed={showPassword}
                 className="absolute right-3 top-8.5 text-muted-foreground hover:text-foreground cursor-pointer"
                 onClick={() => setShowPassword(!showPassword)}
               >
                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             </div>
+            </>}
 
             <Button type="submit" className="w-full mt-2" isLoading={isLoading}>
-              {isDatabaseMode ? 'Entrar no sistema' : 'Entrar no Painel'}
+              {challenge ? 'Verificar código' : isDatabaseMode ? 'Entrar no sistema' : 'Entrar no Painel'}
             </Button>
 
             {isDatabaseMode && (

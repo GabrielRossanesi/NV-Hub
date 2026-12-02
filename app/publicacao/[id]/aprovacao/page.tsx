@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, Suspense, useRef, useMemo } from 'react';
+import React, { useState, useEffect, Suspense, useRef, useMemo, useSyncExternalStore } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import { 
   ShieldAlert, 
@@ -73,13 +73,19 @@ function PlatformIcon({ platform }: { platform?: string }) {
   }
 }
 
+function subscribeToFragment(onChange: () => void) {
+  window.addEventListener('hashchange', onChange);
+  return () => window.removeEventListener('hashchange', onChange);
+}
+
 function ApprovalContent() {
   const params = useParams();
   const searchParams = useSearchParams();
   const mounted = useMounted();
   
   const publicationId = params.id as string;
-  const token = (params.token as string) || searchParams.get('token') || '';
+  const fragmentToken = useSyncExternalStore(subscribeToFragment, () => window.location.hash.slice(1), () => '');
+  const token = fragmentToken || (!isDatabaseDataMode ? (params.token as string) || searchParams.get('token') || '' : '');
 
   const { 
     publications, 
@@ -109,16 +115,14 @@ function ApprovalContent() {
           setDbPub(res);
         }
       } catch (err) {
-        console.error('Error fetching public publication:', err);
+        if (active) setErrorMsg(err instanceof Error ? err.message : 'Não foi possível carregar a publicação.');
       } finally {
         if (active) {
           setIsLoadingDb(false);
         }
       }
     };
-    if (token) {
-      fetchPub();
-    }
+    fetchPub();
     return () => {
       active = false;
     };
@@ -537,7 +541,7 @@ function ApprovalContent() {
             </div>
             <h1 className="text-xl font-bold text-foreground">Publicação não encontrada</h1>
             <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
-              O registro da publicação solicitada não existe ou foi removido.
+              {errorMsg || 'O link está inválido, expirado ou a publicação está indisponível.'}
             </p>
           </CardContent>
         </Card>

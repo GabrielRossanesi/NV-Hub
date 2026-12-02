@@ -1,0 +1,2 @@
+# Preserve migration bytes: the deployed checksums must survive Windows checkouts.
+prisma/migrations/**/migration.sql -text

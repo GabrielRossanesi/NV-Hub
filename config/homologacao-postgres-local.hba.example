@@ -1,0 +1,7 @@
+# PROPOSTA SOMENTE. Nao foi aplicada. Exige autorizacao especifica para pg_hba.conf.
+# Inserir ANTES de TODAS as regras existentes, preservando as demais.
+# Nao revogar PUBLIC CONNECT nos bancos preexistentes.
+host nvhub_homologacao nvhub_homolog_runtime,nvhub_homolog_migrator 127.0.0.1/32 scram-sha-256
+host all nvhub_homolog_runtime,nvhub_homolog_migrator 0.0.0.0/0 reject
+host all nvhub_homolog_runtime,nvhub_homolog_migrator ::0/0 reject
+local all nvhub_homolog_runtime,nvhub_homolog_migrator reject
