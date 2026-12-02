@@ -584,7 +584,9 @@ html[data-density="compact"] .nv-app-workspace table td,
 html[data-density="compact"] .nv-app-workspace table th { padding-block:0.5rem; }
 html[data-density="compact"] .nv-admin-row { padding-block:0.625rem; }
 
-.nv-account-section { display:grid; gap:1.5rem; border-bottom:1px solid var(--border); padding-bottom:2rem; }
+.nv-account-section { display:grid; grid-template-columns:minmax(0,1fr); gap:1.5rem; border-bottom:1px solid var(--border); padding-bottom:2rem; }
+.nv-account-section > * { min-width:0; }
+.nv-account-section input[type="file"] { display:block; width:100%; min-width:0; }
 .nv-field-label { display:flex; min-width:0; flex-direction:column; gap:0.375rem; font-size:0.75rem; font-weight:500; color:var(--foreground-secondary); }
 .nv-form-select { min-height:2.75rem; width:100%; max-width:100%; border:1px solid var(--border); border-radius:var(--radius-md); background:var(--surface); color:var(--foreground); padding:0.5rem 0.75rem; font-size:0.875rem; }
 .nv-form-select:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
