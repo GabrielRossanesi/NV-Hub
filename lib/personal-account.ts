@@ -10,5 +10,5 @@ export async function requirePersonalAccount() {
   if (!account || account.disabledAt) throw new Error('Conta indisponível. Entre em contato com a administração.');
   if (account.mustChangePassword) throw new Error('Altere sua senha inicial antes de continuar.');
   if (isPrivilegedRole(account.platformRole) && !platformMfaVerified(account, session.session)) throw new Error('Verifique sua sessão com o segundo fator.');
-  return session;
+  return { ...session, user: { ...session.user, platformRole: account.platformRole } };
 }

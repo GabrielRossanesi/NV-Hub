@@ -1,4 +1,6 @@
 'use client';
+
+import { useOperationNotifications } from '../../hooks/useOperationNotifications';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { authClient } from '../../lib/auth-client';
@@ -10,6 +12,7 @@ import { getPersonalSessions } from './actions';
 export default function AccountSecurity({ enrolled, verified }: { enrolled: boolean; verified: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false); const [message, setMessage] = useState(''); const [error, setError] = useState('');
+  useOperationNotifications({ busy, error, success: message });
   const [password, setPassword] = useState(''); const [nextPassword, setNextPassword] = useState(''); const [confirmation, setConfirmation] = useState('');
   const [mfaPassword, setMfaPassword] = useState(''); const [code, setCode] = useState('');
   const [setup, setSetup] = useState<{ secret: string; backupCodes: string[] } | null>(null);

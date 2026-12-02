@@ -1,5 +1,7 @@
 'use client';
 
+import { useOperationNotifications } from '../../hooks/useOperationNotifications';
+
 import { useWritePermission } from '../../hooks/useWritePermission';
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
@@ -75,6 +77,8 @@ export default function ClientesPageClient({
   const [formError, setFormError] = useState('');
   const [actionError, setActionError] = useState('');
   const [feedback, setFeedback] = useState('');
+
+  useOperationNotifications({ busy: isSaving, error: formError || actionError, success: feedback });
 
   // Form States
   const [nome, setNome] = useState('');

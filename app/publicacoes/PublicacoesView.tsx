@@ -1,4 +1,5 @@
 'use client';
+import { notify } from '../../lib/notifications';
 
 import { useWritePermission } from '../../hooks/useWritePermission';
 import React, { useState, useEffect, useCallback } from 'react';
@@ -235,18 +236,20 @@ export default function PublicacoesView({
   const regenerateLink = useCallback(async (pubId: string, successMsg: string) => {
     if (loadingLinks[pubId]) return;
     setLoadingLinks(prev => ({ ...prev, [pubId]: true }));
+    const finishSaving = notify.saving();
     try {
       const res = await onRegenerateLink(pubId);
       if (res.success && res.data) {
         setPublications(prev => prev.map(p => (p.id === pubId ? res.data! : p)));
-        alert(successMsg);
+        notify.success(successMsg);
       } else {
-        alert(res.error || 'Não foi possível gerar um novo link. Tente novamente.');
+        notify.error(res.error || 'Não foi possível gerar um novo link. Tente novamente.');
       }
     } catch (err) {
       console.error(err);
-      alert('Não foi possível gerar um novo link. Tente novamente.');
+      notify.error('Não foi possível gerar um novo link. Tente novamente.');
     } finally {
+      finishSaving();
       setLoadingLinks(prev => ({ ...prev, [pubId]: false }));
     }
   }, [loadingLinks, onRegenerateLink]);
@@ -328,7 +331,7 @@ export default function PublicacoesView({
     const client = clients.find(c => c.id === selectedClientId);
 
     if (!client || !caption || !scheduledDate) {
-      alert('Preencha os campos obrigatórios.');
+      notify.error('Preencha os campos obrigatórios.');
       return;
     }
 
@@ -338,18 +341,18 @@ export default function PublicacoesView({
     if (postType === 'single_image') {
       finalImageUrl = imageSource === 'upload' ? imageFileBase64 : imageUrl;
       if (!finalImageUrl) {
-        alert('Adicione pelo menos uma imagem para esta publicação.');
+        notify.error('Adicione pelo menos uma imagem para esta publicação.');
         return;
       }
 
       // Validation for single image
       if (imageSource === 'external_url') {
         if (isImgBbPageUrl(finalImageUrl)) {
-          alert('Esse parece ser o link da página do ImgBB. Copie o link direto da imagem, geralmente começando com https://i.ibb.co/');
+          notify.error('Esse parece ser o link da página do ImgBB. Copie o link direto da imagem, geralmente começando com https://i.ibb.co/');
           return;
         }
         if (!isLikelyDirectImageUrl(finalImageUrl)) {
-          alert('O link informado não parece ser um endereço direto de imagem. Verifique se termina com uma extensão comum (.jpg, .png, etc.) ou se é um link direto do ImgBB (i.ibb.co).');
+          notify.error('O link informado não parece ser um endereço direto de imagem. Verifique se termina com uma extensão comum (.jpg, .png, etc.) ou se é um link direto do ImgBB (i.ibb.co).');
           return;
         }
       }
@@ -357,7 +360,7 @@ export default function PublicacoesView({
     } else {
       const validImages = carouselImages.filter(url => url.trim() !== '');
       if (validImages.length < 2) {
-        alert('Adicione pelo menos duas imagens para criar um carrossel.');
+        notify.error('Adicione pelo menos duas imagens para criar um carrossel.');
         return;
       }
 
@@ -365,11 +368,11 @@ export default function PublicacoesView({
       for (let i = 0; i < validImages.length; i++) {
         const url = validImages[i];
         if (isImgBbPageUrl(url)) {
-          alert(`A imagem ${i + 1} parece ser um link da página do ImgBB. Use o link direto começando com https://i.ibb.co/`);
+          notify.error(`A imagem ${i + 1} parece ser um link da página do ImgBB. Use o link direto começando com https://i.ibb.co/`);
           return;
         }
         if (!isLikelyDirectImageUrl(url)) {
-          alert(`A imagem ${i + 1} não parece ser um endereço direto de imagem. Use um link direto terminando em .jpg, .png, .webp ou começando com https://i.ibb.co/`);
+          notify.error(`A imagem ${i + 1} não parece ser um endereço direto de imagem. Use um link direto terminando em .jpg, .png, .webp ou começando com https://i.ibb.co/`);
           return;
         }
       }
@@ -396,27 +399,32 @@ export default function PublicacoesView({
       imageMimeType: postType === 'single_image' && imageSource === 'upload' ? imageMimeType : undefined,
     };
 
-    if (editingPubId) {
-      const response = await onUpdate(editingPubId, payload);
-      if (response.success && response.data) {
-        setPublications(prev => prev.map(p => (p.id === editingPubId ? response.data! : p)));
-        alert('Publicação atualizada com sucesso!');
+    const finishSaving = notify.saving();
+    try {
+      if (editingPubId) {
+        const response = await onUpdate(editingPubId, payload);
+        if (response.success && response.data) {
+          setPublications(prev => prev.map(p => (p.id === editingPubId ? response.data! : p)));
+          notify.success('Publicação atualizada com sucesso!');
+        } else {
+          notify.error('Erro ao atualizar publicação: ' + (response.error || 'Erro desconhecido.'));
+          return;
+        }
       } else {
-        alert('Erro ao atualizar publicação: ' + (response.error || 'Erro desconhecido.'));
-        return;
+        const response = await onCreate(payload);
+        if (response.success && response.data) {
+          setPublications(prev => [response.data!, ...prev]);
+          notify.success('Publicação criada com sucesso!');
+        } else {
+          notify.error('Erro ao criar publicação: ' + (response.error || 'Erro desconhecido.'));
+          return;
+        }
       }
-    } else {
-      const response = await onCreate(payload);
-      if (response.success && response.data) {
-        setPublications(prev => [response.data!, ...prev]);
-        alert('Publicação criada com sucesso!');
-      } else {
-        alert('Erro ao criar publicação: ' + (response.error || 'Erro desconhecido.'));
-        return;
-      }
-    }
 
-    resetForm();
+      resetForm();
+    } catch (error) {
+      notify.error(error instanceof Error ? error.message : 'Não foi possível salvar. Tente novamente.');
+    } finally { finishSaving(); }
   };
 
   const handleCopyLink = (pubId: string, approvalLink: string) => {
@@ -464,23 +472,33 @@ export default function PublicacoesView({
   const handleArchivePublication = async (id: string) => {
     if (!confirm('Tem certeza que deseja arquivar esta publicação?')) return;
 
-    const res = await onArchive(id);
-    if (res.success) {
-      setPublications(prev => prev.map(p => (p.id === id ? { ...p, status: 'archived', archivedAt: new Date().toISOString() } : p)));
-      alert('Publicação arquivada com sucesso!');
-    } else {
-      alert('Erro ao arquivar: ' + (res.error || 'Erro desconhecido.'));
-    }
+    const finishSaving = notify.saving();
+    try {
+      const res = await onArchive(id);
+      if (res.success) {
+        setPublications(prev => prev.map(p => (p.id === id ? { ...p, status: 'archived', archivedAt: new Date().toISOString() } : p)));
+        notify.success('Publicação arquivada com sucesso!');
+      } else {
+        notify.error('Erro ao arquivar: ' + (res.error || 'Erro desconhecido.'));
+      }
+    } catch (error) {
+      notify.error(error instanceof Error ? error.message : 'Não foi possível salvar. Tente novamente.');
+    } finally { finishSaving(); }
   };
 
   const handleRestorePublication = async (id: string) => {
-    const res = await onRestore(id);
-    if (res.success) {
-      setPublications(prev => prev.map(p => (p.id === id ? { ...p, status: 'pending_approval', archivedAt: undefined, archivedBy: undefined } : p)));
-      alert('Publicação restaurada com sucesso!');
-    } else {
-      alert('Erro ao restaurar: ' + (res.error || 'Erro desconhecido.'));
-    }
+    const finishSaving = notify.saving();
+    try {
+      const res = await onRestore(id);
+      if (res.success) {
+        setPublications(prev => prev.map(p => (p.id === id ? { ...p, status: 'pending_approval', archivedAt: undefined, archivedBy: undefined } : p)));
+        notify.success('Publicação restaurada com sucesso!');
+      } else {
+        notify.error('Erro ao restaurar: ' + (res.error || 'Erro desconhecido.'));
+      }
+    } catch (error) {
+      notify.error(error instanceof Error ? error.message : 'Não foi possível salvar. Tente novamente.');
+    } finally { finishSaving(); }
   };
 
   const clientOptions = clients.length > 0
@@ -879,7 +897,7 @@ export default function PublicacoesView({
                           if (selectedChannels.length > 1) {
                             setSelectedChannels(prev => prev.filter(c => c !== option.value));
                           } else {
-                            alert('Selecione pelo menos uma rede social.');
+                            notify.error('Selecione pelo menos uma rede social.');
                           }
                         }
                       }}

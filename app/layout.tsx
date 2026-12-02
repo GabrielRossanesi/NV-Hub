@@ -5,6 +5,7 @@ import { headers } from "next/headers";
 import "./globals.css";
 import "./mobile.css";
 import { ThemeProvider } from "../components/ui/theme-provider";
+import Notifications from "../components/ui/notifications";
 import { isDatabaseDataMode } from "../lib/data-mode";
 
 const geistSans = Geist({
@@ -56,6 +57,7 @@ export default async function RootLayout({
         </Script>
         <ThemeProvider>
           {children}
+          <Notifications />
         </ThemeProvider>
       </body>
     </html>

@@ -1,4 +1,5 @@
 'use client';
+import { notify } from '../../../lib/notifications';
 
 import { useWritePermission } from '../../../hooks/useWritePermission';
 import React, { useState } from 'react';
@@ -209,13 +210,13 @@ export default function ClientProfilePage() {
   // Actions
   const handleSaveOnboardingLinks = (e: React.FormEvent) => {
     e.preventDefault();
-    if (isDatabaseMode) { alert('Links de onboarding ainda não possuem persistência real.'); return; }
+    if (isDatabaseMode) { notify.error('Links de onboarding ainda não possuem persistência real.'); return; }
     updateOnboardingLinks(clientId, {
       googleDrive: driveLink,
       clickup: clickupLink,
       whatsAppGroup: whatsappLink
     });
-    alert('Links salvos e atualizados com sucesso! 📁');
+    notify.success('Links salvos e atualizados.');
   };
 
   const handleCreateTask = async (e: React.FormEvent) => {
@@ -223,6 +224,7 @@ export default function ClientProfilePage() {
     if (!taskTitle || !taskDueDate) return;
 
     if (isDatabaseMode) {
+      const finishSaving = notify.saving();
       try {
         setIsLoadingDb(true);
         await createTask({
@@ -234,13 +236,15 @@ export default function ClientProfilePage() {
           description: taskDesc
         });
         await loadDbData();
+        notify.success('Tarefa salva.');
         setTaskTitle('');
         setTaskDueDate('');
         setTaskDesc('');
         setIsTaskModalOpen(false);
       } catch (err) {
-        alert(err instanceof Error ? err.message : 'Erro ao criar tarefa.');
+        notify.error(err instanceof Error ? err.message : 'Erro ao criar tarefa.');
       } finally {
+        finishSaving();
         setIsLoadingDb(false);
       }
     } else {
@@ -256,7 +260,7 @@ export default function ClientProfilePage() {
       });
 
       if (!result) {
-        alert('Limite do Plano Atingido! Faça o upgrade do seu plano nas Configurações para continuar criando mais tarefas.');
+        notify.error('Limite do Plano Atingido! Faça o upgrade do seu plano nas Configurações para continuar criando mais tarefas.');
         return;
       }
 
@@ -269,13 +273,16 @@ export default function ClientProfilePage() {
 
   const handleUpdateTaskStatus = async (taskId: string, status: TaskStatus) => {
     if (isDatabaseMode) {
+      const finishSaving = notify.saving();
       try {
         setIsLoadingDb(true);
         await updateTask(taskId, { status });
         await loadDbData();
+        notify.success('Tarefa salva.');
       } catch (err) {
-        alert(err instanceof Error ? err.message : 'Erro ao atualizar tarefa.');
+        notify.error(err instanceof Error ? err.message : 'Erro ao atualizar tarefa.');
       } finally {
+        finishSaving();
         setIsLoadingDb(false);
       }
     } else {
@@ -967,7 +974,7 @@ export default function ClientProfilePage() {
                                 className="flex-1 text-xs h-8.5 gap-1.5"
                                 onClick={() => {
                                   if (!pubComment[pub.id]) {
-                                    alert('Por favor, informe no campo de texto o ajuste a ser feito.');
+                                    notify.error('Por favor, informe no campo de texto o ajuste a ser feito.');
                                     return;
                                   }
                                   updatePublicationStatus(pub.id, 'changes_requested', pubComment[pub.id]);

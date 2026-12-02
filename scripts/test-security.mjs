@@ -586,13 +586,27 @@ await test('gestor não desbloqueia negação do SaaS nem concede delegação', 
   await assert.rejects(() => administration.saveMembership(updateAccess({ memberId: 'mB2', role: 'viewer', overrides: { 'clients.write': 'deny' }, delegations: { 'clients.write': true } })), /plataforma/);
 });
 await test('perfil seleciona identidade pela sessão e usa versão', async () => {
-  await profile.savePersonalProfile({ name: 'Novo nome', phone: '+55 11 99999-0000', image: null, version: 0, userId: 'uB' });
+  assert.equal((await profile.savePersonalProfile({ name: 'Novo nome', phone: '+55 11 99999-0000', image: null, version: 0, userId: 'uB' })).success, true);
   assert.equal(user('uA').name, 'Novo nome'); assert.equal(user('uB').name, 'Pessoa B'); assert.equal(user('uA').profileVersion, 1);
-  await assert.rejects(() => profile.savePersonalProfile({ name: 'Nome antigo', phone: '', image: null, version: 0 }), /Recarregue/);
+  const stale = await denyResult(() => profile.savePersonalProfile({ name: 'Nome antigo', phone: '', image: null, version: 0 }));
+  assert.match(stale.error, /Recarregue/);
 });
 await test('perfil não aceita foto arbitrária nem telefone inválido', async () => {
-  await assert.rejects(() => profile.savePersonalProfile({ name: 'Pessoa', phone: '', image: 'javascript:alert(1)', version: 0 }));
-  await assert.rejects(() => profile.savePersonalProfile({ name: 'Pessoa', phone: 'script', image: null, version: 0 }));
+  await denyResult(() => profile.savePersonalProfile({ name: 'Pessoa', phone: '', image: 'javascript:alert(1)', version: 0 }));
+  await denyResult(() => profile.savePersonalProfile({ name: 'Pessoa', phone: 'script', image: null, version: 0 }));
+});
+await test('preferência administrativa usa papel real mesmo sem campo na sessão Auth', async () => {
+  privilege('platform_admin'); state.omitPlatformRoleFromAuthSession = true;
+  const value = { theme: 'system', density: 'compact', sidebarCollapsed: true, home: '/admin' };
+  const result = await profile.savePersonalPreferences(value);
+  assert.equal(result.success, true); assert.deepEqual(user('uA').preferences, value);
+  assert.equal(state.personalEvents.at(-1).action, 'PREFERENCES_UPDATED');
+});
+await test('preferência administrativa negada mantém os valores anteriores e devolve erro público', async () => {
+  const value = { theme: 'dark', density: 'comfortable', sidebarCollapsed: false, home: '/admin' };
+  const result = await denyResult(() => profile.savePersonalPreferences(value));
+  assert.match(result.error, /não está disponível/);
+  assert.equal(user('uA').preferences, undefined); assert.equal(state.personalEvents.length, 0);
 });
 await test('sessões pessoais não expõem tokens ou sessões de outra identidade', async () => {
   state.sessions.push({ id: 'sB', userId: 'uB', expiresAt: new Date(Date.now() + 3600000), token: 'SECRET' });

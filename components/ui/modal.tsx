@@ -5,6 +5,8 @@ import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import IconButton from './icon-button';
 import { useMounted } from '../../hooks/useMounted';
+import Notifications from './notifications';
+import { registerNotificationDialog } from '../../lib/notifications';
 
 interface ModalProps {
   isOpen: boolean;
@@ -32,6 +34,7 @@ export function Modal({ isOpen, onClose, title, description, children, size = 'm
     const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const previousOverflow = document.body.style.overflow;
     const dialog = dialogRef.current;
+    const unregisterNotifications = registerNotificationDialog(titleId);
     const focusableSelector = 'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -68,12 +71,13 @@ export function Modal({ isOpen, onClose, title, description, children, size = 'm
     });
 
     return () => {
+      unregisterNotifications();
       document.body.style.overflow = previousOverflow;
       cancelAnimationFrame(focusFrame);
       window.removeEventListener('keydown', handleKeyDown);
       previouslyFocused?.focus();
     };
-  }, [isOpen, mounted]);
+  }, [isOpen, mounted, titleId]);
 
   if (!isOpen || !mounted) return null;
 
@@ -123,6 +127,7 @@ export function Modal({ isOpen, onClose, title, description, children, size = 'm
         <div className="nv-modal-content max-h-[70vh] overflow-y-auto pr-1 modal-scrollbar">
           {children}
         </div>
+        <Notifications id={titleId} />
       </div>
     </div>,
     document.body,

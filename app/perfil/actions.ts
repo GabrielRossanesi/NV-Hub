@@ -67,11 +67,11 @@ export async function getPersonalSessions() {
 }
 
 export async function savePersonalProfile(input: Parameters<typeof savePersonalProfileImpl>[0]) {
-  try { return await savePersonalProfileImpl(input); }
-  catch (error) { logServerError('account.savePersonalProfile', error); throw new Error(actionError(error, 'Não foi possível salvar. Recarregue e tente novamente.')); }
+  try { return { success: true as const, data: await savePersonalProfileImpl(input) }; }
+  catch (error) { logServerError('account.savePersonalProfile', error); return { success: false as const, error: actionError(error, 'Não foi possível salvar. Recarregue e tente novamente.') }; }
 }
 
 export async function savePersonalPreferences(input: Parameters<typeof savePersonalPreferencesImpl>[0]) {
-  try { return await savePersonalPreferencesImpl(input); }
-  catch (error) { logServerError('account.savePersonalPreferences', error); throw new Error(actionError(error, 'Não foi possível salvar. Recarregue e tente novamente.')); }
+  try { return { success: true as const, data: await savePersonalPreferencesImpl(input) }; }
+  catch (error) { logServerError('account.savePersonalPreferences', error); return { success: false as const, error: actionError(error, 'Não foi possível salvar. Recarregue e tente novamente.') }; }
 }

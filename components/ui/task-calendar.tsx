@@ -1,4 +1,5 @@
 'use client';
+import { notify } from '../../lib/notifications';
 
 import { useWritePermission } from '../../hooks/useWritePermission';
 import React, { useState, useMemo } from 'react';
@@ -305,7 +306,7 @@ export default function TaskCalendar(props: TaskCalendarProps) {
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeTaskId || !editTitle.trim() || (!props.allowUnassigned && (!editClientId || !editDueDate))) {
-      alert('Preencha todos os campos obrigatórios.');
+      notify.error('Preencha todos os campos obrigatórios.');
       return;
     }
 

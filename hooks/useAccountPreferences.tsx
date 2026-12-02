@@ -5,6 +5,7 @@ import { useStore } from '../lib/store';
 import { defaultPreferences, parsePreferences, type AccountPreferences } from '../lib/account-preferences';
 import { savePersonalPreferences } from '../app/perfil/actions';
 import { isDatabaseDataMode } from '../lib/data-mode';
+import { notificationMessage, notify } from '../lib/notifications';
 
 const Context = createContext<{ preferences: AccountPreferences; saving: boolean; error: string; save: (patch: Partial<AccountPreferences>) => Promise<void> } | null>(null);
 export function AccountPreferencesProvider({ initial, children }: { initial?: AccountPreferences; children: ReactNode }) {
@@ -36,13 +37,19 @@ export function AccountPreferencesProvider({ initial, children }: { initial?: Ac
     if (pending.current) throw new Error('Aguarde a preferência anterior ser salva.');
     pending.current = true; setSaving(true); setError('');
     const next = { ...current.current, ...patch };
+    const finish = notify.saving();
     try {
-      if (isDatabaseDataMode) await savePersonalPreferences(next);
+      if (isDatabaseDataMode) {
+        const result = await savePersonalPreferences(next);
+        if (!result.success) throw new Error(result.error);
+      }
       apply(next);
+      notify.success('Preferências salvas.');
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Não foi possível salvar a preferência.';
+      const message = notificationMessage(error, 'Não foi possível salvar a preferência.');
+      notify.error(message);
       setError(message); throw new Error(message);
-    } finally { pending.current = false; setSaving(false); }
+    } finally { finish(); pending.current = false; setSaving(false); }
   }
   return <Context.Provider value={{ preferences, saving, error, save }}>{children}</Context.Provider>;
 }

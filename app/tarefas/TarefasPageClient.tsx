@@ -1,4 +1,5 @@
 'use client';
+import { notify } from '../../lib/notifications';
 
 import { useDatabaseTenantContext } from '../../hooks/useDatabaseTenantContext';
 import { useWritePermission } from '../../hooks/useWritePermission';
@@ -200,6 +201,7 @@ export default function TarefasPageClient({
   const handleUpdateTaskStatus = async (taskId: string, status: TaskStatus) => {
     if (isDatabaseMode) {
       setIsLoading(true);
+      const finishSaving = notify.saving();
       try {
         if (status === 'completed') {
           await completeTask(taskId);
@@ -211,10 +213,12 @@ export default function TarefasPageClient({
           await updateTask(taskId, { status });
         }
         await loadAllData();
+        notify.success('Alteração salva.');
       } catch (err) {
-        alert(err instanceof Error ? err.message : 'Erro ao atualizar tarefa.');
+        notify.error(err instanceof Error ? err.message : 'Erro ao atualizar tarefa.');
         return false;
       } finally {
+        finishSaving();
         setIsLoading(false);
       }
     } else {
@@ -226,6 +230,7 @@ export default function TarefasPageClient({
   const handleUpdateTask = async (taskId: string, updates: Partial<TeamTask>) => {
     if (isDatabaseMode) {
       setIsLoading(true);
+      const finishSaving = notify.saving();
       try {
         await updateTask(taskId, {
           title: updates.title,
@@ -237,10 +242,12 @@ export default function TarefasPageClient({
           status: updates.status,
         });
         await loadAllData();
+        notify.success('Alteração salva.');
       } catch (err) {
-        alert(err instanceof Error ? err.message : 'Erro ao salvar alterações da tarefa.');
+        notify.error(err instanceof Error ? err.message : 'Erro ao salvar alterações da tarefa.');
         return false;
       } finally {
+        finishSaving();
         setIsLoading(false);
       }
     } else {
@@ -252,38 +259,47 @@ export default function TarefasPageClient({
   const handleArchiveTask = async (taskId: string) => {
     if (!window.confirm('Tem certeza que deseja arquivar esta tarefa?')) return;
     setIsLoading(true);
+      const finishSaving = notify.saving();
     try {
       await archiveTask(taskId);
       await loadAllData();
+        notify.success('Alteração salva.');
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Erro ao arquivar tarefa.');
+      notify.error(err instanceof Error ? err.message : 'Erro ao arquivar tarefa.');
     } finally {
-      setIsLoading(false);
+      finishSaving();
+        setIsLoading(false);
     }
   };
 
   const handleRestoreTask = async (taskId: string) => {
     setIsLoading(true);
+      const finishSaving = notify.saving();
     try {
       await restoreTask(taskId);
       await loadAllData();
+        notify.success('Alteração salva.');
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Erro ao restaurar tarefa.');
+      notify.error(err instanceof Error ? err.message : 'Erro ao restaurar tarefa.');
     } finally {
-      setIsLoading(false);
+      finishSaving();
+        setIsLoading(false);
     }
   };
 
   const handleAddTaskNote = async (taskId: string, content: string) => {
     if (isDatabaseMode) {
       setIsLoading(true);
+      const finishSaving = notify.saving();
       try {
         await addTaskNote(taskId, content);
         await loadAllData();
+        notify.success('Alteração salva.');
       } catch (err) {
-        alert(err instanceof Error ? err.message : 'Erro ao adicionar observação.');
+        notify.error(err instanceof Error ? err.message : 'Erro ao adicionar observação.');
         return false;
       } finally {
+        finishSaving();
         setIsLoading(false);
       }
     } else {
@@ -296,12 +312,13 @@ export default function TarefasPageClient({
     e.preventDefault();
 
     if (!taskTitle.trim() || !taskPriority) {
-      alert('Preencha os campos obrigatórios.');
+      notify.error('Preencha os campos obrigatórios.');
       return;
     }
 
     if (isDatabaseMode) {
       setIsLoading(true);
+      const finishSaving = notify.saving();
       try {
         await createTask({
           title: taskTitle,
@@ -323,15 +340,17 @@ export default function TarefasPageClient({
         setTaskDueDate('');
         setTaskDesc('');
         setIsModalOpen(false);
+        notify.success('Tarefa criada.');
       } catch (err) {
-        alert(err instanceof Error ? err.message : 'Erro ao criar tarefa.');
+        notify.error(err instanceof Error ? err.message : 'Erro ao criar tarefa.');
       } finally {
+        finishSaving();
         setIsLoading(false);
       }
     } else {
       const client = activeClients.find(c => c.id === selectedClientId);
       if (!taskTitle || !client || !taskDueDate) {
-        alert('Preencha todos os campos obrigatórios no modo sandbox.');
+        notify.error('Preencha todos os campos obrigatórios no modo sandbox.');
         return;
       }
 
@@ -347,7 +366,7 @@ export default function TarefasPageClient({
       });
 
       if (!result) {
-        alert('Limite do Plano Atingido! Faça o upgrade do seu plano nas Configurações para continuar.');
+        notify.error('Limite do Plano Atingido! Faça o upgrade do seu plano nas Configurações para continuar.');
         return;
       }
 

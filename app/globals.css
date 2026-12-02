@@ -595,3 +595,33 @@ html[data-density="compact"] .nv-admin-row { padding-block:0.625rem; }
 
 html[data-density="compact"] .nv-data-list-row,
 html[data-density="compact"] .nv-task-mobile-list > div { padding-block:0.625rem; }
+
+/* Shared action feedback, using the same semantic tokens as the Hub shell. */
+.nv-toaster [data-sonner-toast] {
+  display:flex; align-items:flex-start; gap:0.625rem;
+  width:100%; min-height:3.5rem; padding:0.75rem 3.25rem 0.75rem 0.875rem;
+  border:1px solid var(--border-strong); border-radius:var(--radius-lg);
+  background:var(--surface-elevated); color:var(--foreground);
+  box-shadow:var(--nv-shadow-elevated); font-family:var(--font-geist-sans),sans-serif;
+  transition-duration:180ms;
+}
+.nv-toaster [data-title] { font-size:0.875rem; font-weight:600; line-height:1.25rem; overflow-wrap:anywhere; }
+.nv-toaster [data-description] { margin-top:0.125rem; color:var(--foreground-secondary); font-size:0.8125rem; line-height:1.25rem; overflow-wrap:anywhere; }
+.nv-toaster [data-icon] { display:grid; place-items:center; flex:none; width:32px; height:32px; border-radius:50%; color:var(--info); background:var(--info-subtle); }
+.nv-toaster [data-content] { min-width:0; align-self:center; }
+.nv-toaster [data-type="success"] [data-icon] { color:var(--success); background:var(--success-subtle); }
+.nv-toaster [data-type="warning"] [data-icon] { color:var(--warning); background:var(--warning-subtle); }
+.nv-toaster [data-type="error"] [data-icon] { color:var(--danger); background:var(--danger-subtle); }
+.nv-toaster [data-type="loading"] { padding-right:0.875rem; }
+.nv-toaster [data-type="loading"] .sonner-loader { position:static; transform:none; color:var(--info); }
+.nv-toaster [data-close-button] { position:absolute; top:0.3125rem; right:0.3125rem; display:grid; place-items:center; width:2.75rem; height:2.75rem; border-radius:var(--radius-md); color:var(--foreground-muted); }
+.nv-toaster [data-close-button]:hover { background:var(--surface-subtle); color:var(--foreground); }
+.nv-toaster:focus-visible,
+.nv-toaster [data-sonner-toast]:focus-visible,
+.nv-toaster [data-close-button]:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
+@media (max-width:600px) {
+  [data-sonner-toaster].nv-toaster[data-x-position="right"] { left:var(--mobile-offset-left); right:var(--mobile-offset-right); width:auto; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .nv-toaster [data-sonner-toast] { animation:none; transition:none; }
+}
