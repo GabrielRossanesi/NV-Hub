@@ -70,7 +70,7 @@ Fontes oficiais utilizadas: [Google Ads OAuth](https://developers.google.com/goo
 
 ### Estado verificado em 02/12/2026
 
-- 101 verificações de tráfego pago, captura e renderização do perfil, e 98 cenários de segurança existentes passaram com adaptadores em memória.
+- 106 verificações de tráfego pago, captura, proxy e renderização do perfil, e 98 cenários de segurança existentes passaram com adaptadores em memória.
 - TypeScript e validação Prisma passaram. Lint completo: zero erros e dois avisos preexistentes em scripts de homologação.
 - Build de produção passou com `npx next build --webpack` e com o comando padrão `npm run build` (Turbopack), executado fora do sandbox. A falha inicial do Turbopack era restrita à abertura de subprocesso no sandbox local; o comando padrão do projeto foi preservado.
 - Revisão visual dos componentes reais renderizados com dados sintéticos: desktop, mobile de 390/360 px, temas claro/escuro e estado sem contas. Sem overflow da página em 360 px; tabelas possuem rolagem própria. Essa prévia era estática e não comprova as interações com banco.
@@ -79,3 +79,4 @@ Fontes oficiais utilizadas: [Google Ads OAuth](https://developers.google.com/goo
 - A configuração local foi alinhada ao Supabase. A chave de proteção também foi configurada como segredo de produção na Vercel, sem expor seu valor. O commit e o deployment identificam a publicação desta versão.
 - Nenhuma conta de anúncios real foi conectada e nenhum dado de cliente real foi alterado. A validação das APIs com credenciais reais acontece após o cadastro das contas pela interface.
 - A conferência autenticada em produção identificou uma consulta antiga de limite demonstrativo no modal de tarefas do perfil. A consulta agora só é feita no sandbox; a regressão executa a renderização do perfil nos dois modos e mantém os métodos demonstrativos bloqueados no modo real.
+- O proxy permite acesso sem cookie somente ao caminho exato `/api/leads/capture`, que autentica pelo Bearer do cliente no próprio handler. Rotas vizinhas e demais rotas internas continuam protegidas pela sessão; a regressão cobre esses limites.

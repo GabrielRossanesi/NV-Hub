@@ -211,6 +211,14 @@ equal((await post(payload, intakeKey, { 'content-type': 'text/plain' })).status,
 equal((await post({ name: 'Missing external id' })).status, 400);
 equal((await post(payload)).headers.get('Cache-Control'), 'no-store');
 
+const proxy = load('proxy.ts', {
+  'next/server': { NextResponse: { next: () => ({ kind: 'next' }), redirect: url => ({ kind: 'redirect', location: String(url) }) } },
+  'better-auth/cookies': { getSessionCookie: () => null }, './lib/data-mode': { isDatabaseDataMode: true },
+}).proxy;
+for (const pathname of ['/api/leads/capture', '/api/leads/capture/other', '/api/leads', '/api/admin/private', '/clientes/client1']) {
+  equal(proxy({ nextUrl: { pathname }, url: `https://hub.example${pathname}` }).kind, pathname === '/api/leads/capture' ? 'next' : 'redirect', 'Only the exact API-key capture endpoint bypasses the session-cookie backstop');
+}
+
 // Render the actual profile function: even closed modal children are evaluated.
 // Real-mode store methods deliberately throw, so the profile must never call them.
 for (const databaseMode of [true, false]) {
