@@ -11,7 +11,7 @@ const rejects = async (...args) => { await assert.rejects(...args); assertions++
 const throws = (...args) => { assert.throws(...args); assertions++; };
 function load(file, imports = {}, globals = {}) {
   const source = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
-  const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText;
+  const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, esModuleInterop: true } }).outputText;
   const testModule = { exports: {} };
   const sandbox = { module: testModule, exports: testModule.exports, require: name => name in imports ? imports[name] : require(name),
     Buffer, URL, URLSearchParams, Response, Request, AbortSignal, TextDecoder, process, console, ...globals };
@@ -210,6 +210,31 @@ equal((await post({ ...payload, notes: 'a'.repeat(20000) })).status, 400);
 equal((await post(payload, intakeKey, { 'content-type': 'text/plain' })).status, 400);
 equal((await post({ name: 'Missing external id' })).status, 400);
 equal((await post(payload)).headers.get('Cache-Control'), 'no-store');
+
+// Render the actual profile function: even closed modal children are evaluated.
+// Real-mode store methods deliberately throw, so the profile must never call them.
+for (const databaseMode of [true, false]) {
+  const file = 'app/clientes/[id]/page.tsx';
+  const source = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+  const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const componentStub = new Proxy({ __esModule: true, default: () => null }, { get: (target, key) => key in target ? target[key] : () => null });
+  const imports = Object.fromEntries(ast.statements.filter(ts.isImportDeclaration).map(node => [node.moduleSpecifier.text, componentStub]));
+  let stateIndex = 0, demoCalls = 0;
+  const client = { id: 'client1', organizationId: 'org1', companyName: 'Cliente QA', createdAt: '2026-12-02T00:00:00Z', commercialStatus: 'active' };
+  const react = { createElement: (type, props, ...children) => ({ type, props, children }), useEffect: () => {}, useCallback: callback => callback,
+    useState: initial => { const index = stateIndex++; return [index === 0 ? client : index === 4 ? false : initial, () => {}]; } };
+  Object.assign(imports, {
+    react,
+    'next/navigation': { useParams: () => ({ id: 'client1' }), useRouter: () => ({ push: () => {} }) },
+    '../../../hooks/useMounted': { useMounted: () => true }, '../../../hooks/useWritePermission': { useWritePermission: () => true },
+    '../../../lib/data-mode': { isDatabaseDataMode: databaseMode },
+    '../../../lib/store': { useTenantStore: () => ({ clients: [client], proposals: [], contracts: [], charges: [], onboardings: [], publications: [], tasks: [], historyEvents: [], teamMembers: [],
+      checkLimit: () => { demoCalls++; if (databaseMode) throw Error('Operação demonstrativa indisponível no modo real.'); return false; } }) },
+  });
+  const rendered = load(file, imports).default();
+  equal(!!rendered, true, 'The populated client profile must render without invoking disabled store functions');
+  equal(demoCalls, databaseMode ? 0 : 1, 'Only sandbox profiles consult the demo task limit');
+}
 
 if (previousKey === undefined) delete process.env.NVHUB_INTEGRATIONS_KEY; else process.env.NVHUB_INTEGRATIONS_KEY = previousKey;
 console.log(`Client Ads: ${assertions} checks passed (validation, encryption, providers, tenant actions, HTTP capture). No external APIs or database modified.`);

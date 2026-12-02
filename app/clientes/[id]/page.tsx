@@ -1174,7 +1174,7 @@ export default function ClientProfilePage() {
         description="Associe uma nova tarefa para a equipe executar para este cliente."
       >
         <form onSubmit={handleCreateTask} className="space-y-4 pt-2">
-          {!checkLimit('tasks') && (
+          {!isDatabaseMode && !checkLimit('tasks') && (
             <div className="p-3 bg-danger/10 border border-danger/20 text-danger text-xs font-semibold rounded-lg">
               Aviso: O limite de tarefas do seu plano foi atingido. Faça o upgrade nas Configurações para continuar.
             </div>
