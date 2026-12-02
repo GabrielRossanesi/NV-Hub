@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { redirect } from 'next/navigation';
+import { checkMustChangePasswordAction } from '../primeiro-acesso/actions';
 import { getSession } from '../../lib/tenant';
 import { isDatabaseDataMode } from '../../lib/data-mode';
 import { getCurrentDatabaseTenantContext, type DatabaseTenantContext } from '../../lib/tenant-context-actions';
@@ -18,6 +19,7 @@ export default async function ServerDashboardLayout({
   if (isDatabaseDataMode) {
     const result = await measureServerTiming('app/layout-auth-context', async () => {
       const session = await getSession();
+      if (session && (await checkMustChangePasswordAction()).mustChange) redirect('/primeiro-acesso');
       const context = session ? await getCurrentDatabaseTenantContext() : null;
       return { session, context };
     });

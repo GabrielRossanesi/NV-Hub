@@ -56,7 +56,7 @@ export default function DashboardClientLayout({
   const matchedRoute = Object.keys(routeFeatureMap).find(route => pathname?.startsWith(route));
   let isBlocked = false;
 
-  if (hasMounted && matchedRoute && currentFeatures) {
+  if (hasMounted && matchedRoute && currentFeatures && (!isDatabaseDataMode || ['/clientes', '/tarefas', '/publicacoes'].includes(matchedRoute))) {
     const featureKey = routeFeatureMap[matchedRoute] as keyof Omit<typeof currentFeatures, 'organizationId'>;
     isBlocked = currentFeatures[featureKey] === false;
   }
@@ -82,7 +82,7 @@ export default function DashboardClientLayout({
                     <Lock className="h-5 w-5" aria-hidden="true" />
                   </div>
                   <h1 id="blocked-title" className="text-page-title font-semibold tracking-tight">
-                    Módulo indisponível no plano atual
+                    Módulo indisponível para esta organização
                   </h1>
                   <p className="mt-2 text-body-small text-foreground-muted">
                     A organização atual não possui acesso a este módulo. Um operador do NV Hub pode revisar as funcionalidades do plano.

@@ -28,16 +28,19 @@ export const auth = betterAuth({
   trustedOrigins: [
     process.env.NEXT_PUBLIC_APP_URL,
     process.env.BETTER_AUTH_URL,
-    'https://nvhub.vercel.app',
-    'https://nvhub-g81cdeo9m-gabrielrossanesis-projects.vercel.app'
+    ...(process.env.NVHUB_HOMOLOGATION === '1' ? [] : [
+      'https://nvhub.vercel.app',
+      'https://nvhub-g81cdeo9m-gabrielrossanesis-projects.vercel.app'
+    ])
   ].filter(Boolean) as string[],
   emailAndPassword: {
     enabled: true,
     autoSignIn: true,
+    disableSignUp: true,
   },
   plugins: [
     organization({
-      // We can customize the organization behavior here if needed
+      allowUserToCreateOrganization: false,
     }),
   ],
 });

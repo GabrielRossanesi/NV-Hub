@@ -109,16 +109,14 @@ function ApprovalContent() {
           setDbPub(res);
         }
       } catch (err) {
-        console.error('Error fetching public publication:', err);
+        if (active) setErrorMsg(err instanceof Error ? err.message : 'Não foi possível carregar a publicação.');
       } finally {
         if (active) {
           setIsLoadingDb(false);
         }
       }
     };
-    if (token) {
-      fetchPub();
-    }
+    fetchPub();
     return () => {
       active = false;
     };
@@ -537,7 +535,7 @@ function ApprovalContent() {
             </div>
             <h1 className="text-xl font-bold text-foreground">Publicação não encontrada</h1>
             <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
-              O registro da publicação solicitada não existe ou foi removido.
+              {errorMsg || 'O link está inválido, expirado ou a publicação está indisponível.'}
             </p>
           </CardContent>
         </Card>

@@ -1,5 +1,7 @@
 'use client';
 
+import { useDatabaseTenantContext } from '../../hooks/useDatabaseTenantContext';
+import { useWritePermission } from '../../hooks/useWritePermission';
 import React, { useState, useEffect, useCallback } from 'react';
 import { Plus, Check, Clock, LayoutList, Calendar } from 'lucide-react';
 import { useTenantStore } from '../../lib/store';
@@ -53,7 +55,11 @@ export default function TarefasPageClient({
   publicationsEnabled?: boolean;
 }) {
   const mounted = useMounted();
+  const canWrite = useWritePermission('tasks');
   const isDatabaseMode = isDatabaseDataMode;
+  const { context } = useDatabaseTenantContext();
+  const clientsEnabled = context?.features.clients === true;
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Sandbox Store
   const sandboxStore = useTenantStore();
@@ -85,7 +91,7 @@ export default function TarefasPageClient({
   // Form States
   const [taskTitle, setTaskTitle] = useState('');
   const [selectedClientId, setSelectedClientId] = useState('');
-  const [taskResp, setTaskResp] = useState('Ana Silva');
+  const [taskResp, setTaskResp] = useState(isDatabaseDataMode ? '' : 'Ana Silva');
   const [taskPriority, setTaskPriority] = useState<TaskPriority>('medium');
   const [taskDueDate, setTaskDueDate] = useState('');
   const [taskDesc, setTaskDesc] = useState('');
@@ -103,21 +109,22 @@ export default function TarefasPageClient({
     try {
       const [tasksFetched, clientsFetched, membersFetched, publicationsFetched] = await Promise.all([
         getTasks(true), // Fetch all tasks including archived for local tab filtering
-        getClients(false), // Fetch active clients (excluding archived)
+        clientsEnabled ? getClients(false) : Promise.resolve([]), // Fetch active clients (excluding archived)
         getOrganizationMembers(),
         dbPublicationsEnabled ? getPlannerPublications() : Promise.resolve({ publications: [], error: null }),
       ]);
+      setLoadError(null);
       setDbTasks(tasksFetched);
       if (!publicationsFetched.error) setDbPublications(publicationsFetched.publications);
       setPublicationsError(publicationsFetched.error);
       setDbClients(clientsFetched);
       setDbMembers(membersFetched);
     } catch (err) {
-      console.error('Erro ao carregar dados de tarefas:', err);
+      setLoadError(err instanceof Error ? err.message : 'Não foi possível carregar as tarefas.');
     } finally {
       setIsLoading(false);
     }
-  }, [isDatabaseMode, dbPublicationsEnabled]);
+  }, [isDatabaseMode, dbPublicationsEnabled, clientsEnabled]);
 
   // Initial fetch using an inline helper to prevent ESLint warnings
   useEffect(() => {
@@ -127,12 +134,13 @@ export default function TarefasPageClient({
         try {
           const [tasksFetched, clientsFetched, membersFetched, publicationsFetched] = await Promise.all([
             getTasks(true),
-            getClients(false),
+            clientsEnabled ? getClients(false) : Promise.resolve([]),
             getOrganizationMembers(),
             dbPublicationsEnabled ? getPlannerPublications() : Promise.resolve({ publications: [], error: null }),
           ]);
           if (active) {
-            setDbTasks(tasksFetched);
+            setLoadError(null);
+      setDbTasks(tasksFetched);
             setDbPublications(publicationsFetched.publications);
             setPublicationsError(publicationsFetched.error);
             setDbClients(clientsFetched);
@@ -140,7 +148,7 @@ export default function TarefasPageClient({
             setIsLoading(false);
           }
         } catch (err) {
-          console.error('Erro ao carregar tarefas inicialmente:', err);
+          if (active) setLoadError(err instanceof Error ? err.message : 'Não foi possível carregar as tarefas.');
           if (active) setIsLoading(false);
         }
       };
@@ -149,7 +157,7 @@ export default function TarefasPageClient({
     return () => {
       active = false;
     };
-  }, [isDatabaseMode, initialTasks, dbPublicationsEnabled]);
+  }, [isDatabaseMode, initialTasks, dbPublicationsEnabled, clientsEnabled]);
 
   if (!mounted || (isDatabaseMode && isLoading && dbTasks.length === 0)) {
     return (
@@ -310,7 +318,7 @@ export default function TarefasPageClient({
         // Reset states
         setTaskTitle('');
         setSelectedClientId('');
-        setTaskResp('Ana Silva');
+        setTaskResp(isDatabaseMode ? '' : 'Ana Silva');
         setTaskPriority('medium');
         setTaskDueDate('');
         setTaskDesc('');
@@ -345,7 +353,7 @@ export default function TarefasPageClient({
 
       setTaskTitle('');
       setSelectedClientId('');
-      setTaskResp('Ana Silva');
+      setTaskResp(isDatabaseMode ? '' : 'Ana Silva');
       setTaskPriority('medium');
       setTaskDueDate('');
       setTaskDesc('');
@@ -403,7 +411,7 @@ export default function TarefasPageClient({
         variant="operational"
         title="Tarefas"
         actions={
-          <Button onClick={() => openNewTask()} className="flex items-center gap-2">
+          <Button disabled={!canWrite} onClick={() => openNewTask()} className="flex items-center gap-2">
             <Plus className="h-4 w-4" aria-hidden="true" /> Nova tarefa
           </Button>
         }
@@ -413,6 +421,7 @@ export default function TarefasPageClient({
         {([{ value: 'planner', label: 'Planner', icon: Calendar }, { value: 'list', label: 'Lista de tarefas', icon: LayoutList }] as const).map(item => <button key={item.value} type="button" aria-pressed={item.value === 'planner' ? viewMode === 'planner' : viewMode !== 'planner'} onClick={() => handleSetViewMode(item.value)} className={`flex min-h-11 items-center gap-2 border-b-2 px-4 text-label font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40 ${(item.value === 'planner' ? viewMode === 'planner' : viewMode !== 'planner') ? 'border-primary text-foreground' : 'border-transparent text-foreground-muted hover:text-foreground'}`}><item.icon className="h-4 w-4" aria-hidden="true" />{item.label}</button>)}
       </div>
 
+      {loadError && <div role="alert" className="rounded-md border border-danger p-4 text-sm">{loadError}<Button variant="outline" size="sm" onClick={() => void loadAllData()}>Tentar novamente</Button></div>}
       {viewMode === 'planner' && publicationsError && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-md bg-warning-subtle p-4 text-body-small text-warning"><p>{publicationsError}</p><Button variant="outline" size="sm" isLoading={isLoading} onClick={() => void loadAllData()}>Tentar novamente</Button></div>}
       {viewMode === 'planner' && <OperationalPlanner tasks={activeTasks} publications={activePublications} publicationsEnabled={publicationsEnabled} clients={activeClients} members={activeTeamMembers} onOpenTask={setPlannerTaskId} onCreateTask={openNewTask} />}
       {plannerTaskId && <TaskCalendar key={plannerTaskId} allowUnassigned={isDatabaseMode} detailTaskId={plannerTaskId} onDetailClose={() => setPlannerTaskId(null)} tasks={activeTasks} updateTaskStatus={handleUpdateTaskStatus} clients={activeClients} teamMembers={activeTeamMembers} updateTask={handleUpdateTask} addTaskNote={handleAddTaskNote} />}
@@ -557,7 +566,7 @@ export default function TarefasPageClient({
                     <EmptyState
                       title={hasTaskFilters ? 'Nenhuma tarefa para os filtros selecionados' : 'Nenhuma tarefa cadastrada'}
                       actionLabel={hasTaskFilters ? 'Limpar filtros' : 'Nova tarefa'}
-                      onAction={hasTaskFilters ? clearTaskFilters : () => openNewTask()}
+                      onAction={hasTaskFilters ? clearTaskFilters : canWrite ? () => openNewTask() : undefined}
                     />
                   </div>
                 ) : (
@@ -594,7 +603,7 @@ export default function TarefasPageClient({
                               <TableCell className="text-right">
                                 <div className="flex justify-end gap-1.5 items-center">
                                   {task.status !== 'completed' && task.status !== 'archived' && (
-                                    <Button
+                                    <Button disabled={!canWrite}
                                       variant="outline"
                                       size="sm"
                                       onClick={() => handleUpdateTaskStatus(task.id, 'completed')}
@@ -604,7 +613,7 @@ export default function TarefasPageClient({
                                     </Button>
                                   )}
                                   {task.status === 'completed' && (
-                                    <Button
+                                    <Button disabled={!canWrite}
                                       variant="outline"
                                       size="sm"
                                       onClick={() => handleUpdateTaskStatus(task.id, 'pending')}
@@ -616,7 +625,7 @@ export default function TarefasPageClient({
                                   {isDatabaseMode && (
                                     <>
                                       {task.status === 'archived' ? (
-                                        <Button
+                                        <Button disabled={!canWrite}
                                           variant="outline"
                                           size="sm"
                                           onClick={() => handleRestoreTask(task.id)}
@@ -625,7 +634,7 @@ export default function TarefasPageClient({
                                           Restaurar
                                         </Button>
                                       ) : (
-                                        <Button
+                                        <Button disabled={!canWrite}
                                           variant="outline"
                                           size="sm"
                                           onClick={() => handleArchiveTask(task.id)}
@@ -679,7 +688,7 @@ export default function TarefasPageClient({
 
                           <div className="flex gap-2 pt-1">
                             {task.status !== 'completed' && task.status !== 'archived' && (
-                              <Button
+                              <Button disabled={!canWrite}
                                 variant="outline"
                                 size="sm"
                                 onClick={() => handleUpdateTaskStatus(task.id, 'completed')}
@@ -689,7 +698,7 @@ export default function TarefasPageClient({
                               </Button>
                             )}
                             {task.status === 'completed' && (
-                              <Button
+                              <Button disabled={!canWrite}
                                 variant="outline"
                                 size="sm"
                                 onClick={() => handleUpdateTaskStatus(task.id, 'pending')}
@@ -701,7 +710,7 @@ export default function TarefasPageClient({
                             {isDatabaseMode && (
                               <>
                                 {task.status === 'archived' ? (
-                                  <Button
+                                  <Button disabled={!canWrite}
                                     variant="outline"
                                     size="sm"
                                     onClick={() => handleRestoreTask(task.id)}
@@ -710,7 +719,7 @@ export default function TarefasPageClient({
                                     Restaurar
                                   </Button>
                                 ) : (
-                                  <Button
+                                  <Button disabled={!canWrite}
                                     variant="outline"
                                     size="sm"
                                     onClick={() => handleArchiveTask(task.id)}
@@ -800,7 +809,7 @@ export default function TarefasPageClient({
             <Button type="button" variant="outline" onClick={() => setIsModalOpen(false)}>
               Cancelar
             </Button>
-            <Button type="submit" isLoading={isLoading}>
+            <Button disabled={!canWrite} type="submit" isLoading={isLoading}>
               Gravar Tarefa
             </Button>
           </div>

@@ -56,6 +56,7 @@ export default function EmpresasAdminPage() {
       status: 'active';
       joinedAt: string;
     }[];
+    counts?: { clients: number; tasks: number };
     features?: Omit<OrganizationFeatures, 'organizationId'>;
   })[]>([]);
   const [isOp, setIsOp] = useState<boolean | null>(null);
@@ -237,8 +238,8 @@ export default function EmpresasAdminPage() {
   const totalUsers = isDatabaseMode
     ? (activeOrgsList as typeof realOrgs).reduce((acc, org) => acc + (org.users?.length || 0), 0)
     : teamMembers.length;
-  const totalClients = isDatabaseMode ? 0 : clients.length;
-  const totalProposals = isDatabaseMode ? 0 : proposals.length;
+  const totalClients = isDatabaseMode ? realOrgs.reduce((sum, org) => sum + (org.counts?.clients ?? 0), 0) : clients.length;
+  const totalProposals = isDatabaseMode ? 'Indisponível' : proposals.length;
 
   const selectedOrg = activeOrgsList.find(o => o.id === selectedOrgId) as (Organization & {
     slug?: string;
@@ -250,6 +251,7 @@ export default function EmpresasAdminPage() {
       status: 'active';
       joinedAt: string;
     }[];
+    counts?: { clients: number; tasks: number };
     features?: Omit<OrganizationFeatures, 'organizationId'>;
   }) | undefined;
 
@@ -263,7 +265,8 @@ export default function EmpresasAdminPage() {
     return limits[planId];
   };
 
-  const renderProgressBar = (current: number, max: number) => {
+  const renderProgressBar = (current: number | undefined, max: number) => {
+    if (current === undefined) return <span className="text-xs text-muted-foreground">Indisponível</span>;
     if (max >= 99999) {
       return (
         <div className="space-y-0.5">
@@ -296,7 +299,7 @@ export default function EmpresasAdminPage() {
       if (isDatabaseMode) {
         await setOperatorActiveOrganization(orgId);
       }
-      setCurrentOrganizationId(orgId);
+      if (!isDatabaseMode) setCurrentOrganizationId(orgId);
       router.push('/dashboard');
       router.refresh();
     } catch (err) {
@@ -310,6 +313,7 @@ export default function EmpresasAdminPage() {
   };
 
   const handleResendInvite = (userName: string, email: string) => {
+    if (isDatabaseMode) { showModalFeedback('Envio de convites por e-mail ainda não disponível.'); return; }
     showModalFeedback(`Convite enviado com sucesso para ${userName} (${email})!`);
   };
 
@@ -558,7 +562,7 @@ export default function EmpresasAdminPage() {
   const handleNextFromStep1 = () => {
     const errors: Record<string, string> = {};
     if (!companyName.trim()) errors.companyName = 'Nome da empresa é obrigatório';
-    if (!companyCnpj.trim()) errors.companyCnpj = 'CNPJ é obrigatório';
+    if (!isDatabaseMode && !companyCnpj.trim()) errors.companyCnpj = 'CNPJ é obrigatório';
     if (!companyResponsible.trim()) errors.companyResponsible = 'Nome do responsável é obrigatório';
     if (!companyResponsibleEmail.trim()) {
       errors.companyResponsibleEmail = 'E-mail do responsável é obrigatório';
@@ -641,7 +645,7 @@ export default function EmpresasAdminPage() {
           }
         };
 
-        const generatedPassword = Math.random().toString(36).substring(2, 10) + 'A1!';
+        const generatedPassword = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('') + 'A1!';
 
         const userPayload = {
           name: userName,
@@ -850,9 +854,9 @@ export default function EmpresasAdminPage() {
                 {activeOrgsList.map((org) => {
                   const o = org as typeof realOrgs[number];
                   const orgUsers = isDatabaseMode ? (o.users?.length || 0) : teamMembers.filter(m => m.organizationId === o.id).length;
-                  const orgClients = isDatabaseMode ? 0 : clients.filter(c => c.organizationId === o.id).length;
-                  const orgProposals = isDatabaseMode ? 0 : proposals.filter(p => p.organizationId === o.id).length;
-                  const orgTasks = isDatabaseMode ? 0 : tasks.filter(t => t.organizationId === o.id).length;
+                  const orgClients = isDatabaseMode ? o.counts?.clients : clients.filter(c => c.organizationId === o.id).length;
+                  const orgProposals = isDatabaseMode ? undefined : proposals.filter(p => p.organizationId === o.id).length;
+                  const orgTasks = isDatabaseMode ? o.counts?.tasks : tasks.filter(t => t.organizationId === o.id).length;
                   const limits = getOrgLimits(o.planId);
 
                   return (
@@ -1075,10 +1079,10 @@ export default function EmpresasAdminPage() {
                 </CardHeader>
                 <CardContent className="p-4 space-y-3">
                   {(() => {
-                    const orgUsers = teamMembers.filter(m => m.organizationId === selectedOrg.id).length;
-                    const orgClients = clients.filter(c => c.organizationId === selectedOrg.id).length;
-                    const orgProposals = proposals.filter(p => p.organizationId === selectedOrg.id).length;
-                    const orgTasks = tasks.filter(t => t.organizationId === selectedOrg.id).length;
+                    const orgUsers = isDatabaseMode ? selectedOrg.users?.length : teamMembers.filter(m => m.organizationId === selectedOrg.id).length;
+                    const orgClients = isDatabaseMode ? selectedOrg.counts?.clients : clients.filter(c => c.organizationId === selectedOrg.id).length;
+                    const orgProposals = isDatabaseMode ? undefined : proposals.filter(p => p.organizationId === selectedOrg.id).length;
+                    const orgTasks = isDatabaseMode ? selectedOrg.counts?.tasks : tasks.filter(t => t.organizationId === selectedOrg.id).length;
                     const limits = getOrgLimits(selectedOrg.planId);
 
                     return (
@@ -1122,6 +1126,7 @@ export default function EmpresasAdminPage() {
                 </CardHeader>
                 <CardContent className="p-4 space-y-4">
                   {(() => {
+                    if (isDatabaseMode) return <p className="text-sm text-muted-foreground">Conectores ainda não implementados. Nenhuma integração está disponível para conexão ou teste.</p>;
                     const orgIntegration = integrations.find(i => i.organizationId === selectedOrg.id);
 
                     const conectorList = [
@@ -1301,7 +1306,7 @@ export default function EmpresasAdminPage() {
                               <input
                                 type="checkbox"
                                 id="chkMustChange"
-                                checked={newUserMustChange}
+                                disabled={isDatabaseMode} checked={isDatabaseMode || newUserMustChange}
                                 onChange={(e) => setNewUserMustChange(e.target.checked)}
                                 className="rounded border-border text-primary focus:ring-primary h-4 w-4"
                               />
@@ -1450,6 +1455,7 @@ export default function EmpresasAdminPage() {
 
                 {/* Sub-tab 2: Clients */}
                 <TabsContent value="clientes" className="pt-3">
+ {isDatabaseMode ? <p className="p-4 text-sm text-muted-foreground">Esta consulta ainda não está disponível neste painel. Para clientes, acesse a organização pelo botão Acessar.</p> : <>
                   <Card>
                     <CardContent className="p-0">
                       <div className="overflow-x-auto">
@@ -1499,10 +1505,12 @@ export default function EmpresasAdminPage() {
                       </div>
                     </CardContent>
                   </Card>
-                </TabsContent>
+                </>}
+</TabsContent>
 
                 {/* Sub-tab 4: Leads Summary */}
                 <TabsContent value="leads" className="pt-3">
+ {isDatabaseMode ? <p className="p-4 text-sm text-muted-foreground">Esta consulta ainda não está disponível neste painel. Para clientes, acesse a organização pelo botão Acessar.</p> : <>
                   <Card>
                     <CardHeader className="p-4 border-b border-border/40 bg-muted/20">
                       <CardTitle className="text-sm font-bold flex items-center gap-1.5">
@@ -1588,10 +1596,12 @@ export default function EmpresasAdminPage() {
                       })()}
                     </CardContent>
                   </Card>
-                </TabsContent>
+                </>}
+</TabsContent>
 
                 {/* Sub-tab 3: History */}
                 <TabsContent value="historico" className="pt-3">
+ {isDatabaseMode ? <p className="p-4 text-sm text-muted-foreground">Esta consulta ainda não está disponível neste painel. Para clientes, acesse a organização pelo botão Acessar.</p> : <>
                   <Card>
                     <CardContent className="p-4 space-y-4 max-h-[350px] overflow-y-auto">
                       {historyEvents
@@ -1622,7 +1632,8 @@ export default function EmpresasAdminPage() {
                       )}
                     </CardContent>
                   </Card>
-                </TabsContent>
+                </>}
+</TabsContent>
 
                 {/* Sub-tab 5: Funcionalidades / Módulos */}
                 <TabsContent value="funcionalidades" className="pt-3">
@@ -1648,6 +1659,7 @@ export default function EmpresasAdminPage() {
                         </Button>
                       </div>
 
+                      {isDatabaseMode && <p className="text-xs text-muted-foreground">As flags abaixo registram a configuração da empresa. Módulos sem backend permanecem indisponíveis no ambiente real, mesmo quando habilitados aqui.</p>}
                       {/* Categories Lists */}
                       {(() => {
                         const orgFeatures = isDatabaseMode
@@ -1820,9 +1832,9 @@ export default function EmpresasAdminPage() {
                   error={validationErrors.companyName}
                 />
                 <Input
-                  label="CNPJ *"
+                  label={isDatabaseMode ? "CNPJ (ainda não persistido)" : "CNPJ *"}
                   placeholder="Ex: 00.000.000/0000-00"
-                  value={companyCnpj}
+                  disabled={isDatabaseMode} value={companyCnpj}
                   onChange={(e) => {
                     setCompanyCnpj(e.target.value);
                     if (validationErrors.companyCnpj) {
@@ -1835,25 +1847,25 @@ export default function EmpresasAdminPage() {
                   label="E-mail principal"
                   type="email"
                   placeholder="Ex: contato@acme.com"
-                  value={companyEmail}
+                  disabled={isDatabaseMode} value={companyEmail}
                   onChange={(e) => setCompanyEmail(e.target.value)}
                 />
                 <Input
                   label="Telefone / WhatsApp"
                   placeholder="Ex: (11) 99999-9999"
-                  value={companyPhone}
+                  disabled={isDatabaseMode} value={companyPhone}
                   onChange={(e) => setCompanyPhone(e.target.value)}
                 />
                 <Input
                   label="Segmento"
                   placeholder="Ex: Tecnologia, Marketing, Varejo"
-                  value={companySegment}
+                  disabled={isDatabaseMode} value={companySegment}
                   onChange={(e) => setCompanySegment(e.target.value)}
                 />
                 <Input
                   label="Cidade / UF"
                   placeholder="Ex: São Paulo / SP"
-                  value={companyCityUf}
+                  disabled={isDatabaseMode} value={companyCityUf}
                   onChange={(e) => setCompanyCityUf(e.target.value)}
                 />
                 <Input
@@ -1923,9 +1935,9 @@ export default function EmpresasAdminPage() {
                 <Select
                   label="Status Inicial *"
                   options={[
-                    { value: 'trial', label: 'Trial (Período de Teste)' },
+                    ...(!isDatabaseMode ? [{ value: 'trial', label: 'Trial (Período de Teste)' }] : []),
                     { value: 'active', label: 'Ativa (SaaS Liberado)' },
-                    { value: 'pending', label: 'Pendente (Aguardando Configuração)' },
+                    ...(!isDatabaseMode ? [{ value: 'pending', label: 'Pendente (Aguardando Configuração)' }] : []),
                     { value: 'suspended', label: 'Suspensa (Inativa)' }
                   ]}
                   value={companyStatus}
@@ -1933,9 +1945,9 @@ export default function EmpresasAdminPage() {
                 />
 
                 <Input
-                  label="Data de Início"
+                  label={isDatabaseMode ? "Data de criação automática no servidor" : "Data de Início"}
                   type="date"
-                  value={companyStartDate}
+                  disabled={isDatabaseMode} value={companyStartDate}
                   onChange={(e) => setCompanyStartDate(e.target.value)}
                 />
 
@@ -1944,7 +1956,7 @@ export default function EmpresasAdminPage() {
                     <label className="text-xs font-medium text-muted-foreground select-none">Observações Internas (Operador)</label>
                     <Textarea
                       placeholder="Adicione anotações internas sobre a contratação ou condições especiais desta empresa..."
-                      value={companyNotes}
+                      disabled={isDatabaseMode} value={companyNotes}
                       onChange={(e) => setCompanyNotes(e.target.value)}
                       rows={3}
                     />

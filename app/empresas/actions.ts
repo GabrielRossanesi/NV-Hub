@@ -1,27 +1,17 @@
 'use server';
 
-import { getSession } from '../../lib/tenant';
+import { getSession, validatePlatformOperatorAccess } from '../../lib/tenant';
+import { logServerError, actionError } from '../../lib/action-errors';
+import { isDatabaseDataMode } from '../../lib/data-mode';
+import { tenantRoles } from '../../lib/organization-policy';
 import prisma from '../../lib/prisma';
 import { hashPassword } from 'better-auth/crypto';
 
 // Reusable server-side guard to check if the user is a platform operator
 async function requireOperator() {
-  const session = await getSession();
-  
-  if (!session) {
-    throw new Error('Unauthorized: Session not found.');
-  }
-
-  // Query database directly to bypass any stale client-side session data
-  const user = await prisma.user.findUnique({
-    where: { id: session.user.id }
-  });
-
-  if (!user || (user.platformRole !== 'operator' && user.platformRole !== 'platform_admin')) {
-    throw new Error('Unauthorized: Access denied.');
-  }
-
-  return { executorId: user.id, executorEmail: user.email };
+  if (!isDatabaseDataMode) throw new Error('Operação de banco indisponível no sandbox.');
+  const session = await validatePlatformOperatorAccess();
+  return { executorId: session.user.id, executorEmail: session.user.email };
 }
 
 /**
@@ -48,7 +38,7 @@ export async function getOperatorAccessState() {
       platformRole: user.platformRole as 'operator' | 'platform_admin' | null
     };
   } catch (error) {
-    console.error('Error in getOperatorAccessState:', error);
+    logServerError('Error in getOperatorAccessState:', error);
     return { isOperator: false, platformRole: null };
   }
 }
@@ -63,6 +53,7 @@ export async function getRealOrganizations() {
     const orgs = await prisma.organization.findMany({
       include: {
         features: true,
+        _count: { select: { clients: { where: { status: { not: 'archived' } } }, tasks: { where: { archivedAt: null, status: { notIn: ['archived', 'completed', 'cancelled'] } } } } },
         members: {
           include: {
             user: true
@@ -102,6 +93,7 @@ export async function getRealOrganizations() {
         createdAt: org.createdAt.toISOString(),
         logo: org.logo || undefined,
         users: usersList,
+        counts: { clients: org._count.clients, tasks: org._count.tasks },
         features: org.features ? {
           leads: org.features.leads,
           clients: org.features.clients,
@@ -118,7 +110,7 @@ export async function getRealOrganizations() {
       };
     });
   } catch (error) {
-    console.error('Error in getRealOrganizations:', error);
+    logServerError('Error in getRealOrganizations:', error);
     throw new Error('Failed to retrieve organizations.');
   }
 }
@@ -160,6 +152,9 @@ export async function createRealOrganization(
   const { executorId } = await requireOperator();
 
   try {
+    if (!userPayload.passwordRaw || userPayload.passwordRaw.length < 6) throw new Error('A senha temporária deve conter no mínimo 6 caracteres.');
+    if (!tenantRoles.has(userPayload.role)) throw new Error('Papel inválido.');
+    if (!['starter', 'pro', 'enterprise'].includes(orgPayload.planId)) throw new Error('Plano inválido.');
     // 1. Hash the temporary password using Better Auth crypto utility
     const hashedPassword = await hashPassword(userPayload.passwordRaw);
 
@@ -212,6 +207,7 @@ export async function createRealOrganization(
           name: userPayload.name,
           email: userPayload.email,
           emailVerified: true,
+          mustChangePassword: true,
           accounts: {
             create: {
               providerId: 'credential',
@@ -243,8 +239,8 @@ export async function createRealOrganization(
 
     return { success: true, orgId: result.org.id, userId: result.user.id };
   } catch (error) {
-    console.error('Error in createRealOrganization:', error);
-    const message = error instanceof Error ? error.message : 'Erro ao criar organização.';
+    logServerError('Error in createRealOrganization:', error);
+    const message = actionError(error, 'Erro ao criar organização.');
     throw new Error(message);
   }
 }
@@ -260,6 +256,7 @@ export async function updateRealOrganization(
   const { executorId } = await requireOperator();
 
   try {
+    if (!['starter', 'pro', 'enterprise'].includes(orgPayload.planId)) throw new Error('Plano inválido.');
     await prisma.$transaction(async (tx) => {
       // Update Org info
       await tx.organization.update({
@@ -303,8 +300,8 @@ export async function updateRealOrganization(
 
     return { success: true };
   } catch (error) {
-    console.error('Error in updateRealOrganization:', error);
-    const message = error instanceof Error ? error.message : 'Erro ao atualizar organização.';
+    logServerError('Error in updateRealOrganization:', error);
+    const message = actionError(error, 'Erro ao atualizar organização.');
     throw new Error(message);
   }
 }
@@ -313,58 +310,9 @@ export async function updateRealOrganization(
  * Resets a user password in the Database.
  */
 export async function resetUserPasswordInDatabase(userId: string, passwordRaw: string) {
-  const { executorId } = await requireOperator();
-
-  try {
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      include: { memberships: true }
-    });
-
-    if (!user) {
-      throw new Error('Usuário não encontrado.');
-    }
-
-    const orgId = user.memberships[0]?.organizationId;
-    if (!orgId) {
-      throw new Error('Usuário não está vinculado a nenhuma organização.');
-    }
-
-    // 1. Hash the password
-    const hashedPassword = await hashPassword(passwordRaw);
-
-    // 2. Update or upsert the credentials Account record
-    await prisma.account.updateMany({
-      where: {
-        userId,
-        providerId: 'credential'
-      },
-      data: {
-        password: hashedPassword
-      }
-    });
-
-    // 3. Audit Log
-    await prisma.auditLog.create({
-      data: {
-        action: 'USER_PASSWORD_RESET',
-        target: userId,
-        organizationId: orgId,
-        userId: executorId
-      }
-    });
-
-    return { success: true };
-  } catch (error) {
-    console.error('Error in resetUserPasswordInDatabase:', error);
-    const message = error instanceof Error ? error.message : 'Erro ao resetar senha.';
-    throw new Error(message);
-  }
+  return resetOrganizationUserPassword(userId, passwordRaw, true);
 }
 
-/**
- * Archives a real organization (soft delete).
- */
 export async function archiveRealOrganization(organizationId: string) {
   const { executorId } = await requireOperator();
   const session = await getSession();
@@ -408,8 +356,8 @@ export async function archiveRealOrganization(organizationId: string) {
 
     return { success: true };
   } catch (error) {
-    console.error('Error in archiveRealOrganization:', error);
-    const message = error instanceof Error ? error.message : 'Erro ao arquivar organização.';
+    logServerError('Error in archiveRealOrganization:', error);
+    const message = actionError(error, 'Erro ao arquivar organização.');
     throw new Error(message);
   }
 }
@@ -451,8 +399,8 @@ export async function restoreRealOrganization(organizationId: string) {
 
     return { success: true };
   } catch (error) {
-    console.error('Error in restoreRealOrganization:', error);
-    const message = error instanceof Error ? error.message : 'Erro ao restaurar organização.';
+    logServerError('Error in restoreRealOrganization:', error);
+    const message = actionError(error, 'Erro ao restaurar organização.');
     throw new Error(message);
   }
 }
@@ -484,7 +432,7 @@ export async function getOrganizationUsers(organizationId: string) {
       createdAt: m.createdAt.toISOString()
     }));
   } catch (error) {
-    console.error('Error in getOrganizationUsers:', error);
+    logServerError('Error in getOrganizationUsers:', error);
     throw new Error('Erro ao buscar usuários da organização.');
   }
 }
@@ -505,6 +453,7 @@ export async function createOrganizationUser(
   const { executorId } = await requireOperator();
 
   try {
+    if (!tenantRoles.has(data.role)) throw new Error('Papel inválido.');
     // Basic validations
     if (!data.name.trim()) throw new Error('Nome é obrigatório.');
     if (!data.email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email)) {
@@ -571,7 +520,7 @@ export async function createOrganizationUser(
           name: data.name,
           email: data.email,
           emailVerified: true,
-          mustChangePassword: data.mustChange,
+          mustChangePassword: true,
           accounts: {
             create: {
               providerId: 'credential',
@@ -602,8 +551,8 @@ export async function createOrganizationUser(
 
     return { success: true, userId: result.id, linkedOnly: false };
   } catch (error) {
-    console.error('Error in createOrganizationUser:', error);
-    const message = error instanceof Error ? error.message : 'Erro ao criar usuário na organização.';
+    logServerError('Error in createOrganizationUser:', error);
+    const message = actionError(error, 'Erro ao criar usuário na organização.');
     throw new Error(message);
   }
 }
@@ -612,6 +561,7 @@ export async function createOrganizationUser(
  * Updates a member's role inside the organization.
  */
 export async function updateOrganizationUserRole(memberId: string, role: string) {
+  if (!tenantRoles.has(role)) throw new Error('Papel inválido.');
   const { executorId } = await requireOperator();
 
   try {
@@ -639,8 +589,8 @@ export async function updateOrganizationUserRole(memberId: string, role: string)
 
     return { success: true };
   } catch (error) {
-    console.error('Error in updateOrganizationUserRole:', error);
-    const message = error instanceof Error ? error.message : 'Erro ao atualizar papel do membro.';
+    logServerError('Error in updateOrganizationUserRole:', error);
+    const message = actionError(error, 'Erro ao atualizar papel do membro.');
     throw new Error(message);
   }
 }
@@ -654,6 +604,8 @@ export async function resetOrganizationUserPassword(
   mustChange = true
 ) {
   const { executorId } = await requireOperator();
+  // Parâmetro mantido por compatibilidade; senhas temporárias sempre exigem troca.
+  void mustChange;
 
   try {
     const user = await prisma.user.findUnique({
@@ -673,7 +625,7 @@ export async function resetOrganizationUserPassword(
 
     await prisma.$transaction(async (tx) => {
       // 1. Update account credentials
-      await tx.account.updateMany({
+      const credentials = await tx.account.updateMany({
         where: {
           userId,
           providerId: 'credential'
@@ -683,11 +635,13 @@ export async function resetOrganizationUserPassword(
         }
       });
 
+      if (credentials.count !== 1) throw new Error('Conta de senha indisponível.');
+      await tx.session.deleteMany({ where: { userId } });
       // 2. Update user change password flag
       await tx.user.update({
         where: { id: userId },
         data: {
-          mustChangePassword: mustChange,
+          mustChangePassword: true,
           passwordChangedAt: null
         }
       });
@@ -705,8 +659,8 @@ export async function resetOrganizationUserPassword(
 
     return { success: true };
   } catch (error) {
-    console.error('Error in resetOrganizationUserPassword:', error);
-    const message = error instanceof Error ? error.message : 'Erro ao resetar senha do usuário.';
+    logServerError('Error in resetOrganizationUserPassword:', error);
+    const message = actionError(error, 'Erro ao resetar senha do usuário.');
     throw new Error(message);
   }
 }
@@ -741,8 +695,8 @@ export async function removeOrganizationMember(memberId: string) {
 
     return { success: true };
   } catch (error) {
-    console.error('Error in removeOrganizationMember:', error);
-    const message = error instanceof Error ? error.message : 'Erro ao remover membro da organização.';
+    logServerError('Error in removeOrganizationMember:', error);
+    const message = actionError(error, 'Erro ao remover membro da organização.');
     throw new Error(message);
   }
 }
@@ -759,6 +713,8 @@ export async function setOperatorActiveOrganization(organizationId: string) {
   }
 
   try {
+    const organization = await prisma.organization.findUnique({ where: { id: organizationId }, select: { isActive: true, archivedAt: true } });
+    if (!organization || !organization.isActive || organization.archivedAt) throw new Error('Organização indisponível para simulação.');
     await prisma.session.update({
       where: { id: session.session.id },
       data: { activeOrganizationId: organizationId }
@@ -766,8 +722,8 @@ export async function setOperatorActiveOrganization(organizationId: string) {
 
     return { success: true };
   } catch (error) {
-    console.error('Error in setOperatorActiveOrganization:', error);
-    const message = error instanceof Error ? error.message : 'Erro ao alternar organização ativa do operador.';
+    logServerError('Error in setOperatorActiveOrganization:', error);
+    const message = actionError(error, 'Erro ao alternar organização ativa do operador.');
     throw new Error(message);
   }
 }

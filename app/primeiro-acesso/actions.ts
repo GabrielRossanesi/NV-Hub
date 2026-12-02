@@ -1,13 +1,17 @@
 'use server';
 
+import { logServerError, actionError } from '../../lib/action-errors';
+import { isDatabaseDataMode } from '../../lib/data-mode';
 import prisma from '../../lib/prisma';
 import { getSession } from '../../lib/tenant';
 import { hashPassword } from 'better-auth/crypto';
+import { serializable } from '../../lib/transaction';
 
 export async function changeFirstPasswordAction(
   passwordRaw: string,
   confirmPasswordRaw: string
 ) {
+  if (!isDatabaseDataMode) throw new Error('Operação de banco indisponível no sandbox.');
   const session = await getSession();
   if (!session) {
     throw new Error('Não autorizado: Sessão não encontrada.');
@@ -39,9 +43,24 @@ export async function changeFirstPasswordAction(
 
     const hashedPassword = await hashPassword(passwordRaw);
 
-    await prisma.$transaction(async (tx) => {
+    await serializable(async (tx) => {
+      // A sessão pode ter sido revogada durante o hash ou por um reset concorrente.
+      const currentSession = await tx.session.findFirst({
+        where: { id: session.session.id, userId, expiresAt: { gt: new Date() } },
+        select: { id: true },
+      });
+      if (!currentSession) throw new Error('Sessão expirada ou revogada. Entre novamente.');
+
+      // Consome a exigência dentro da transação: uma segunda requisição não
+      // pode sobrescrever a senha que acabou de ser definida pela primeira.
+      const claimed = await tx.user.updateMany({
+        where: { id: userId, mustChangePassword: true },
+        data: { mustChangePassword: false, passwordChangedAt: new Date() },
+      });
+      if (claimed.count !== 1) throw new Error('A alteração de senha inicial não é exigida para sua conta.');
+
       // 1. Update the password hash in the Account table
-      await tx.account.updateMany({
+      const credentials = await tx.account.updateMany({
         where: {
           userId,
           providerId: 'credential',
@@ -51,26 +70,19 @@ export async function changeFirstPasswordAction(
         },
       });
 
-      // 2. Set mustChangePassword to false and update passwordChangedAt timestamp
-      await tx.user.update({
-        where: { id: userId },
-        data: {
-          mustChangePassword: false,
-          passwordChangedAt: new Date(),
-        },
-      });
-
+      if (credentials.count !== 1) throw new Error('Conta de senha indisponível.');
+      await tx.session.deleteMany({ where: { userId, id: { not: session.session.id } } });
       // 3. Find active organization associated with user
       const firstMembership = await tx.member.findFirst({
         where: { userId },
       });
 
       // 4. Create Audit Log
-      await tx.auditLog.create({
+      if (firstMembership) await tx.auditLog.create({
         data: {
           action: 'USER_FIRST_PASSWORD_CHANGED',
           target: userId,
-          organizationId: firstMembership?.organizationId || 'admin_org_system_fallback',
+          organizationId: firstMembership.organizationId,
           userId,
         },
       });
@@ -78,13 +90,14 @@ export async function changeFirstPasswordAction(
 
     return { success: true };
   } catch (error) {
-    console.error('Error in changeFirstPasswordAction:', error);
-    const message = error instanceof Error ? error.message : 'Erro ao alterar a senha.';
+    logServerError('password.firstChange', error);
+    const message = actionError(error, 'Erro ao alterar a senha.');
     throw new Error(message);
   }
 }
 
 export async function checkMustChangePasswordAction() {
+  if (!isDatabaseDataMode) return { mustChange: false };
   const session = await getSession();
   if (!session) return { mustChange: false };
 

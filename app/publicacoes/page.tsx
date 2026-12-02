@@ -1,3 +1,4 @@
+import ModuleUnavailable from '../../components/module-unavailable';
 // Server Component: resolve o modo de dados e busca os dados iniciais no servidor
 // (modo database) num único passo de render, eliminando o waterfall de fetch
 // client-side que causava o delay de 1-2s e o flash de estado vazio.
@@ -26,10 +27,11 @@ export default async function PublicacoesPage({ searchParams }: { searchParams: 
   // Produção: uma única resolução de sessão/tenant (memoizada) alimenta as três
   // buscas em paralelo, entregues como props prontas ao componente cliente.
   const context = await getCurrentDatabaseTenantContext();
+  if (!context?.features.publications) return <ModuleUnavailable title="Publicacoes" description="Este recurso está desabilitado para sua organização. Consulte o administrador." />;
   const [clients, members, publications] = await measureServerTiming(
     'publications/data-total',
     () => Promise.all([
-      getClients(false),
+      context?.features.clients ? getClients(false) : Promise.resolve([]),
       getTenantMembers(),
       getRealPublications(),
     ]),

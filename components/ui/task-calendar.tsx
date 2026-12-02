@@ -1,5 +1,6 @@
 'use client';
 
+import { useWritePermission } from '../../hooks/useWritePermission';
 import React, { useState, useMemo } from 'react';
 import { 
   ChevronLeft, 
@@ -45,6 +46,7 @@ const WEEKDAY_NAMES = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 export default function TaskCalendar(props: TaskCalendarProps) {
   const { tasks } = props;
   // Store actions & data
+  const canWrite = useWritePermission('tasks');
   const store = useTenantStore();
   const clients = props.clients || store.clients;
   const teamMembers = props.teamMembers || store.teamMembers;
@@ -749,7 +751,7 @@ export default function TaskCalendar(props: TaskCalendarProps) {
                   required
                 />
                 <div className="flex justify-end">
-                  <Button 
+                  <Button disabled={!canWrite}
                     type="submit" 
                     isLoading={isSaving}
                     size="sm"
@@ -772,7 +774,7 @@ export default function TaskCalendar(props: TaskCalendarProps) {
                     onClick={() => {
                       void runAction(() => updateTaskStatus(activeTask.id, 'completed'));
                     }}
-                    disabled={isSaving}
+                    disabled={!canWrite || isSaving}
                     className="text-xs h-9 border-success/30 hover:bg-success/5 text-success hover:border-success/60 flex items-center gap-1.5 justify-center"
                   >
                     <Check className="h-4 w-4" /> Marcar como Concluída
@@ -785,7 +787,7 @@ export default function TaskCalendar(props: TaskCalendarProps) {
                     onClick={() => {
                       void runAction(() => updateTaskStatus(activeTask.id, 'pending'));
                     }}
-                    disabled={isSaving}
+                    disabled={!canWrite || isSaving}
                     className="text-xs h-9 border-warning/30 hover:bg-warning/5 text-warning hover:border-warning/60 flex items-center gap-1.5 justify-center"
                   >
                     Reabrir Tarefa
@@ -807,7 +809,7 @@ export default function TaskCalendar(props: TaskCalendarProps) {
                     setEditStatus(activeTask.status);
                     setModalView('task-edit');
                   }}
-                  disabled={isSaving}
+                  disabled={!canWrite || isSaving}
                   className="text-xs h-9 border-border/60 hover:bg-muted/40 justify-center"
                 >
                   Editar Tarefa
@@ -919,7 +921,7 @@ export default function TaskCalendar(props: TaskCalendarProps) {
               >
                 Cancelar
               </Button>
-              <Button 
+              <Button disabled={!canWrite}
                 type="submit" 
                 isLoading={isSaving}
                 size="sm"

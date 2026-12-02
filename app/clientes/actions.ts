@@ -1,22 +1,16 @@
 'use server';
 
+import { tenantAuditAction, requireTenantFeature, resolveResponsible } from '../../lib/authorization';
+import { logServerError, actionError } from '../../lib/action-errors';
+import { enforceClientLimit } from '../../lib/client-limit';
+import { serializable } from '../../lib/transaction';
 import prisma from '../../lib/prisma';
-import { getSession, validateTenantAccess, getActiveOrganizationId } from '../../lib/tenant';
+import { getSession, getActiveOrganizationId, validateTenantAccess } from '../../lib/tenant';
 import { isDatabaseDataMode } from '../../lib/data-mode';
 import { measureServerTiming } from '../../lib/performance';
 import { getCurrentDatabaseTenantContext } from '../../lib/tenant-context-actions';
 import type { Client, ClientStatus, TaskStatus, TaskPriority } from '../../types';
 
-// Helper to check if the 'clients' feature is enabled for the organization
-async function checkClientsFeature(organizationId: string) {
-  const feature = await prisma.organizationFeature.findUnique({
-    where: { organizationId },
-    select: { clients: true },
-  });
-  if (feature && feature.clients === false) {
-    throw new Error('Módulo de clientes desabilitado para esta organização.');
-  }
-}
 
 // Map database Client model to frontend Client type
 function mapDbClientToClient(dbClient: {
@@ -41,14 +35,14 @@ function mapDbClientToClient(dbClient: {
     cnpj: dbClient.document || '',
     phone: dbClient.phone || '',
     email: dbClient.email || '',
-    responsibleUser: dbClient.responsibleUser || 'Ana Silva',
+    responsibleUser: dbClient.responsibleUser || '',
     commercialStatus: dbClient.status as ClientStatus,
     notes: dbClient.notes || '',
     createdAt: dbClient.createdAt.toISOString(),
   };
 }
 
-export async function getClients(includeArchived = false, reportError = false): Promise<Client[]> {
+export async function getClients(includeArchived = false): Promise<Client[]> {
   if (!isDatabaseDataMode) return [];
 
   try {
@@ -58,6 +52,7 @@ export async function getClients(includeArchived = false, reportError = false): 
       throw new Error('Clients module is disabled for this organization.');
     }
     const activeOrgId = tenantContext.organization.id;
+    await requireTenantFeature(activeOrgId, 'clients');
 
     const dbClients = await measureServerTiming('clients/query', () =>
       prisma.client.findMany({
@@ -88,9 +83,8 @@ export async function getClients(includeArchived = false, reportError = false): 
 
     return dbClients.map(mapDbClientToClient);
   } catch (err) {
-    console.error('Error fetching clients:', err);
-    if (reportError) throw new Error('Não foi possível carregar a carteira de clientes.');
-    return [];
+    logServerError('Error fetching clients:', err);
+    throw new Error('Não foi possível carregar os dados. Tente novamente.');
   }
 }
 
@@ -116,35 +110,10 @@ export async function createClient(data: {
 
     const activeOrgId = await getActiveOrganizationId(session);
     const executorId = session.user.id;
-    await validateTenantAccess(activeOrgId);
-    await checkClientsFeature(activeOrgId);
+    const membership = await requireTenantFeature(activeOrgId, 'clients', true);
 
-    // Validate plan limits
-    const org = await prisma.organization.findUnique({
-      where: { id: activeOrgId },
-      select: { planId: true }
-    });
-    
-    if (org) {
-      const limits = {
-        starter: 3,
-        pro: 30,
-        enterprise: 99999
-      };
-      const maxClients = limits[org.planId as 'starter' | 'pro' | 'enterprise'] || 3;
-      
-      const currentClientsCount = await prisma.client.count({
-        where: {
-          organizationId: activeOrgId,
-          status: { not: 'archived' }
-        }
-      });
 
-      if (currentClientsCount >= maxClients) {
-        return { success: false, error: `Limite do Plano Atingido (${maxClients} clientes). Faça o upgrade do seu plano.` };
-      }
-    }
-
+    if (!['lead', 'onboarding', 'active', 'inactive', 'archived'].includes(data.commercialStatus)) throw new Error('Status de cliente inválido.');
     // Validate required fields
     if (!data.companyName.trim()) {
       return { success: false, error: 'Nome da empresa / Razão social é obrigatório.' };
@@ -153,37 +122,42 @@ export async function createClient(data: {
       return { success: false, error: 'Formato de e-mail inválido.' };
     }
 
-    const dbClient = await prisma.client.create({
-      data: {
-        organizationId: activeOrgId,
-        companyName: data.companyName,
-        contactName: data.name,
-        document: data.cnpj || null,
-        documentType: data.cnpj ? (data.cnpj.replace(/\D/g, '').length === 11 ? 'cpf' : 'cnpj') : null,
-        phone: data.phone || null,
-        email: data.email || null,
-        status: data.commercialStatus,
-        notes: data.notes || null,
-        responsibleUser: data.responsibleUser || 'Ana Silva',
-      },
-    });
+    const dbClient = await serializable(async (tx) => {
+      if (data.commercialStatus !== 'archived') await enforceClientLimit(tx, activeOrgId);
+      const record = await tx.client.create({
+        data: {
+          organizationId: activeOrgId,
+          companyName: data.companyName,
+          contactName: data.name,
+          document: data.cnpj || null,
+          documentType: data.cnpj ? (data.cnpj.replace(/\D/g, '').length === 11 ? 'cpf' : 'cnpj') : null,
+          phone: data.phone || null,
+          email: data.email || null,
+          status: data.commercialStatus,
+          archivedAt: data.commercialStatus === 'archived' ? new Date() : null,
+          notes: data.notes || null,
+          responsibleUser: (await resolveResponsible(activeOrgId, data.responsibleUser))?.name || null,
+        },
+      });
 
-    // Create Audit Log
-    await prisma.auditLog.create({
-      data: {
-        action: 'CLIENT_CREATED',
-        target: dbClient.id,
-        organizationId: activeOrgId,
-        userId: executorId,
-      },
+      // Create Audit Log
+      await tx.auditLog.create({
+        data: {
+          action: tenantAuditAction('CLIENT_CREATED', membership),
+          target: record.id,
+          organizationId: activeOrgId,
+          userId: executorId,
+        },
+      });
+      return record;
     });
 
     return { success: true, data: mapDbClientToClient(dbClient) };
   } catch (error) {
-    console.error('Error in createClient server action:', error);
+    logServerError('Error in createClient server action:', error);
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Não foi possível cadastrar o cliente. Verifique os dados e tente novamente.'
+      error: actionError(error, 'Não foi possível cadastrar o cliente. Verifique os dados e tente novamente.')
     };
   }
 }
@@ -213,9 +187,10 @@ export async function updateClient(
 
     const activeOrgId = await getActiveOrganizationId(session);
     const executorId = session.user.id;
-    await validateTenantAccess(activeOrgId);
-    await checkClientsFeature(activeOrgId);
+    const membership = await requireTenantFeature(activeOrgId, 'clients', true);
 
+
+    if (!['lead', 'onboarding', 'active', 'inactive', 'archived'].includes(data.commercialStatus)) throw new Error('Status de cliente inválido.');
     // Validate required fields
     if (!data.companyName.trim()) {
       return { success: false, error: 'Nome da empresa / Razão social é obrigatório.' };
@@ -232,37 +207,42 @@ export async function updateClient(
       return { success: false, error: 'Cliente não encontrado ou acesso negado.' };
     }
 
-    const dbClient = await prisma.client.update({
-      where: { id },
-      data: {
-        companyName: data.companyName,
-        contactName: data.name,
-        document: data.cnpj || null,
-        documentType: data.cnpj ? (data.cnpj.replace(/\D/g, '').length === 11 ? 'cpf' : 'cnpj') : null,
-        phone: data.phone || null,
-        email: data.email || null,
-        status: data.commercialStatus,
-        notes: data.notes || null,
-        responsibleUser: data.responsibleUser || 'Ana Silva',
-      },
-    });
+    const dbClient = await serializable(async (tx) => {
+      if (existingClient.status === 'archived' && data.commercialStatus !== 'archived') await enforceClientLimit(tx, activeOrgId);
+      const record = await tx.client.update({
+        where: { id },
+        data: {
+          companyName: data.companyName,
+          contactName: data.name,
+          document: data.cnpj || null,
+          documentType: data.cnpj ? (data.cnpj.replace(/\D/g, '').length === 11 ? 'cpf' : 'cnpj') : null,
+          phone: data.phone || null,
+          email: data.email || null,
+          status: data.commercialStatus,
+          archivedAt: data.commercialStatus === 'archived' ? new Date() : null,
+          notes: data.notes || null,
+          responsibleUser: (await resolveResponsible(activeOrgId, data.responsibleUser))?.name || null,
+        },
+      });
 
-    // Create Audit Log
-    await prisma.auditLog.create({
-      data: {
-        action: 'CLIENT_UPDATED',
-        target: dbClient.id,
-        organizationId: activeOrgId,
-        userId: executorId,
-      },
+      // Create Audit Log
+      await tx.auditLog.create({
+        data: {
+          action: tenantAuditAction('CLIENT_UPDATED', membership),
+          target: record.id,
+          organizationId: activeOrgId,
+          userId: executorId,
+        },
+      });
+      return record;
     });
 
     return { success: true, data: mapDbClientToClient(dbClient) };
   } catch (error) {
-    console.error('Error in updateClient server action:', error);
+    logServerError('Error in updateClient server action:', error);
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Não foi possível atualizar o cliente. Tente novamente.'
+      error: actionError(error, 'Não foi possível atualizar o cliente. Tente novamente.')
     };
   }
 }
@@ -280,7 +260,7 @@ export async function archiveClient(id: string): Promise<{ success: boolean; dat
 
     const activeOrgId = await getActiveOrganizationId(session);
     const executorId = session.user.id;
-    await validateTenantAccess(activeOrgId);
+    const membership = await requireTenantFeature(activeOrgId, 'clients', true);
 
     const existingClient = await prisma.client.findFirst({
       where: { id, organizationId: activeOrgId }
@@ -289,30 +269,33 @@ export async function archiveClient(id: string): Promise<{ success: boolean; dat
       return { success: false, error: 'Cliente não encontrado ou acesso negado.' };
     }
 
-    const dbClient = await prisma.client.update({
-      where: { id },
-      data: {
-        status: 'archived',
-        archivedAt: new Date(),
-      },
-    });
+    const dbClient = await serializable(async (tx) => {
+      const record = await tx.client.update({
+        where: { id },
+        data: {
+          status: 'archived',
+          archivedAt: new Date(),
+        },
+      });
 
-    // Create Audit Log
-    await prisma.auditLog.create({
-      data: {
-        action: 'CLIENT_ARCHIVED',
-        target: dbClient.id,
-        organizationId: activeOrgId,
-        userId: executorId,
-      },
+      // Create Audit Log
+      await tx.auditLog.create({
+        data: {
+          action: tenantAuditAction('CLIENT_ARCHIVED', membership),
+          target: record.id,
+          organizationId: activeOrgId,
+          userId: executorId,
+        },
+      });
+      return record;
     });
 
     return { success: true, data: mapDbClientToClient(dbClient) };
   } catch (error) {
-    console.error('Error in archiveClient server action:', error);
+    logServerError('Error in archiveClient server action:', error);
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Erro ao arquivar cliente.'
+      error: actionError(error, 'Erro ao arquivar cliente.')
     };
   }
 }
@@ -330,7 +313,7 @@ export async function restoreClient(id: string): Promise<{ success: boolean; dat
 
     const activeOrgId = await getActiveOrganizationId(session);
     const executorId = session.user.id;
-    await validateTenantAccess(activeOrgId);
+    const membership = await requireTenantFeature(activeOrgId, 'clients', true);
 
     const existingClient = await prisma.client.findFirst({
       where: { id, organizationId: activeOrgId }
@@ -339,30 +322,34 @@ export async function restoreClient(id: string): Promise<{ success: boolean; dat
       return { success: false, error: 'Cliente não encontrado ou acesso negado.' };
     }
 
-    const dbClient = await prisma.client.update({
-      where: { id },
-      data: {
-        status: 'active',
-        archivedAt: null,
-      },
-    });
+    const dbClient = await serializable(async (tx) => {
+      if (existingClient.status === 'archived') await enforceClientLimit(tx, activeOrgId);
+      const record = await tx.client.update({
+        where: { id },
+        data: {
+          status: 'active',
+          archivedAt: null,
+        },
+      });
 
-    // Create Audit Log
-    await prisma.auditLog.create({
-      data: {
-        action: 'CLIENT_RESTORED',
-        target: dbClient.id,
-        organizationId: activeOrgId,
-        userId: executorId,
-      },
+      // Create Audit Log
+      await tx.auditLog.create({
+        data: {
+          action: tenantAuditAction('CLIENT_RESTORED', membership),
+          target: record.id,
+          organizationId: activeOrgId,
+          userId: executorId,
+        },
+      });
+      return record;
     });
 
     return { success: true, data: mapDbClientToClient(dbClient) };
   } catch (error) {
-    console.error('Error in restoreClient server action:', error);
+    logServerError('Error in restoreClient server action:', error);
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Erro ao restaurar cliente.'
+      error: actionError(error, 'Erro ao restaurar cliente.')
     };
   }
 }
@@ -374,6 +361,7 @@ export async function getTenantMembers(): Promise<{ id: string; name: string }[]
     const tenantContext = await getCurrentDatabaseTenantContext();
     if (!tenantContext) throw new Error('Unauthorized tenant context.');
     const activeOrgId = tenantContext.organization.id;
+    await validateTenantAccess(activeOrgId);
 
     const members = await measureServerTiming('members/query', () =>
       prisma.member.findMany({
@@ -399,8 +387,8 @@ export async function getTenantMembers(): Promise<{ id: string; name: string }[]
       }))
       .filter((u) => u.name);
   } catch (error) {
-    console.error('Error fetching tenant members:', error);
-    return [];
+    logServerError('Error fetching tenant members:', error);
+    throw new Error('Não foi possível carregar os dados. Tente novamente.');
   }
 }
 
@@ -409,7 +397,7 @@ export async function getClientById(clientId: string): Promise<Client | null> {
 
   try {
     const activeOrgId = await getActiveOrganizationId();
-    await validateTenantAccess(activeOrgId);
+    await requireTenantFeature(activeOrgId, 'clients', false);
 
     const client = await prisma.client.findFirst({
       where: {
@@ -422,8 +410,8 @@ export async function getClientById(clientId: string): Promise<Client | null> {
     if (!client) return null;
     return mapDbClientToClient(client);
   } catch (error) {
-    console.error('Error in getClientById:', error);
-    return null;
+    logServerError('Error in getClientById:', error);
+    throw new Error('Não foi possível carregar o cliente. Tente novamente.');
   }
 }
 
@@ -434,7 +422,7 @@ export async function getClientProfileDbData(clientId: string) {
 
   try {
     const activeOrgId = await getActiveOrganizationId();
-    await validateTenantAccess(activeOrgId);
+    await requireTenantFeature(activeOrgId, 'clients', false);
 
     // 1. Fetch Client
     const client = await getClientById(clientId);
@@ -443,7 +431,8 @@ export async function getClientProfileDbData(clientId: string) {
     }
 
     // 2. Fetch Tasks
-    const dbTasks = await prisma.task.findMany({
+    const features = await prisma.organizationFeature.findUnique({ where: { organizationId: activeOrgId } });
+    const dbTasks = features?.tasks === false ? [] : await prisma.task.findMany({
       where: {
         clientId,
         organizationId: activeOrgId,
@@ -468,7 +457,7 @@ export async function getClientProfileDbData(clientId: string) {
       priority: t.priority as TaskPriority,
       dueDate: t.dueDate ? t.dueDate.toISOString().split('T')[0] : '',
       completedAt: t.completedAt ? t.completedAt.toISOString() : undefined,
-      responsibleUser: t.assignedUser?.name || 'Ana Silva',
+      responsibleUser: t.assignedUser?.name || '',
       createdAt: t.createdAt.toISOString(),
     }));
 
@@ -489,7 +478,7 @@ export async function getClientProfileDbData(clientId: string) {
     const history = dbAuditLogs.map((log) => ({
       id: log.id,
       title: log.action === 'CLIENT_CREATED' ? 'Cliente Cadastrado' : log.action === 'CLIENT_UPDATED' ? 'Cadastro Atualizado' : log.action,
-      description: `Ação realizada por ${log.user.name || log.user.email}`,
+      description: `Ação realizada por ${log.user?.name || 'Cliente externo'}`,
       type: 'client_created' as const,
       organizationId: log.organizationId,
       clientId,
@@ -503,10 +492,10 @@ export async function getClientProfileDbData(clientId: string) {
       history,
     };
   } catch (error) {
-    console.error('Error in getClientProfileDbData:', error);
+    logServerError('Error in getClientProfileDbData:', error);
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Erro ao obter dados do cliente.'
+      error: actionError(error, 'Erro ao obter dados do cliente.')
     };
   }
 }

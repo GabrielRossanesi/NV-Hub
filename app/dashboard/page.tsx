@@ -14,9 +14,9 @@ export default async function DashboardPage() {
   const context = await getCurrentDatabaseTenantContext();
   const [clients, tasks, publications] = await measureServerTiming('dashboard/data-total', () =>
     Promise.allSettled([
-      context?.features.clients ? getClients(false, true) : Promise.resolve([]),
+      context?.features.clients ? getClients() : Promise.resolve([]),
       context?.features.tasks ? getTasks(false, false) : Promise.resolve([]),
-      context?.features.publications ? getRealPublications(true) : Promise.resolve([]),
+      context?.features.publications ? getRealPublications() : Promise.resolve([]),
     ]),
   );
   return (

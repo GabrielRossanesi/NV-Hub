@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "targetMode": "postgres-local",
+  "environment": "homologacao",
+  "databaseIdentity": "GERAR_UUID_EXCLUSIVO_APOS_AUTORIZACAO",
+  "instance": { "systemIdentifier": "7616508317758416964", "serverMajor": 16 },
+  "isolation": {
+    "dedicatedDatabaseConfirmed": false,
+    "confirmedBy": "PREENCHER_RESPONSAVEL",
+    "roleHbaIsolationApproved": false,
+    "loopbackTransportApproved": false
+  },
+  "runtime": { "host": "127.0.0.1", "port": 5432, "database": "nvhub_homologacao", "role": "nvhub_homolog_runtime" },
+  "migration": { "host": "127.0.0.1", "port": 5432, "database": "nvhub_homologacao", "role": "nvhub_homolog_migrator" },
+  "schemaState": "empty",
+  "existingSchemaReviewed": false,
+  "migrationDigest": "PREENCHER_DIGEST_REVISADO",
+  "appOrigin": "http://127.0.0.1:3002",
+  "authorization": {
+    "id": "GERAR_UUID_DA_AUTORIZACAO",
+    "runId": "GERAR_UUID_DO_NAMESPACE_SINTETICO",
+    "approvedBy": "PREENCHER_RESPONSAVEL",
+    "approvedAt": "PREENCHER_ISO_UTC",
+    "expiresAt": "PREENCHER_ISO_UTC_MAXIMO_QUATRO_HORAS",
+    "operations": []
+  }
+}

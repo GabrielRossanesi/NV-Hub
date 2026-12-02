@@ -1,8 +1,9 @@
 'use server';
 
+import { getPlanDefaultFeatures as getDefaultFeatures, effectiveDatabaseFeatures } from './organization-policy';
 import { cache } from 'react';
 import prisma from './prisma';
-import { getSession, getOrResolveActiveOrganizationId } from './tenant';
+import { getSession, getOrResolveActiveOrganizationId, validateTenantAccess } from './tenant';
 import { isDatabaseDataMode } from './data-mode';
 import { measureServerTiming } from './performance';
 import type { Organization, OrganizationFeatures, PlanType, UserRole } from '../types';
@@ -16,55 +17,15 @@ export interface DatabaseTenantContext {
   mustChangePassword: boolean;
 }
 
-function getDefaultFeatures(planId: PlanType): Omit<OrganizationFeatures, 'organizationId'> {
-  if (planId === 'starter') {
-    return {
-      leads: true,
-      clients: true,
-      proposals: true,
-      contracts: false,
-      charges: false,
-      onboarding: false,
-      publications: false,
-      tasks: true,
-      history: true,
-      integrations: false,
-      team: false,
-      publicProposal: true,
-      financial: true,
-    };
-  }
-
-  return {
-    leads: true,
-    clients: true,
-    proposals: true,
-    contracts: true,
-    charges: true,
-    onboarding: true,
-    publications: true,
-    tasks: true,
-    history: true,
-    integrations: true,
-    team: true,
-    publicProposal: true,
-    financial: true,
-  };
-}
-
 async function loadCurrentDatabaseTenantContext(): Promise<DatabaseTenantContext | null> {
   if (!isDatabaseDataMode) return null;
 
   const session = await getSession();
   if (!session) return null;
 
-  let preferredOrganizationId: string;
-  try {
-    preferredOrganizationId = await getOrResolveActiveOrganizationId(session);
-  } catch (err) {
-    console.error('Error resolving active organization in context:', err);
-    return null;
-  }
+  const preferredOrganizationId = await getOrResolveActiveOrganizationId(session);
+  // O contexto nunca concede leitura por si só: aplica a mesma política das actions.
+  await validateTenantAccess(preferredOrganizationId);
 
   const [membership, user] = await measureServerTiming('tenant/context-query', () => Promise.all([
     prisma.member.findUnique({
@@ -153,7 +114,7 @@ async function loadCurrentDatabaseTenantContext(): Promise<DatabaseTenantContext
             logoUrl: org.logo || undefined,
             createdAt: org.createdAt.toISOString(),
           },
-          features: {
+          features: effectiveDatabaseFeatures({
             organizationId: org.id,
             leads: org.features?.leads ?? defaultFeatures.leads,
             clients: org.features?.clients ?? defaultFeatures.clients,
@@ -168,7 +129,7 @@ async function loadCurrentDatabaseTenantContext(): Promise<DatabaseTenantContext
             team: org.features?.team ?? defaultFeatures.team,
             publicProposal: defaultFeatures.publicProposal,
             financial: org.features?.financial ?? defaultFeatures.financial,
-          },
+          }),
           membershipRole: 'owner',
           platformRole: user?.platformRole,
           userName: session.user.name,
@@ -193,7 +154,7 @@ async function loadCurrentDatabaseTenantContext(): Promise<DatabaseTenantContext
       logoUrl: org.logo || undefined,
       createdAt: org.createdAt.toISOString(),
     },
-    features: {
+    features: effectiveDatabaseFeatures({
       organizationId: org.id,
       leads: org.features?.leads ?? defaultFeatures.leads,
       clients: org.features?.clients ?? defaultFeatures.clients,
@@ -208,7 +169,7 @@ async function loadCurrentDatabaseTenantContext(): Promise<DatabaseTenantContext
       team: org.features?.team ?? defaultFeatures.team,
       publicProposal: defaultFeatures.publicProposal,
       financial: org.features?.financial ?? defaultFeatures.financial,
-    },
+    }),
     membershipRole: membership.role as UserRole,
     platformRole: user?.platformRole,
     userName: session.user.name,

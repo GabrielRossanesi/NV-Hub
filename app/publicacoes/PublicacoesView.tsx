@@ -1,5 +1,6 @@
 'use client';
 
+import { useWritePermission } from '../../hooks/useWritePermission';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   Image as ImageIcon,
@@ -193,6 +194,7 @@ export default function PublicacoesView({
   const [selectedChannels, setSelectedChannels] = useState<string[]>(['instagram']);
   const [editingPubId, setEditingPubId] = useState<string | null>(null);
 
+  const canWrite = useWritePermission('publications');
   const [searchTerm, setSearchTerm] = useState('');
   const [focusedPublicationId, setFocusedPublicationId] = useState(plannerIntent?.publicationId || '');
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -275,15 +277,15 @@ export default function PublicacoesView({
     const file = e.target.files?.[0];
     if (!file) return;
 
-    // Validate size (1.5MB max)
-    if (file.size > 1.5 * 1024 * 1024) {
-      setFileError('Imagem muito grande para o ambiente demonstrativo. Use uma imagem menor ou informe uma URL externa.');
+    // Validate size (500 KB max)
+    if (file.size > 500 * 1024) {
+      setFileError('Imagem muito grande. Use PNG, JPG ou WEBP até 500 KB, ou informe uma URL externa.');
       setImageFileBase64('');
       return;
     }
 
     // Validate type
-    if (!file.type.startsWith('image/')) {
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
       setFileError('Tipo de arquivo inválido. Selecione uma imagem (PNG, JPG, WEBP).');
       setImageFileBase64('');
       return;
@@ -380,7 +382,8 @@ export default function PublicacoesView({
       clientName: client.name,
       companyName: client.companyName,
       imageUrl: finalImageUrl,
-      images: finalImages,
+      // Evita enviar o mesmo base64 duas vezes no limite de 1 MB da Server Action.
+      images: postType === 'single_image' && imageSource === 'upload' ? [] : finalImages,
       postType: postType,
       caption: caption,
       scheduledDate: scheduledDate,
@@ -689,7 +692,7 @@ export default function PublicacoesView({
                 {/* Edit / Archive / Restore action bar */}
                 <div className="px-4 py-2 bg-muted/20 border-t border-border/20 flex gap-2 justify-end">
                   {pub.status === 'archived' || pub.archivedAt ? (
-                    <Button
+                    <Button disabled={!canWrite}
                       size="sm"
                       variant="outline"
                       className="text-xs gap-1 hover:border-success hover:text-success py-1"
@@ -699,7 +702,7 @@ export default function PublicacoesView({
                     </Button>
                   ) : (
                     <>
-                      <Button
+                      <Button disabled={!canWrite}
                         size="sm"
                         variant="outline"
                         className="text-xs gap-1 py-1"
@@ -707,7 +710,7 @@ export default function PublicacoesView({
                       >
                         Editar
                       </Button>
-                      <Button
+                      <Button disabled={!canWrite}
                         size="sm"
                         variant="outline"
                         className="text-xs gap-1 hover:border-danger hover:text-danger py-1"
@@ -747,7 +750,7 @@ export default function PublicacoesView({
                         variant="outline"
                         className="w-full text-xs h-8.5 gap-1.5 justify-center hover:bg-muted"
                         onClick={() => handleRegenerateApprovalLink(pub.id)}
-                        disabled={loadingLinks[pub.id]}
+                        disabled={!canWrite || loadingLinks[pub.id]}
                       >
                         {loadingLinks[pub.id] ? (
                           <RefreshCw className="h-3.5 w-3.5 animate-spin" />
@@ -766,7 +769,7 @@ export default function PublicacoesView({
                         size="sm"
                         className="w-full text-xs h-8.5 gap-1.5 justify-center"
                         onClick={() => handleCreateApprovalLink(pub.id)}
-                        disabled={loadingLinks[pub.id]}
+                        disabled={!canWrite || loadingLinks[pub.id]}
                       >
                         {loadingLinks[pub.id] ? (
                           <RefreshCw className="h-3.5 w-3.5 animate-spin" />
@@ -787,7 +790,7 @@ export default function PublicacoesView({
                           variant="outline"
                           className="w-full text-xs h-8.5 gap-1.5 justify-center"
                           onClick={() => handleRegenerateApprovalLink(pub.id)}
-                          disabled={loadingLinks[pub.id]}
+                          disabled={!canWrite || loadingLinks[pub.id]}
                         >
                           {loadingLinks[pub.id] ? (
                             <RefreshCw className="h-3.5 w-3.5 animate-spin" />
@@ -1169,7 +1172,7 @@ export default function PublicacoesView({
             >
               Cancelar
             </Button>
-            <Button type="submit">
+            <Button disabled={!canWrite} type="submit">
               {editingPubId ? 'Salvar Alterações' : 'Criar Publicação'}
             </Button>
           </div>

@@ -1,0 +1,4 @@
+# Keep the reviewed PostgreSQL file checksums stable across Git checkouts.
+prisma/schema.prisma text eol=crlf
+prisma/migrations/migration_lock.toml text eol=lf
+prisma/migrations/**/migration.sql text eol=lf

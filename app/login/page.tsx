@@ -144,6 +144,8 @@ export default function LoginPage() {
               />
               <button
                 type="button"
+                aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                aria-pressed={showPassword}
                 className="absolute right-3 top-8.5 text-muted-foreground hover:text-foreground cursor-pointer"
                 onClick={() => setShowPassword(!showPassword)}
               >

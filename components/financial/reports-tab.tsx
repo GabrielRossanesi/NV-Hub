@@ -1,5 +1,6 @@
 'use client';
 
+import { isDatabaseDataMode } from '../../lib/data-mode';
 import React, { useState } from 'react';
 import { Download, BarChart2, CheckCircle, AlertTriangle } from 'lucide-react';
 import { FinancialEntry } from '../../types';
@@ -67,6 +68,7 @@ export function ReportsTab({ financialEntries }: ReportsTabProps) {
 
   // Handle CSV Export simulation
   const handleExportCSV = () => {
+    if (isDatabaseDataMode) { setExportMessage('Exportação CSV ainda não disponível. Nenhum arquivo foi gerado.'); return; }
     const totalLines = financialEntries.length;
     setExportMessage(`Exportação executada! ${totalLines} lançamentos gravados em "export_financeiro_${new Date().toISOString().split('T')[0]}.csv".`);
     setTimeout(() => {

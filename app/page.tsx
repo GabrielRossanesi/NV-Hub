@@ -1,5 +1,6 @@
 'use client';
 
+import { isSandboxDataMode } from '../lib/data-mode';
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { 
@@ -150,6 +151,7 @@ export default function LandingPage() {
 
   const handleDemoSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isSandboxDataMode) return;
     setIsDemoSubmitted(true);
     setTimeout(() => {
       setIsDemoSubmitted(false);
@@ -1034,7 +1036,7 @@ export default function LandingPage() {
             setIsDemoSubmitted(false);
           }}
           title="Agendar Demonstração NV Hub"
-          description={selectedPlanContext ? `Solicitação de demonstração personalizada voltada para o Plano ${selectedPlanContext}.` : 'Preencha o formulário abaixo e um especialista entrará em contato comercial dentro de 24 horas.'}
+          description={selectedPlanContext ? `Solicitação de demonstração personalizada voltada para o Plano ${selectedPlanContext}.` : 'O agendamento online ainda não está disponível. Nenhuma solicitação será enviada por este formulário.'}
           size="md"
         >
           {isDemoSubmitted ? (
@@ -1043,9 +1045,9 @@ export default function LandingPage() {
                 <CheckCircle2 className="h-7 w-7" />
               </div>
               <div className="space-y-1">
-                <h3 className="font-bold text-base text-foreground text-success">Demonstração solicitada com sucesso</h3>
+                <h3 className="font-bold text-base text-foreground text-success">Simulação de solicitação concluída</h3>
                 <p className="text-xs text-muted-foreground max-w-xs mx-auto leading-relaxed">
-                  Em breve entraremos em contato pelo WhatsApp informado (<strong className="text-foreground">{demoWhatsapp}</strong>) para confirmar seu agendamento.
+                  Demonstração local, sem envio. WhatsApp informado (<strong className="text-foreground">{demoWhatsapp}</strong>) para confirmar seu agendamento.
                 </p>
               </div>
             </div>
@@ -1138,7 +1140,7 @@ export default function LandingPage() {
               </div>
 
               <div className="pt-2">
-                <Button type="submit" className="w-full h-11 font-bold gap-2 justify-center text-xs">
+                <Button type="submit" disabled={!isSandboxDataMode} className="w-full h-11 font-bold gap-2 justify-center text-xs">
                   <Send className="h-4 w-4" /> Solicitar Contato Comercial
                 </Button>
               </div>

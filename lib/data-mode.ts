@@ -20,7 +20,7 @@ export type DataMode = 'sandbox' | 'database';
 const isProd =
   process.env.NODE_ENV === 'production' ||
   process.env.VERCEL === '1' ||
-  (typeof window !== 'undefined' && !window.location.hostname.includes('localhost'));
+  (typeof window !== 'undefined' && !['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname));
 
 // Sandbox exige opt-in explícito (string exata 'sandbox').
 const sandboxExplicitlyRequested = process.env.NEXT_PUBLIC_DATA_MODE === 'sandbox';
