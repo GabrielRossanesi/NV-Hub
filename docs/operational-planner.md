@@ -32,7 +32,14 @@ O módulo `/tarefas` abre com o planner da equipe. A lista anterior, o calendár
 - Em database mode, o servidor busca os registros em paralelo, usando as ações autenticadas e o tenant atual. Se publicações estiver desabilitado, a consulta e os controles desse módulo são omitidos.
 - Uma falha ao carregar publicações aparece com opção de tentar novamente, mantendo as tarefas disponíveis e preservando publicações anteriormente carregadas.
 
-## Verificação
+## Modelos e recorrências
+
+- Em **Tarefas → Modelos e recorrências**, um modelo pode reunir até 20 etapas, com responsável, prioridade e prazo de até 90 dias após a data de referência.
+- **Gerar agora** mostra os prazos antes de criar as tarefas. A recorrência pode ser diária, semanal ou mensal, com cliente e data final opcionais. Uma rotina mensal marcada para um dia que não existe no mês usa o último dia e volta ao dia original no mês seguinte que o comportar.
+- Uma recorrência ativa com ocorrência no dia atual a gera ao salvar. A retomada usa o calendário original a partir do dia atual, sem repor os dias em pausa. Alterações no modelo valem para as próximas gerações.
+- Com a geração automática desativada, as recorrências são salvas em pausa e a geração manual continua disponível. Para ativar, aplique a migration `20261202200000_task_templates_and_schedules`, configure `TASK_SCHEDULER_ENABLED=1` e `CRON_SECRET` na Vercel e registre a rota `/api/cron/task-schedules` em `vercel.json` com a expressão `0 8 * * *` (05:00 em Brasília, conforme a janela do plano). Depois, retome as rotinas desejadas. A operação grava as tarefas e o registro da ocorrência na mesma transação para evitar duplicatas em reexecuções.
+
+## Verificação original do Planner
 
 `node scripts/test-planner.mjs` valida datas civis, semanas iniciadas na segunda-feira, mudança de ano, fevereiro bissexto, meses com seis semanas, combinação das fontes, IDs independentes e regras de atraso/arquivamento/conclusão.
 

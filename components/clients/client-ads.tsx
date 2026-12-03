@@ -8,16 +8,15 @@ import Select from '../ui/select';
 import Modal from '../ui/modal';
 import { getClientAds, connectAdAccount, syncAdAccount, disconnectAdAccount, manageLeadIntake, updateAdBudget } from '../../app/clientes/ads-actions';
 import type { AdConnectionView, AdCredentials, AdProvider, ClientAdsView } from '../../lib/ads-types';
-import { totals } from '../../lib/ads-validation';
+import { isActiveCampaign as active, totals } from '../../lib/ads-validation';
 
 const platform = { google: 'Google Ads', meta: 'Meta Ads' };
 const money = (value: number | null, currency = 'BRL') => value === null ? '—' : new Intl.NumberFormat('pt-BR', { style: 'currency', currency }).format(value);
 const count = (value: number) => value.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
 const date = (value: string) => value.split('-').reverse().join('/');
-const active = (status: string) => ['ACTIVE', 'ENABLED'].includes(status);
 const statusLabel = (status: string) => ({ ACTIVE: 'Ativa', ENABLED: 'Ativa', PAUSED: 'Pausada', ARCHIVED: 'Arquivada', DELETED: 'Excluída', REMOVED: 'Removida', UNKNOWN: 'Não informado', IN_PROCESS: 'Em processamento', WITH_ISSUES: 'Com problemas', CAMPAIGN_PAUSED: 'Pausada' }[status] || status);
 
-export default function ClientAds({ clientId, databaseMode }: { clientId: string; databaseMode: boolean }) {
+export default function ClientAds({ clientId, databaseMode, onAccountsChange }: { clientId: string; databaseMode: boolean; onAccountsChange?: () => void }) {
   const [data, setData] = useState<ClientAdsView | null>(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -38,12 +37,17 @@ export default function ClientAds({ clientId, databaseMode }: { clientId: string
     if (databaseMode) void Promise.resolve().then(reload).catch(() => { if (live.current) setError('Não foi possível carregar o tráfego pago.'); });
     return () => { live.current = false; };
   }, [reload, databaseMode]);
-  const run = async (operation: () => Promise<{ success: boolean; error?: string }>, success: string) => {
+  const run = async (operation: () => Promise<{ success: boolean; error?: string }>, success: string, accountsChanged = false) => {
     setBusy(true); setError(''); setMessage('');
     try {
       const result = await operation();
       if (!live.current) return;
-      if (!result.success) { setError(result.error || 'Não foi possível concluir.'); return; }
+      if (accountsChanged) onAccountsChange?.();
+      if (!result.success) {
+        if (accountsChanged) await reload();
+        if (live.current) setError(result.error || 'Não foi possível concluir.');
+        return;
+      }
       setMessage(success);
       await reload();
     } catch { if (live.current) setError('A conexão foi interrompida. Atualize os dados e tente novamente.'); }
@@ -71,10 +75,10 @@ export default function ClientAds({ clientId, databaseMode }: { clientId: string
       {!data.canManage && <p className="mt-3 text-sm text-foreground-muted">Peça a um administrador da empresa para conectar uma conta.</p>}
     </div>}
     {data.connections.map(connection => <Account key={connection.id} connection={connection} canManage={data.canManage} busy={busy}
-      onSync={() => run(() => syncAdAccount(clientId, connection.id), 'Campanhas atualizadas.')}
-      onBudget={value => run(() => updateAdBudget(clientId, connection.id, value), 'Orçamento salvo.')}
+      onSync={() => run(() => syncAdAccount(clientId, connection.id), 'Campanhas atualizadas.', true)}
+      onBudget={value => run(() => updateAdBudget(clientId, connection.id, value), 'Orçamento salvo.', true)}
       onDisconnect={() => {
-        if (window.confirm(`Desconectar ${platform[connection.provider]} · ${connection.accountId}? As credenciais e o relatório desta conta serão removidos. Os leads capturados serão mantidos.`)) void run(() => disconnectAdAccount(clientId, connection.id), 'Conta desconectada.');
+        if (window.confirm(`Desconectar ${platform[connection.provider]} · ${connection.accountId}? As credenciais e o relatório desta conta serão removidos. Os leads capturados serão mantidos.`)) void run(() => disconnectAdAccount(clientId, connection.id), 'Conta desconectada.', true);
       }} />)}
     <section className="space-y-4 border-t border-border pt-6">
       <div className="flex items-start justify-between gap-4"><div><h3 className="text-section-title font-semibold flex items-center gap-2"><Link2 className="h-4 w-4 text-primary" /> Origem dos leads</h3><p className="mt-1 text-sm text-foreground-muted">Conecte o formulário do site para registrar o contato e os parâmetros da campanha.</p></div><span className={`shrink-0 text-caption ${data.intakeEnabled ? 'text-success' : 'text-foreground-muted'}`}>{data.intakeEnabled ? 'Captura habilitada' : 'Não configurada'}</span></div>
@@ -103,7 +107,7 @@ export default function ClientAds({ clientId, databaseMode }: { clientId: string
     <p className="border-t border-border pt-4 text-caption text-foreground-muted">Conversões das plataformas e contatos capturados são medidas diferentes. Atendimento, vendas fechadas e ROI serão adicionados na próxima etapa.</p>
     <Modal isOpen={!!connecting} onClose={() => { if (!busy) setConnecting(null); }} title={connecting ? `Conectar ${platform[connecting]}` : 'Conectar conta'} description="As credenciais são protegidas no servidor e não voltam a ser exibidas." size="lg">
       {connecting && <ConnectForm key={connecting} provider={connecting} busy={busy} onSubmit={async (accountId, credentials) => {
-        await run(async () => { const result = await connectAdAccount(clientId, { provider: connecting, accountId, credentials }); if (result.success && live.current) setConnecting(null); return result; }, 'Conta validada e campanhas sincronizadas.');
+        await run(async () => { const result = await connectAdAccount(clientId, { provider: connecting, accountId, credentials }); if (result.success && live.current) setConnecting(null); return result; }, 'Conta validada e campanhas sincronizadas.', true);
       }} error={error} />}
     </Modal>
   </div>;

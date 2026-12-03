@@ -31,6 +31,25 @@ equal(validation.budgetValue(''), null);
 equal(validation.totals([{ spend: 100, clicks: 10, impressions: 1000, conversions: 2 }, { spend: 900, clicks: 90, impressions: 9000, conversions: 8 }]).cpc, 10);
 equal(validation.totals([]).cpc, null);
 equal(validation.totals([]).cpl, null);
+const { buildTrafficOverview } = load('lib/ads-overview.ts', { './ads-validation': validation });
+const checkedAt = new Date('2026-12-02T12:00:00Z');
+const trafficAccount = { id: 'account', clientId: 'client', clientName: 'Cliente', label: 'Conta', provider: 'google',
+  currency: 'BRL', budget: 100, amountDue: null, periodStart: '2026-11-02', periodEnd: '2026-12-01', lastSyncAt: checkedAt, syncFailed: false };
+const [low, over, pending, stale, unbudgeted] = buildTrafficOverview([
+  trafficAccount, { ...trafficAccount, id: 'over', currency: 'USD', provider: 'meta', amountDue: 25 },
+  { ...trafficAccount, id: 'pending', lastSyncAt: null, syncFailed: true },
+  { ...trafficAccount, id: 'stale', lastSyncAt: new Date('2026-11-30T12:00:00Z'), budget: 120 },
+  { ...trafficAccount, id: 'unbudgeted', budget: null },
+], [
+  { connectionId: 'account', status: 'ENABLED', count: 2, spend: 70 },
+  { connectionId: 'account', status: 'PAUSED', count: 1, spend: 10 },
+  { connectionId: 'over', status: 'ACTIVE', count: 1, spend: 145 },
+], checkedAt);
+equal([low.active, low.count, low.remaining, ...low.notices], [2, 3, 20, 'low-budget']);
+equal([over.currency, over.remaining, over.amountDue, ...over.notices], ['USD', -45, 25, 'over-budget']);
+equal([pending.remaining, ...pending.notices], [null, 'sync-failed']);
+equal([stale.remaining, ...stale.notices], [120, 'stale']);
+equal([unbudgeted.remaining, ...unbudgeted.notices], [null]);
 throws(() => validation.normalizeLead({ name: 'A', email: 'a@example.com' }), /externalId/);
 throws(() => validation.normalizeLead({ externalId: '1', name: 'A', email: 'bad' }), /Email/);
 throws(() => validation.normalizeLead({ externalId: '1', name: 'A', phone: '1', utm_campaign: 'x'.repeat(301) }), /utm_campaign/);

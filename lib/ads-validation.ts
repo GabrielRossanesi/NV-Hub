@@ -1,5 +1,9 @@
 import type { AdCredentials, AdProvider, CampaignMetric } from './ads-types';
 
+export function isActiveCampaign(status: string) {
+  return status === 'ACTIVE' || status === 'ENABLED';
+}
+
 export function providerValue(value: unknown): AdProvider {
   if (value !== 'google' && value !== 'meta') throw new Error('Plataforma inválida.');
   return value;

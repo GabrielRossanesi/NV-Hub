@@ -142,6 +142,7 @@ model Organization {
   tasks       Task[]
   taskNotes   TaskNote[]
   publications Publication[]
+  taskTemplates TaskTemplate[]
 
   @@map("organization")
 }
@@ -254,6 +255,7 @@ model Client {
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
   tasks           Task[]
+  taskSchedules   TaskSchedule[]
   publications    Publication[]
 
   @@index([organizationId])
@@ -346,6 +348,59 @@ model CapturedLead {
   @@unique([organizationId, clientId, externalId])
   @@index([organizationId, clientId, createdAt])
   @@map("captured_lead")
+}
+
+model TaskTemplate {
+  id             String @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  steps          Json
+  archivedAt     DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  schedules      TaskSchedule[]
+  runs           TaskTemplateRun[]
+
+  @@unique([id, organizationId])
+  @@index([organizationId, archivedAt])
+  @@map("task_template")
+}
+
+model TaskSchedule {
+  id             String @id @default(uuid())
+  organizationId String
+  templateId     String
+  template       TaskTemplate @relation(fields: [templateId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  clientId       String?
+  client         Client? @relation(fields: [clientId, organizationId], references: [id, organizationId], onDelete: NoAction)
+  authorId       String
+  frequency      String
+  startDate      DateTime @db.Date
+  endDate        DateTime? @db.Date
+  nextDate       DateTime? @db.Date
+  paused         Boolean @default(false)
+  issue          String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([paused, nextDate])
+  @@index([organizationId, templateId])
+  @@index([clientId, organizationId])
+  @@map("task_schedule")
+}
+
+model TaskTemplateRun {
+  organizationId String
+  key            String
+  templateId     String
+  template       TaskTemplate @relation(fields: [templateId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  taskCount      Int
+  createdAt      DateTime @default(now())
+
+  @@id([organizationId, key])
+  @@index([templateId, organizationId])
+  @@map("task_template_run")
 }
 
 model Task {

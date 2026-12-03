@@ -4,7 +4,8 @@ import { notify } from '../../lib/notifications';
 import { useDatabaseTenantContext } from '../../hooks/useDatabaseTenantContext';
 import { useWritePermission } from '../../hooks/useWritePermission';
 import React, { useState, useEffect, useCallback } from 'react';
-import { Plus, Check, Clock, LayoutList, Calendar } from 'lucide-react';
+import { Plus, Check, Clock, LayoutList, Calendar, Repeat2 } from 'lucide-react';
+import Link from 'next/link';
 import { useTenantStore } from '../../lib/store';
 import TaskCalendar from '../../components/ui/task-calendar';
 import OperationalPlanner from '../../components/ui/operational-planner';
@@ -430,9 +431,9 @@ export default function TarefasPageClient({
         variant="operational"
         title="Tarefas"
         actions={
-          <Button disabled={!canWrite} onClick={() => openNewTask()} className="flex items-center gap-2">
+          <>{isDatabaseMode && <Link href="/tarefas/modelos" className="nv-button inline-flex h-10 items-center gap-2 rounded-md border border-border px-4 text-sm font-semibold hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-primary"><Repeat2 className="h-4 w-4" aria-hidden="true" /> Modelos e recorrências</Link>}<Button disabled={!canWrite} onClick={() => openNewTask()} className="flex items-center gap-2">
             <Plus className="h-4 w-4" aria-hidden="true" /> Nova tarefa
-          </Button>
+          </Button></>
         }
       />
 

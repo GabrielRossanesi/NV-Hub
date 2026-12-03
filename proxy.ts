@@ -19,7 +19,8 @@ import { isDatabaseDataMode } from './lib/data-mode';
 const PUBLIC_PREFIXES = ['/a/', '/publicacao/', '/proposta/', '/api/auth/'];
 // Rotas públicas exatas (landing e as bases das rotas públicas acima).
 // Capture authenticates with its own per-client API key, without a session cookie.
-const PUBLIC_EXACT = new Set(['/', '/login', '/a', '/publicacao', '/proposta', '/api/auth', '/api/leads/capture']);
+// The task scheduler authenticates with CRON_SECRET in its route handler.
+const PUBLIC_EXACT = new Set(['/', '/login', '/a', '/publicacao', '/proposta', '/api/auth', '/api/leads/capture', '/api/cron/task-schedules']);
 
 function isPublicPath(pathname: string): boolean {
   if (PUBLIC_EXACT.has(pathname)) return true;

@@ -1,10 +1,11 @@
-import { Briefcase, Building2, CheckSquare, CreditCard, FileText, History, Landmark, LayoutDashboard, Megaphone, Settings, Target, UserPlus, Users, ShieldCheck } from 'lucide-react';
+import { Briefcase, Building2, ChartNoAxesCombined, CheckSquare, CreditCard, FileText, History, Landmark, LayoutDashboard, Megaphone, Settings, Target, UserPlus, Users, ShieldCheck } from 'lucide-react';
 import type { ComponentType } from 'react';
 export interface MenuItem { label: string; href: string; icon: ComponentType<{ className?: string }>; feature?: string; isOperator?: boolean }
 export const menuGroups: { title: string; items: MenuItem[] }[] = [
   { title: 'Comercial', items: [
     { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard }, { label: 'Leads', href: '/leads', icon: Target, feature: 'leads' },
-    { label: 'Clientes', href: '/clientes', icon: Users, feature: 'clients' }, { label: 'Propostas', href: '/propostas', icon: FileText, feature: 'proposals' },
+    { label: 'Clientes', href: '/clientes', icon: Users, feature: 'clients' }, { label: 'Tráfego pago', href: '/trafego', icon: ChartNoAxesCombined, feature: 'clients' },
+    { label: 'Propostas', href: '/propostas', icon: FileText, feature: 'proposals' },
     { label: 'Contratos', href: '/contratos', icon: Briefcase, feature: 'contracts' }, { label: 'Cobranças', href: '/cobrancas', icon: CreditCard, feature: 'charges' },
   ] },
   { title: 'Operações', items: [

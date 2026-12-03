@@ -50,6 +50,6 @@ export function platformDecision(role: string | null | undefined, action: 'overv
 export function routeAllowed(href: string, features?: Omit<OrganizationFeatures, 'organizationId'>, platformRole?: string | null) {
   if (href === '/admin/permissoes') return platformDecision(platformRole, 'permissions');
   if (href.startsWith('/admin') || href === '/empresas') return platformDecision(platformRole, 'overview');
-  const destination = modules.find(([, , route]) => href === route || href.startsWith(`${route}/`));
+  const destination = modules.find(([, , route]) => href === route || href.startsWith(`${route}/`) || (href === '/trafego' && route === '/clientes'));
   return !destination || features?.[destination[0]] === true;
 }
