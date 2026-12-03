@@ -47,7 +47,8 @@ function MembershipEditor({ user, member, executor, platformRole, readOnly, onSa
   </div>;
 }
 
-export default function UsersDirectory({ initial, platformRole, tenant = false }: { initial: Directory; platformRole?: string | null; tenant?: boolean }) {
+export default function UsersDirectory({ initial, tenant = false }: { initial: Directory; tenant?: boolean }) {
+  const platformRole = initial.executorPlatformRole;
   const router = useRouter(); const [search, setSearch] = useState(''); const [organization, setOrganization] = useState(''); const [role, setRole] = useState(''); const [status, setStatus] = useState(''); const [type, setType] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null); const [memberId, setMemberId] = useState(''); const [adding, setAdding] = useState(false);
   const [companyOptions, setCompanyOptions] = useState<{ id: string; name: string }[]>([]); const [form, setForm] = useState({ organizationId: '', name: '', email: '', password: '', role: 'member' as MembershipRole, staff: false });

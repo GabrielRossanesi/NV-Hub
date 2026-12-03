@@ -24,7 +24,7 @@ export async function getSaasOverview() {
 }
 export async function getUserDirectory(organizationId?: string) {
   const access = organizationId ? await requireTeam(organizationId) : null;
-  const platformSession = !organizationId ? await requirePlatform('users') : null;
+  const session = access?.session ?? await requirePlatform('users');
   const users = await prisma.user.findMany({
     where: organizationId ? { memberships: { some: { organizationId } } } : undefined,
     select: { id: true, name: true, email: true, platformRole: true, mustChangePassword: true, disabledAt: true, profileVersion: true,
@@ -32,11 +32,11 @@ export async function getUserDirectory(organizationId?: string) {
         select: { id: true, role: true, disabledAt: true, version: true, permissionOverrides: true, permissionLocks: true, delegations: true, organizationId: true,
           organization: { select: { name: true, planId: true, isActive: true, archivedAt: true, features: true } } } } }, orderBy: { name: 'asc' },
   });
-  const session = access?.session ?? platformSession!;
   const organizations = await prisma.organization.findMany({ where: organizationId ? { id: organizationId } : undefined, select: { id: true, name: true }, orderBy: { name: 'asc' } });
-  const readOnly = !!organizationId && session!.user.platformRole === 'operator' && session!.session.supportOrganizationId === organizationId;
-  return { readOnly, executorId: session!.user.id, organizations, users: users.map(user => ({ ...user,
-    passwordResetRestriction: passwordResetRestriction(user, session!.user, { organizationId, platform: !organizationId || !!access?.platform, readOnly, manager: access?.membership }),
+  const readOnly = !!organizationId && session.user.platformRole === 'operator' && session.session.supportOrganizationId === organizationId;
+  const executorPlatformRole = organizationId ? null : session.user.platformRole ?? null;
+  return { readOnly, executorId: session.user.id, executorPlatformRole, organizations, users: users.map(user => ({ ...user,
+    passwordResetRestriction: passwordResetRestriction(user, session.user, { organizationId, platform: !organizationId || !!access?.platform, readOnly, manager: access?.membership }),
     disabledAt: user.disabledAt?.toISOString() ?? null, memberships: user.memberships.filter(member => !organizationId || member.organizationId === organizationId).map(member => ({
     ...member, disabledAt: member.disabledAt?.toISOString() ?? null,
     permissionOverrides: parseOverrides(member.permissionOverrides), permissionLocks: parseDelegations(member.permissionLocks), delegations: parseDelegations(member.delegations),

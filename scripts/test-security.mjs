@@ -138,6 +138,7 @@ const mocks = new Map([
   [resolve('lib/performance.ts'), 'export const measureServerTiming = (_name, fn) => fn();'],
   [resolve('lib/rate-limit.ts'), 'export const checkRateLimit = () => ({ allowed: true }); export const getClientIp = async () => "synthetic";'],
   ['next/cache', 'export const revalidatePath = () => {};'],
+  ['next/navigation', 'export const redirect = path => { throw new Error(`redirect:${path}`); }; export const forbidden = () => { throw new Error("forbidden"); };'],
   ['next/headers', 'export const headers = async () => { if (globalThis.__nvhubSecurity.state.headersError) throw globalThis.__nvhubSecurity.state.headersError; return new Headers(); };'],
   ['react', 'export const cache = fn => fn;'],
   ['better-auth/crypto', 'export const hashPassword = async value => { globalThis.__nvhubSecurity.afterPasswordHash?.(); return "synthetic-hash:" + value; };'],
@@ -173,6 +174,7 @@ const authRoute = await load('app/api/auth/[...better-auth]/route.ts');
 const support = await load('app/admin/context-actions.ts');
 const administration = await load('app/admin/actions.ts');
 const teamAccess = await load('lib/administration.ts');
+const { guardPlatformPage } = await load('lib/platform-page.ts');
 const profile = await load('app/perfil/actions.ts');
 const policy = await load('lib/access-policy.ts');
 const { serializable } = await load('lib/transaction.ts');
@@ -616,9 +618,32 @@ await test('exceção não contorna módulo desabilitado', async () => {
 });
 await test('operador não consulta matriz restrita nem cadastra operador', async () => {
   assert.equal(policy.platformDecision('operator', 'permissions'), false); privilege();
+  await assert.rejects(() => guardPlatformPage('permissions'), /^Error: forbidden$/);
+  assert.equal((await administration.getUserDirectory()).executorPlatformRole, 'operator');
   await assert.rejects(() => administration.createDirectoryUser({ name: 'Fixture', email: 'new@example.invalid', password: testPassword, role: 'member', platformRole: 'operator' }));
 });
+await test('matriz exige MFA e o diretório identifica administrador pelo banco', async () => {
+  privilege('platform_admin'); state.omitPlatformRoleFromAuthSession = true;
+  state.sessions[0].mfaVerified = false;
+  await assert.rejects(() => guardPlatformPage('permissions'), /redirect:\/seguranca/);
+  await assert.rejects(() => administration.getUserDirectory(), /segundo fator/);
+  state.sessions[0].mfaVerified = true;
+  await guardPlatformPage('permissions');
+  assert.equal((await administration.getUserDirectory()).executorPlatformRole, 'platform_admin');
+});
 const updateAccess = patch => ({ memberId: 'mB', version: 0, role: 'member', disabled: false, overrides: {}, delegations: {}, reason: 'Teste de acesso', ...patch });
+await test('diretório recarrega exceções e delegações gravadas pelo administrador', async () => {
+  privilege('platform_admin'); state.omitPlatformRoleFromAuthSession = true;
+  const overrides = { 'clients.write': 'deny' };
+  const delegations = { 'tasks.read': true };
+  await administration.saveMembership(updateAccess({ role: 'owner', overrides, delegations }));
+  const directory = await administration.getUserDirectory();
+  const membership = directory.users.find(entry => entry.id === 'uB').memberships.find(entry => entry.id === 'mB');
+  assert.deepEqual(membership.permissionOverrides, overrides);
+  assert.deepEqual(membership.delegations, delegations);
+  assert.equal(membership.permissionLocks['clients.write'], true);
+  assert.equal(membership.version, 1);
+});
 await test('proteção contra última conta proprietária', async () => {
   privilege('platform_admin'); await assert.rejects(() => administration.saveMembership(updateAccess({})), /proprietário/);
 });
