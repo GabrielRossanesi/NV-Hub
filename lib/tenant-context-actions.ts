@@ -41,6 +41,7 @@ async function loadCurrentDatabaseTenantContext(): Promise<DatabaseTenantContext
   if (!org || !org.isActive || org.archivedAt) return null;
   const planId = org.planId as PlanType;
   const features = effectiveDatabaseFeatures({ organizationId, ...getPlanDefaultFeatures(planId), ...org.features });
+  if (access.viaOperatorBypass) features.financial = false;
   for (const [key] of modules) features[key] = permissionDecision(access.role, `${key}.read`, access.permissionOverrides, features[key]).allowed;
   return { organization: { id: org.id, name: org.name, cnpj: '', planId, status: 'active', logoUrl: org.logo ?? undefined, createdAt: org.createdAt.toISOString() },
     features, membershipRole: access.role, platformRole: account.platformRole, userName: session.user.name, mustChangePassword: false,

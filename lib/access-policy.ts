@@ -37,6 +37,9 @@ export function permissionDecision(role: string, key: PermissionKey, overrides: 
   if (key.startsWith('team.') && !['owner', 'admin'].includes(role)) return { allowed: false, source: 'Gestão de equipe exige proprietário ou administrador' };
   const own = overrides[key];
   if (own === 'deny') return { allowed: false, source: 'Exceção: negar' };
+  if (key.startsWith('financial.') && !['owner', 'admin'].includes(role) && own !== 'allow') {
+    return { allowed: false, source: 'Financeiro exige acesso concedido' };
+  }
   if (key.endsWith('.write')) {
     const read = permissionDecision(role, key.replace('.write', '.read') as PermissionKey, overrides, enabled, active);
     if (!read.allowed) return { allowed: false, source: 'Depende de consultar' };

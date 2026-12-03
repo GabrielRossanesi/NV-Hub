@@ -11,10 +11,10 @@ export function getPlanDefaultFeatures(planId: PlanType): Omit<OrganizationFeatu
 
 export const writableRoles = new Set(['owner', 'admin', 'member']);
 export const tenantRoles = new Set([...writableRoles, 'viewer']);
-export type OperationalFeature = 'clients' | 'tasks' | 'publications';
+export type OperationalFeature = 'clients' | 'tasks' | 'publications' | 'financial';
 
 // Módulos que ainda não possuem persistência real. Mantidos somente no sandbox.
 export function effectiveDatabaseFeatures(features: OrganizationFeatures): OrganizationFeatures {
   return { ...features, leads: false, proposals: false, contracts: false, charges: false,
-    onboarding: false, financial: false, integrations: false, publicProposal: false, history: false };
+    onboarding: false, integrations: false, publicProposal: false, history: false };
 }

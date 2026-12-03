@@ -17,6 +17,8 @@ import PageHeader from '../../components/ui/page-header';
 import PageLoadingSkeleton from '../../components/ui/page-loading-skeleton';
 import StatusBadge from '../../components/ui/status-badge';
 import type { Client, FinancialEntry, TeamTask, Publication } from '../../types';
+import { financeMoney } from '../../lib/tenant-finance';
+import type { FinanceSummary as RealFinanceSummary } from '../../lib/tenant-finance-data';
 import { approvalStatuses, publicationHref, taskHref } from '../../lib/workspace-views';
 
 const timezone = 'America/Sao_Paulo';
@@ -99,10 +101,12 @@ export default function DashboardPageClient({
   initialClients,
   initialTasks,
   initialPublications = [],
+  initialFinance = null,
 }: {
   initialClients: Client[] | null;
   initialTasks: TeamTask[] | null;
   initialPublications?: Publication[] | null;
+  initialFinance?: Pick<RealFinanceSummary, 'received' | 'paid' | 'toReceive' | 'toPay' | 'entryCount'> | null;
 }) {
   const router = useRouter();
   const mounted = useMounted();
@@ -302,9 +306,13 @@ export default function DashboardPageClient({
             </Panel>
           )}
           {showFinancial && (
-            <Panel title="Resumo financeiro" description={`Posição em aberto e previsão para ${monthLabel.format(now)}`} href={isDatabaseMode ? undefined : '/financeiro'} linkLabel="Abrir financeiro">
+            <Panel title="Resumo financeiro" description={`Movimento e vencimentos de ${monthLabel.format(now)}`} href="/financeiro" linkLabel="Abrir financeiro">
               {isDatabaseMode ? (
-                <p className="p-card text-body-small text-foreground-muted">Dados financeiros indisponíveis neste painel.</p>
+                initialFinance?.entryCount ? <dl className="grid grid-cols-2 gap-4 p-card text-sm">
+                  {([['Recebido', initialFinance.received], ['Pago', initialFinance.paid], ['A receber', initialFinance.toReceive], ['A pagar', initialFinance.toPay]] as const).map(([title, amount]) =>
+                    <div key={title}><dt className="text-caption text-foreground-muted">{title}</dt><dd className="mt-1 break-words font-semibold tabular-nums">{financeMoney(amount)}</dd></div>)}
+                </dl> : initialFinance ? <div className="p-card"><EmptyState compact title="Nenhum lançamento financeiro" href="/financeiro" actionLabel="Abrir financeiro" /></div>
+                  : <p className="p-card text-body-small text-foreground-muted">Não foi possível consultar o resumo financeiro.</p>
               ) : store.financialEntries.length > 0 ? (
                 <FinanceSummary entries={store.financialEntries} today={today} />
               ) : (

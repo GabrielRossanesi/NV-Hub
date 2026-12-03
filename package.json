@@ -13,6 +13,7 @@
     "test:cnpj": "node scripts/test-cnpj.mjs",
     "test:client-ads": "node scripts/test-client-ads.mjs",
     "test:lead-follow-up": "node scripts/test-lead-follow-up.mjs",
+    "test:tenant-finance": "node scripts/test-tenant-finance.mjs",
     "test:profile-photo": "node scripts/test-profile-photo.mjs",
     "test:account-auth": "node scripts/test-account-auth-hooks.mjs",
     "test:ui-preferences": "node scripts/test-ui-preferences.mjs",

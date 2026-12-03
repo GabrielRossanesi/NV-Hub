@@ -144,6 +144,7 @@ model Organization {
   taskNotes   TaskNote[]
   publications Publication[]
   taskTemplates TaskTemplate[]
+  financialTitles FinancialTitle[]
 
   @@map("organization")
 }
@@ -259,6 +260,7 @@ model Client {
   portalTokenHash String?      @unique
   portalExpiresAt DateTime?
   tasks           Task[]
+  financialTitles FinancialTitle[]
   taskSchedules   TaskSchedule[]
   publications    Publication[]
 
@@ -273,6 +275,57 @@ model Client {
 }
 
 // --- Task & TaskNote Models ---
+
+model FinancialTitle {
+  id            String       @id @default(uuid())
+  organizationId String
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  clientId     String?
+  client       Client?      @relation(fields: [clientId, organizationId], references: [id, organizationId], onDelete: NoAction)
+  kind         String
+  title        String
+  counterparty String?
+  category     String
+  notes        String?
+  amountCents  Int
+  settledCents Int          @default(0)
+  dueDate      DateTime     @db.Date
+  cancelledAt  DateTime?
+  cancelReason String?
+  version      Int          @default(0)
+  seriesId     String?
+  seriesIndex  Int?
+  seriesCount  Int?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  settlements  FinancialSettlement[]
+
+  @@unique([id, organizationId])
+  @@unique([organizationId, seriesId, seriesIndex])
+  @@index([organizationId, dueDate])
+  @@index([organizationId, clientId])
+  @@map("financial_title")
+}
+
+model FinancialSettlement {
+  id             String         @id @default(uuid())
+  organizationId String
+  titleId        String
+  title          FinancialTitle @relation(fields: [titleId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  amountCents    Int
+  date           DateTime       @db.Date
+  method         String
+  reference      String?
+  recordedBy     String
+  reversedAt     DateTime?
+  reversalReason String?
+  reversedBy     String?
+  createdAt      DateTime       @default(now())
+
+  @@index([organizationId, date])
+  @@index([titleId, organizationId])
+  @@map("financial_settlement")
+}
 
 model AdConnection {
   id             String       @id @default(uuid())
