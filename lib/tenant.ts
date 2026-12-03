@@ -72,10 +72,14 @@ export const getSession = cache(async (): Promise<TenantSession | null> => {
     };
   }
 
+  // Next.js uses headers() to opt out of prerendering. Let that framework
+  // signal reach the caller instead of reporting it as an authentication error.
+  const requestHeaders = await headers();
+
   try {
     const sessionData = await measureServerTiming('auth/session', async () =>
       auth.api.getSession({
-        headers: await headers(),
+        headers: requestHeaders,
       }),
     );
 

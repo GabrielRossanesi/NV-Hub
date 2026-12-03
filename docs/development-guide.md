@@ -135,6 +135,12 @@ Ao concluir o desenvolvimento ou homologação de um módulo, atualize seu statu
 
 ## 6. Deploy na Vercel e Diagnóstico de Performance
 
+### Leitura de sessão durante o build
+
+Em `lib/tenant.ts`, `headers()` fica fora do `try/catch` que registra `session.load`. O Next.js pode interromper a prerenderização nessa leitura para transferir a página ao processamento por requisição; esse sinal deve chegar ao framework, sem virar falha de autenticação. As falhas reais do Better Auth continuam registradas de forma sanitizada e bloqueiam o acesso.
+
+`npm run test:security` inclui regressões com o `DynamicServerError` da versão instalada do Next.js, sessão anônima e falha real de autenticação. Ao alterar esse fluxo, conferir também que o build conclui sem mensagens espúrias de `session.load`.
+
 ### Variáveis obrigatórias na Vercel (Production)
 | Variável | Observação |
 | --- | --- |

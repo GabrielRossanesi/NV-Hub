@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { resolve, dirname } from 'node:path';
 import ts from 'typescript';
+import { DynamicServerError } from 'next/dist/client/components/hooks-server-context.js';
 
 // Executa os módulos reais; apenas I/O (Prisma, sessão, headers, timing) é substituído.
 // Não lê .env, não carrega PrismaClient e não abre conexões de rede/banco.
@@ -25,6 +26,7 @@ function reset() {
     sessions: [{ id: 'sA', createdAt: date, userId: 'uA', activeOrganizationId: 'A', expiresAt: new Date(Date.now() + 3600000) }, { id: 'other', createdAt: date, userId: 'uA', activeOrganizationId: 'A', expiresAt: new Date(Date.now() + 3600000) }],
     accounts: [{ userId: 'uA', providerId: 'credential', password: 'old' }],
     personalEvents: [], auditLogs: [], notes: [], failAudit: false, failReads: false, sessionUser: 'uA', omitPlatformRoleFromAuthSession: false, enforceSingleConnection: false,
+    headersError: null, authError: null, sessionCalls: 0,
   });
 }
 const user = id => state.users.find(u => u.id === id);
@@ -121,6 +123,8 @@ db.$transaction = async operation => {
   finally { transactionActive = false; release(); }
 };
 globalThis.__nvhubSecurity = { db, state, getSession: async () => {
+  state.sessionCalls++;
+  if (state.authError) throw state.authError;
   if (!state.sessionUser) return null;
   const sessionUser = { ...user(state.sessionUser) };
   if (state.omitPlatformRoleFromAuthSession) delete sessionUser.platformRole;
@@ -134,7 +138,7 @@ const mocks = new Map([
   [resolve('lib/performance.ts'), 'export const measureServerTiming = (_name, fn) => fn();'],
   [resolve('lib/rate-limit.ts'), 'export const checkRateLimit = () => ({ allowed: true }); export const getClientIp = async () => "synthetic";'],
   ['next/cache', 'export const revalidatePath = () => {};'],
-  ['next/headers', 'export const headers = async () => new Headers();'],
+  ['next/headers', 'export const headers = async () => { if (globalThis.__nvhubSecurity.state.headersError) throw globalThis.__nvhubSecurity.state.headersError; return new Headers(); };'],
   ['react', 'export const cache = fn => fn;'],
   ['better-auth/crypto', 'export const hashPassword = async value => { globalThis.__nvhubSecurity.afterPasswordHash?.(); return "synthetic-hash:" + value; };'],
   ['@prisma/client', 'export const Prisma = { TransactionIsolationLevel: { Serializable: "Serializable" } };'],
@@ -184,6 +188,30 @@ async function test(name, fn) {
   catch (error) { console.error(`FAIL ${name}: ${error.message}`); process.exitCode = 1; }
 }
 const denyResult = async operation => { const result = await operation(); assert.equal(result.success, false); return result; };
+await test('sinal real de prerenderização do Next passa sem log de falha de sessão', async () => {
+  const signal = new DynamicServerError('headers');
+  state.headersError = signal;
+  const before = serverLogs.length;
+  await assert.rejects(() => tenant.getSession(), error => error === signal);
+  assert.equal(state.sessionCalls, 0);
+  assert.equal(serverLogs.length, before);
+});
+await test('sessão anônima retorna null sem registrar erro', async () => {
+  state.sessionUser = null;
+  const before = serverLogs.length;
+  assert.equal(await tenant.getSession(), null);
+  assert.equal(state.sessionCalls, 1);
+  assert.equal(serverLogs.length, before);
+});
+await test('falha real de autenticação continua bloqueando e sendo registrada sem segredos', async () => {
+  state.authError = Object.assign(new Error('SECRET_AUTH_DATABASE_URL'), { code: 'P1001' });
+  const before = serverLogs.length;
+  await assert.rejects(() => tenant.getSession(), /Não foi possível verificar sua sessão/);
+  assert.equal(serverLogs.length, before + 1);
+  assert.ok(serverLogs.at(-1).includes('session.load'));
+  assert.ok(serverLogs.at(-1).includes('P1001'));
+  assert.equal(serverLogs.at(-1).includes('SECRET_AUTH_DATABASE_URL'), false);
+});
 for (const role of ['viewer', 'unrecognized']) await test(`${role}: todas as mutações operacionais recusadas`, async () => {
   state.members[0].role = role;
   state.tasks.push({ ...state.tasks[0], id: 'tA', organizationId: 'A' });
