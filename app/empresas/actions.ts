@@ -130,6 +130,11 @@ interface CreateUserPayload {
   role: 'owner' | 'admin' | 'member' | 'viewer';
 }
 
+function persistedOrganizationFeatures(features: CreateOrgPayload['features']) {
+  const { leads, clients, proposals, contracts, charges, onboarding, publications, tasks, history, team, financial } = features;
+  return { leads, clients, proposals, contracts, charges, onboarding, publications, tasks, history, team, financial };
+}
+
 /**
  * Creates a new Organization, features mapping, User, and Member in a transaction.
  */
@@ -176,19 +181,7 @@ export async function createRealOrganization(
           planId: orgPayload.planId,
           isActive: orgPayload.isActive,
           features: {
-            create: {
-              leads: orgPayload.features.leads,
-              clients: orgPayload.features.clients,
-              proposals: orgPayload.features.proposals,
-              contracts: orgPayload.features.contracts,
-              charges: orgPayload.features.charges,
-              onboarding: orgPayload.features.onboarding,
-              publications: orgPayload.features.publications,
-              tasks: orgPayload.features.tasks,
-              history: orgPayload.features.history,
-              team: orgPayload.features.team,
-              financial: orgPayload.features.financial
-            }
+            create: persistedOrganizationFeatures(orgPayload.features)
           }
         }
       });
@@ -253,6 +246,7 @@ export async function updateRealOrganization(
     if (!orgPayload.name?.trim() || orgPayload.name.length > 160 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(orgPayload.slug)) throw new Error('Confira nome e identificador da empresa.');
     if (orgPayload.details && JSON.stringify(orgPayload.details).length > 6000) throw new Error('Cadastro muito extenso.');
     if (!['starter', 'pro', 'enterprise'].includes(orgPayload.planId)) throw new Error('Plano inválido.');
+    const features = persistedOrganizationFeatures(featurePayload);
     await prisma.$transaction(async (tx) => {
       // Update Org info
       await tx.organization.update({
@@ -268,21 +262,9 @@ export async function updateRealOrganization(
 
       // Update Features
       await tx.organizationFeature.upsert({
-        create: { organizationId: orgId, ...featurePayload },
+        create: { organizationId: orgId, ...features },
         where: { organizationId: orgId },
-        update: {
-          leads: featurePayload.leads,
-          clients: featurePayload.clients,
-          proposals: featurePayload.proposals,
-          contracts: featurePayload.contracts,
-          charges: featurePayload.charges,
-          onboarding: featurePayload.onboarding,
-          publications: featurePayload.publications,
-          tasks: featurePayload.tasks,
-          history: featurePayload.history,
-          team: featurePayload.team,
-          financial: featurePayload.financial
-        }
+        update: features
       });
 
       // Audit Log
@@ -296,11 +278,10 @@ export async function updateRealOrganization(
       });
     });
 
-    return { success: true };
+    return { success: true as const };
   } catch (error) {
     logServerError('Error in updateRealOrganization:', error);
-    const message = actionError(error, 'Erro ao atualizar organização.');
-    throw new Error(message);
+    return { success: false as const, error: actionError(error, 'Não foi possível salvar a empresa. Confira os dados e tente novamente.') };
   }
 }
 

@@ -102,7 +102,20 @@ for (const [model, collection] of Object.entries({ organization: 'organizations'
     },
   };
 }
-db.organizationFeature = { async findUnique({ where }) { return org(where.organizationId)?.features ?? null; } };
+db.organizationFeature = {
+  async findUnique({ where }) { return org(where.organizationId)?.features ?? null; },
+  async upsert({ where, create, update }) {
+    assert.equal(create.organizationId, where.organizationId);
+    for (const data of [create, update]) {
+      assert.equal('integrations' in data, false);
+      assert.equal('publicProposal' in data, false);
+    }
+    const organization = org(where.organizationId);
+    const { organizationId, ...features } = create;
+    organization.features = organization.features ? { ...organization.features, ...update } : features;
+    return { organizationId, ...organization.features };
+  },
+};
 let queue = Promise.resolve();
 let transactionActive = false;
 const transactionMemberFindMany = db.member.findMany;
@@ -180,7 +193,7 @@ const policy = await load('lib/access-policy.ts');
 const { serializable } = await load('lib/transaction.ts');
 const isolation = await load('lib/demo-isolation.ts');
 const { civilDate } = await load('lib/civil-date.ts');
-const { effectiveDatabaseFeatures } = await load('lib/organization-policy.ts');
+const { effectiveDatabaseFeatures, getPlanDefaultFeatures } = await load('lib/organization-policy.ts');
 const clientPayload = { name: 'Contato sintético', companyName: 'Empresa sintética', commercialStatus: 'active' };
 const publicationPayload = { clientId: 'cA', clientName: 'forjado', companyName: 'forjado', imageUrl: 'https://example.invalid/image.png', images: ['https://example.invalid/image.png'], postType: 'single_image', caption: 'Legenda', scheduledDate: '2026-10-08', responsibleUser: '', platform: 'instagram', channels: ['instagram'] };
 let passed = 0;
@@ -383,6 +396,23 @@ await test('provisionamento de empresa exige primeira senha no payload do novo u
   privilege();
   const result = await operator.createRealOrganization({ name: 'Homologação sintética', slug: 'sintetica', planId: 'pro', isActive: true, features: org('A').features }, { name: 'Novo owner', email: 'owner@example.invalid', passwordRaw: testPassword, role: 'owner' });
   assert.equal(user(result.userId).mustChangePassword, true);
+});
+await test('salvar empresa grava os módulos com e sem configuração anterior', async () => {
+  privilege();
+  org('B').features = null;
+  const input = { name: 'Empresa atualizada', slug: 'empresa-atualizada', planId: 'enterprise', isActive: true };
+  const features = { ...getPlanDefaultFeatures('enterprise'), financial: false };
+  for (const id of ['A', 'B']) {
+    assert.equal((await operator.updateRealOrganization(id, { ...input, slug: `${input.slug}-${id.toLowerCase()}` }, features)).success, true);
+    assert.equal(org(id).name, input.name);
+    assert.equal(org(id).features.financial, false);
+    assert.equal(state.auditLogs.at(-1).action, 'ORGANIZATION_UPDATED');
+  }
+  state.failAudit = true;
+  const failure = await denyResult(() => operator.updateRealOrganization('A', { ...input, name: 'Não persistir' }, { ...features, financial: true }));
+  assert.match(failure.error, /Não foi possível salvar a empresa/);
+  assert.equal(org('A').name, input.name);
+  assert.equal(org('A').features.financial, false);
 });
 await test('provisionamento de usuário exige primeira senha mesmo com opt-out antigo', async () => {
   privilege();

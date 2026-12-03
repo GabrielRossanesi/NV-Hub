@@ -11,6 +11,7 @@ import { startCompanySupport } from '../../app/admin/context-actions';
 import { useDatabaseTenantContext } from '../../hooks/useDatabaseTenantContext';
 import { modules } from '../../lib/access-policy';
 import { getPlanDefaultFeatures } from '../../lib/organization-policy';
+import { notificationMessage } from '../../lib/notifications';
 import { passwordLengthHint, validPasswordLength } from '../../lib/password-policy';
 import PageHeader from '../ui/page-header';
 import Input from '../ui/input';
@@ -42,11 +43,15 @@ export default function CompaniesDirectory({ initial }: { initial: Company[] }) 
   async function save() {
     if (busy) return; setBusy(true); setError(''); setMessage('');
     try {
-      const payload = { name: form.name, slug: form.slug, planId: form.planId, isActive: form.isActive, details: form.details, features: form.features };
-      if (form.id) await updateRealOrganization(form.id, payload, form.features);
-      else await createRealOrganization(payload, { name: form.ownerName, email: form.ownerEmail, passwordRaw: form.password, role: 'owner' });
+      const payload = { name: form.name, slug: form.slug, planId: form.planId, isActive: form.isActive, details: form.details };
+      if (form.id) {
+        const result = await updateRealOrganization(form.id, payload, form.features);
+        if (!result.success) { setError(result.error); return; }
+      } else {
+        await createRealOrganization({ ...payload, features: form.features }, { name: form.ownerName, email: form.ownerEmail, passwordRaw: form.password, role: 'owner' });
+      }
       setEditing(false); setForm(initialForm()); setMessage('Empresa salva.'); router.refresh();
-    } catch (e) { setError(e instanceof Error ? e.message : 'Não foi possível salvar a empresa.'); } finally { setBusy(false); }
+    } catch (error) { setError(notificationMessage(error, 'Não foi possível salvar a empresa. Tente novamente.')); } finally { setBusy(false); }
   }
   return <div className="space-y-5"><PageHeader variant="operational" eyebrow="Administração" title="Empresas" description="Workspaces assinantes do NV Hub. Os clientes atendidos por cada empresa ficam no módulo Clientes." actions={<Button onClick={() => edit()}>Cadastrar empresa</Button>} />
     <div className="flex flex-wrap items-end gap-3 rounded-lg border border-border bg-surface p-4"><div className="min-w-40 flex-1"><Input label="Buscar por nome, CNPJ, cidade ou responsável" type="search" value={search} onChange={e => setSearch(e.target.value)} /></div><label className="nv-field-label">Situação<select className="nv-form-select" value={status} onChange={e => setStatus(e.target.value)}><option value="">Todas</option><option value="active">Ativa</option><option value="suspended">Suspensa</option><option value="archived">Arquivada</option></select></label><label className="nv-field-label">Plano<select className="nv-form-select" value={plan} onChange={e => setPlan(e.target.value)}><option value="">Todos</option><option value="starter">Starter</option><option value="pro">Pro</option><option value="enterprise">Enterprise</option></select></label>{(search || status || plan) && <Button variant="ghost" onClick={() => { setSearch(''); setStatus(''); setPlan(''); }}>Limpar filtros</Button>}</div>

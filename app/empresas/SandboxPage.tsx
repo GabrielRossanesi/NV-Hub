@@ -324,7 +324,7 @@ export default function EmpresasAdminPage() {
       try {
         const org = realOrgs.find(o => o.id === orgId);
         if (!org) return;
-        await updateRealOrganization(
+        const result = await updateRealOrganization(
           orgId,
           {
             name: org.name,
@@ -334,6 +334,7 @@ export default function EmpresasAdminPage() {
           },
           org.features || getPlanDefaultFeatures(plan)
         );
+        if (!result.success) throw new Error(result.error);
         await loadRealData();
         showModalFeedback(`Plano atualizado com sucesso para ${plan.toUpperCase()}!`);
       } catch (err) {
@@ -351,7 +352,7 @@ export default function EmpresasAdminPage() {
       try {
         const org = realOrgs.find(o => o.id === orgId);
         if (!org) return;
-        await updateRealOrganization(
+        const result = await updateRealOrganization(
           orgId,
           {
             name: org.name,
@@ -361,6 +362,7 @@ export default function EmpresasAdminPage() {
           },
           org.features || getPlanDefaultFeatures(org.planId)
         );
+        if (!result.success) throw new Error(result.error);
         await loadRealData();
         const statusText = status === 'active' ? 'Reativada' : 'Suspensa';
         showModalFeedback(`Conta da organização foi ${statusText} com sucesso!`);
@@ -385,7 +387,7 @@ export default function EmpresasAdminPage() {
         const org = realOrgs.find(o => o.id === orgId);
         if (!org) return;
         const defaults = getPlanDefaultFeatures(planId);
-        await updateRealOrganization(
+        const result = await updateRealOrganization(
           orgId,
           {
             name: org.name,
@@ -395,6 +397,7 @@ export default function EmpresasAdminPage() {
           },
           defaults
         );
+        if (!result.success) throw new Error(result.error);
         await loadRealData();
         showModalFeedback(`Configurações de funcionalidades resetadas para o padrão do plano ${planId.toUpperCase()}!`);
       } catch (err) {
@@ -416,7 +419,7 @@ export default function EmpresasAdminPage() {
           ...(org.features || getPlanDefaultFeatures(org.planId)),
           [featureKey]: value
         };
-        await updateRealOrganization(
+        const result = await updateRealOrganization(
           orgId,
           {
             name: org.name,
@@ -426,6 +429,7 @@ export default function EmpresasAdminPage() {
           },
           updatedFeatures
         );
+        if (!result.success) throw new Error(result.error);
         await loadRealData();
         showModalFeedback(`Módulo atualizado com sucesso!`);
       } catch (err) {
