@@ -249,12 +249,14 @@ for (const databaseMode of [true, false]) {
   let stateIndex = 0, demoCalls = 0;
   const client = { id: 'client1', organizationId: 'org1', companyName: 'Cliente QA', createdAt: '2026-12-02T00:00:00Z', commercialStatus: 'active' };
   const react = { createElement: (type, props, ...children) => ({ type, props, children }), useEffect: () => {}, useCallback: callback => callback,
-    useState: initial => { const index = stateIndex++; return [index === 0 ? client : index === 4 ? false : initial, () => {}]; } };
+    useState: initial => { const index = stateIndex++; return [index === 0 ? client : index === 7 ? false : initial, () => {}]; } };
   Object.assign(imports, {
     react,
     'next/navigation': { useParams: () => ({ id: 'client1' }), useRouter: () => ({ push: () => {} }) },
     '../../../hooks/useMounted': { useMounted: () => true }, '../../../hooks/useWritePermission': { useWritePermission: () => true },
     '../../../lib/data-mode': { isDatabaseDataMode: databaseMode },
+    '../../../lib/workspace-views': load('lib/workspace-views.ts'),
+    '../../../lib/task-template-plan': { operationalToday: () => new Date('2026-12-02T00:00:00Z'), taskDay: date => date.toISOString().slice(0, 10) },
     '../../../lib/store': { useTenantStore: () => ({ clients: [client], proposals: [], contracts: [], charges: [], onboardings: [], publications: [], tasks: [], historyEvents: [], teamMembers: [],
       checkLimit: () => { demoCalls++; if (databaseMode) throw Error('Operação demonstrativa indisponível no modo real.'); return false; } }) },
   });

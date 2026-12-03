@@ -11,13 +11,16 @@ import PublicacoesSandboxClient from './PublicacoesSandboxClient';
 import { measureServerTiming } from '../../lib/performance';
 import { plannerDate } from '../../lib/planner';
 import { getCurrentDatabaseTenantContext } from '../../lib/tenant-context-actions';
+import { filterParams, hasFilterParams } from '../../lib/workspace-views';
+import { getWorkspaceState } from '../pendencias/workspace-actions';
 
-export default async function PublicacoesPage({ searchParams }: { searchParams: Promise<{ publicacao?: string | string[]; data?: string | string[]; nova?: string | string[] }> }) {
+export default async function PublicacoesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await searchParams;
   const plannerIntent = {
     publicationId: typeof params.publicacao === 'string' ? params.publicacao : undefined,
     date: typeof params.data === 'string' ? plannerDate(params.data) : undefined,
     create: params.nova === '1',
+    filters: filterParams('publications', params),
   };
   if (!isDatabaseDataMode) {
     // Demo: dados vêm do store Zustand no cliente.
@@ -28,22 +31,29 @@ export default async function PublicacoesPage({ searchParams }: { searchParams: 
   // buscas em paralelo, entregues como props prontas ao componente cliente.
   const context = await getCurrentDatabaseTenantContext();
   if (!context?.features.publications) return <ModuleUnavailable title="Publicacoes" description="Este recurso está desabilitado para sua organização. Consulte o administrador." />;
-  const [clients, members, publications] = await measureServerTiming(
+  const [clients, members, publications, personal] = await measureServerTiming(
     'publications/data-total',
     () => Promise.all([
       context?.features.clients ? getClients(false) : Promise.resolve([]),
       getTenantMembers('publications'),
       getRealPublications(),
+      getWorkspaceState(context.organization.id),
     ]),
   );
 
+  const defaultId = personal.defaultViews.publications;
+  const defaultFilters = !plannerIntent.publicationId && !plannerIntent.create && !hasFilterParams(params)
+    ? personal.views.publications?.find(view => view.id === defaultId)?.filters : undefined;
   return (
     <PublicacoesPageClient
-      plannerIntent={plannerIntent}
+      key={context.organization.id}
+      plannerIntent={{ ...plannerIntent, filters: defaultFilters ?? plannerIntent.filters }}
       plannerEnabled={context?.features.tasks === true}
       initialClients={clients}
       initialMembers={members}
       initialPublications={publications}
+      savedViews={personal.views.publications ?? []}
+      defaultView={defaultId}
     />
   );
 }

@@ -27,11 +27,23 @@ import { isDatabaseDataMode } from '../../lib/data-mode';
 import CnpjDocumentField from '../../components/cnpj-document-field';
 import type { CnpjCompany } from '../../lib/cnpj';
 import { getClients, createClient, updateClient, archiveClient, restoreClient, getTenantMembers } from './actions';
+import SavedViews from '../../components/ui/saved-views';
+import { emptyFilters, type SavedView, type ViewFilters } from '../../lib/workspace-views';
+import { formatDateBR } from '../../lib/date';
 
-type ClientFilter = 'all' | ClientStatus;
+type ClientFilter = 'all' | 'portfolio' | ClientStatus;
+type ClientSignal = { next: { title: string; date: string } | null; late: number; pending: number };
+
+function ClientSignals({ value }: { value?: ClientSignal }) {
+  if (!value) return null;
+  const parts = [value.next ? `${formatDateBR(value.next.date)} · ${value.next.title}` : '',
+    value.late ? `${value.late} em atraso` : '', value.pending ? `${value.pending} para aprovar` : ''].filter(Boolean);
+  return parts.length ? <p className="mt-1 break-words text-caption text-foreground-muted">{parts.join(' · ')}</p> : null;
+}
 
 const clientStatusLabels: Record<ClientFilter, string> = {
   all: 'Todos',
+  portfolio: 'Carteira ativa',
   lead: 'Leads',
   onboarding: 'Onboarding',
   active: 'Ativos',
@@ -52,9 +64,17 @@ function getClientInitials(companyName: string) {
 export default function ClientesPageClient({
   initialClients,
   initialMembers,
+  initialFilters = emptyFilters,
+  signals = {},
+  savedViews = [],
+  defaultView,
 }: {
   initialClients?: Client[];
   initialMembers?: { id: string; name: string }[];
+  initialFilters?: ViewFilters;
+  signals?: Record<string, ClientSignal>;
+  savedViews?: SavedView[];
+  defaultView?: string;
 }) {
   const mounted = useMounted();
   const canWrite = useWritePermission('clients');
@@ -70,13 +90,14 @@ export default function ClientesPageClient({
   const [loadError, setLoadError] = useState<string | null>(null);
 
   // Common UI States
-  const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState<ClientFilter>('all');
+  const [searchTerm, setSearchTerm] = useState(initialFilters.search);
+  const [statusFilter, setStatusFilter] = useState<ClientFilter>(initialFilters.status as ClientFilter);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingClient, setEditingClient] = useState<Client | null>(null);
   const [archivingClient, setArchivingClient] = useState<Client | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [formError, setFormError] = useState('');
+  const [formChecked, setFormChecked] = useState(false);
   const [actionError, setActionError] = useState('');
   const [feedback, setFeedback] = useState('');
 
@@ -91,6 +112,12 @@ export default function ClientesPageClient({
   const [responsavel, setResponsavel] = useState(isDatabaseDataMode ? '' : 'Ana Silva');
   const [status, setStatus] = useState<ClientStatus>('lead');
   const [observacoes, setObservacoes] = useState('');
+  const fieldErrors = {
+    company: !empresa.trim() ? 'Informe a razão social ou o nome da empresa.' : '',
+    contact: !nome.trim() ? 'Informe o nome do contato principal.' : '',
+    email: email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ? 'Informe um e-mail válido.'
+      : !isDatabaseMode && !email.trim() ? 'Informe o e-mail do contato.' : '',
+  };
 
   const [isCnpjSearching, setIsCnpjSearching] = useState(false);
   const applyCnpjData = useCallback((data: CnpjCompany) => {
@@ -173,7 +200,7 @@ export default function ClientesPageClient({
     const matchesStatus =
       statusFilter === 'all'
         ? client.commercialStatus !== 'archived'
-        : client.commercialStatus === statusFilter;
+        : statusFilter === 'portfolio' ? ['active', 'onboarding'].includes(client.commercialStatus) : client.commercialStatus === statusFilter;
 
     return matchesSearch && matchesStatus;
   });
@@ -181,6 +208,7 @@ export default function ClientesPageClient({
   const portfolioClients = activeClients.filter(client => client.commercialStatus !== 'archived');
   const statusCounts: Record<ClientFilter, number> = {
     all: portfolioClients.length,
+    portfolio: activeClients.filter(client => ['active', 'onboarding'].includes(client.commercialStatus)).length,
     lead: activeClients.filter(client => client.commercialStatus === 'lead').length,
     onboarding: activeClients.filter(client => client.commercialStatus === 'onboarding').length,
     active: activeClients.filter(client => client.commercialStatus === 'active').length,
@@ -218,6 +246,7 @@ export default function ClientesPageClient({
 
   const handleOpenCreateModal = () => {
     setFormError('');
+    setFormChecked(false);
     setEditingClient(null);
     setNome('');
     setEmpresa('');
@@ -236,6 +265,7 @@ export default function ClientesPageClient({
 
   const handleOpenEditModal = (client: Client) => {
     setFormError('');
+    setFormChecked(false);
     setEditingClient(client);
     setNome(client.name);
     setEmpresa(client.companyName);
@@ -296,19 +326,8 @@ export default function ClientesPageClient({
     setFormError('');
     setFeedback('');
 
-    // Validations
-    if (!empresa.trim()) {
-      setFormError('Informe a razão social ou o nome da empresa.');
-      return;
-    }
-    if (!nome.trim()) {
-      setFormError('Informe o nome do contato principal.');
-      return;
-    }
-    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      setFormError('Informe um e-mail válido.');
-      return;
-    }
+    setFormChecked(true);
+    if (Object.values(fieldErrors).some(Boolean)) return;
 
     if (isDatabaseMode) {
       setIsSaving(true);
@@ -394,8 +413,8 @@ export default function ClientesPageClient({
       ];
 
   const statusFiltersList: ClientFilter[] = isDatabaseMode
-    ? ['all', 'lead', 'onboarding', 'active', 'inactive', 'archived']
-    : ['all', 'lead', 'onboarding', 'active', 'inactive'];
+    ? ['all', 'portfolio', 'lead', 'onboarding', 'active', 'inactive', 'archived']
+    : ['all', 'portfolio', 'lead', 'onboarding', 'active', 'inactive'];
 
   return (
     <div className="space-y-section" aria-busy={isLoading}>
@@ -420,6 +439,9 @@ export default function ClientesPageClient({
       )}
 
       <TableToolbar
+        actions={isDatabaseMode && <SavedViews module="clients" initial={savedViews} initialDefault={defaultView} filters={{ search: searchTerm, status: statusFilter, person: 'all' }} onApply={filters => {
+          setSearchTerm(filters.search); setStatusFilter(filters.status as ClientFilter);
+        }} />}
         search={
           <SearchInput
             label="Buscar clientes"
@@ -504,6 +526,7 @@ export default function ClientesPageClient({
                           </span>
                           <div className="min-w-0">
                             <div className="truncate font-semibold text-foreground" title={client.companyName}>{client.companyName}</div>
+                            <ClientSignals value={signals[client.id]} />
                             <div className="mt-0.5 truncate text-caption font-normal text-foreground-muted" title={client.email}>{client.email || 'E-mail não informado'}</div>
                           </div>
                         </div>
@@ -573,6 +596,7 @@ export default function ClientesPageClient({
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div className="min-w-0">
                             <h3 className="truncate text-body-small font-semibold text-foreground">{client.companyName}</h3>
+                            <ClientSignals value={signals[client.id]} />
                             <p className="mt-0.5 truncate text-caption text-foreground-muted">{client.name}</p>
                           </div>
                           <StatusBadge type="client" status={client.commercialStatus} />
@@ -647,8 +671,14 @@ export default function ClientesPageClient({
         onClose={() => { if (!isSaving) setIsModalOpen(false); }}
         title={editingClient ? 'Editar cliente' : 'Novo cliente'}
         size="lg"
+        footer={<>
+          <Button type="button" variant="outline" disabled={isSaving} onClick={() => setIsModalOpen(false)}>Cancelar</Button>
+          <Button form="client-editor" disabled={!canWrite || isCnpjSearching} isLoading={isSaving} type="submit">
+            {isSaving ? 'Salvando…' : editingClient ? 'Salvar alterações' : 'Cadastrar cliente'}
+          </Button>
+        </>}
       >
-        <form onSubmit={handleSaveClient} className="space-y-4 pt-2" aria-busy={isSaving}>
+        <form id="client-editor" onSubmit={handleSaveClient} noValidate className="space-y-4 pt-2" aria-busy={isSaving}>
           {(!isDatabaseMode && !sandboxStore.checkLimit('clients')) && (
             <div className="p-3 bg-danger/10 border border-danger/20 text-danger text-xs font-semibold rounded-lg">
               Aviso: O limite de clientes do seu plano foi atingido. Faça o upgrade nas Configurações para continuar.
@@ -695,6 +725,7 @@ export default function ClientesPageClient({
               placeholder="Razão Social Ltda"
               value={empresa}
               onChange={(e) => setEmpresa(e.target.value)}
+              error={formChecked ? fieldErrors.company : undefined}
               required
             />
             <Input
@@ -703,6 +734,7 @@ export default function ClientesPageClient({
               placeholder="Nome do contato comercial"
               value={nome}
               onChange={(e) => setNome(e.target.value)}
+              error={formChecked ? fieldErrors.contact : undefined}
               required
             />
           </div>
@@ -714,6 +746,7 @@ export default function ClientesPageClient({
               placeholder="contato@empresa.com.br"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
+              error={formChecked ? fieldErrors.email : undefined}
               required={!isDatabaseMode}
             />
             <Input
@@ -749,14 +782,6 @@ export default function ClientesPageClient({
           />
 
           {formError && <p role="alert" className="rounded-md bg-danger-subtle px-3 py-2 text-body-small text-danger">{formError}</p>}
-          <div className="flex justify-end gap-3 border-t border-border pt-4">
-            <Button type="button" variant="outline" disabled={isSaving} onClick={() => setIsModalOpen(false)}>
-              Cancelar
-            </Button>
-            <Button disabled={!canWrite || isCnpjSearching} isLoading={isSaving} type="submit">
-              {isSaving ? 'Salvando…' : editingClient ? 'Salvar alterações' : 'Cadastrar cliente'}
-            </Button>
-          </div>
         </form>
       </Modal>
 

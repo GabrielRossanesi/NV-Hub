@@ -24,8 +24,10 @@ export const DatePicker = React.forwardRef<HTMLInputElement, DatePickerProps>(
             error ? 'border-danger focus-visible:ring-danger/50 focus-visible:border-danger' : ''
           } ${className}`}
           {...props}
+          aria-invalid={error ? true : props['aria-invalid']}
+          aria-describedby={[props['aria-describedby'], error ? `${inputId}-error` : ''].filter(Boolean).join(' ') || undefined}
         />
-        {error && <span className="text-xs text-danger font-medium leading-none">{error}</span>}
+        {error && <span id={`${inputId}-error`} role="alert" className="text-xs text-danger font-medium leading-normal">{error}</span>}
       </div>
     );
   }

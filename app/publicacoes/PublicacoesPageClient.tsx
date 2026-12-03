@@ -14,10 +14,13 @@ import {
   regeneratePublicationApprovalLinkAction,
 } from './actions';
 import type { Client, Publication } from '../../types';
+import type { SavedView, ViewFilters } from '../../lib/workspace-views';
 
 interface PublicacoesPageClientProps {
   plannerEnabled?: boolean;
-  plannerIntent?: { publicationId?: string; date?: string; create?: boolean };
+  plannerIntent?: { publicationId?: string; date?: string; create?: boolean; filters?: ViewFilters };
+  savedViews?: SavedView[];
+  defaultView?: string;
   initialClients: Client[];
   initialMembers: { name: string }[];
   initialPublications: Publication[];
@@ -29,15 +32,19 @@ export default function PublicacoesPageClient({
   initialPublications,
   plannerIntent,
   plannerEnabled,
+  savedViews,
+  defaultView,
 }: PublicacoesPageClientProps) {
   return (
     <PublicacoesView
-      key={`${plannerIntent?.publicationId || ''}:${plannerIntent?.create || false}:${plannerIntent?.date || ''}`}
+      key={JSON.stringify(plannerIntent)}
       plannerIntent={plannerIntent}
       plannerEnabled={plannerEnabled}
       initialPublications={initialPublications}
       clients={initialClients}
       members={initialMembers}
+      savedViews={savedViews}
+      defaultView={defaultView}
       onCreate={(payload: PublicationFormPayload) => createRealPublication(payload)}
       onUpdate={(id: string, payload: PublicationFormPayload) => updatePublicationAction(id, payload)}
       onArchive={(id: string) => archivePublication(id)}

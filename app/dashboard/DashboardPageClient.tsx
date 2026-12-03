@@ -17,6 +17,7 @@ import PageHeader from '../../components/ui/page-header';
 import PageLoadingSkeleton from '../../components/ui/page-loading-skeleton';
 import StatusBadge from '../../components/ui/status-badge';
 import type { Client, FinancialEntry, TeamTask, Publication } from '../../types';
+import { approvalStatuses, publicationHref, taskHref } from '../../lib/workspace-views';
 
 const timezone = 'America/Sao_Paulo';
 const dateKey = new Intl.DateTimeFormat('en-CA', { timeZone: timezone });
@@ -131,8 +132,10 @@ export default function DashboardPageClient({
     (a.dueDate || '9999').localeCompare(b.dueDate || '9999')
   )).slice(0, 5);
   const portfolio = activeClients?.filter(client => client.commercialStatus === 'active' || client.commercialStatus === 'onboarding') ?? [];
-  const awaitingApproval = publications?.filter(item => item.status === 'pending_approval' || item.status === 'ready_for_approval').length ?? 0;
+  const awaitingApproval = publications?.filter(item => approvalStatuses.includes(item.status)).length ?? 0;
   const revisions = publications?.filter(item => item.status === 'changes_requested').length ?? 0;
+  const publicationQueue = publications?.filter(item => approvalStatuses.includes(item.status) || item.status === 'changes_requested')
+    .sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate)).slice(0, 4) ?? [];
   const activity = showHistory ? store.historyEvents.slice(0, 5) : [];
 
   const team = new Map<string, { total: number; completed: number }>();
@@ -148,11 +151,11 @@ export default function DashboardPageClient({
 
   const metrics = [
     ...(showTasks ? [
-      { title: 'Tarefas em atraso', value: activeTasks ? overdueTasks : '—', tone: overdueTasks ? 'danger' as const : 'neutral' as const, href: '/tarefas' },
-      { title: 'Tarefas abertas', value: activeTasks ? openTasks.length : '—', tone: 'neutral' as const, href: '/tarefas' },
+      { title: 'Tarefas em atraso', value: activeTasks ? overdueTasks : '—', tone: overdueTasks ? 'danger' as const : 'neutral' as const, href: '/tarefas?status=overdue' },
+      { title: 'Tarefas abertas', value: activeTasks ? openTasks.length : '—', tone: 'neutral' as const, href: '/tarefas?status=open' },
     ] : []),
-    ...(showClients ? [{ title: 'Clientes na carteira ativa', value: activeClients ? portfolio.length : '—', tone: 'neutral' as const, href: '/clientes' }] : []),
-    ...(showPublications ? [{ title: 'Publicações para aprovar', value: publications ? awaitingApproval : '—', tone: awaitingApproval ? 'warning' as const : 'neutral' as const, href: '/publicacoes' }] : []),
+    ...(showClients ? [{ title: 'Clientes na carteira ativa', value: activeClients ? portfolio.length : '—', tone: 'neutral' as const, href: '/clientes?status=portfolio' }] : []),
+    ...(showPublications ? [{ title: 'Publicações para aprovar', value: publications ? awaitingApproval : '—', tone: awaitingApproval ? 'warning' as const : 'neutral' as const, href: '/publicacoes?status=awaiting_approval' }] : []),
   ];
   const metricsColumns = ['grid-cols-1', 'grid-cols-1', 'grid-cols-2', 'grid-cols-2 md:grid-cols-3', 'grid-cols-2 md:grid-cols-4'][metrics.length];
   const flow = [
@@ -166,7 +169,7 @@ export default function DashboardPageClient({
       { title: 'Cobranças pagas', value: store.charges.filter(item => item.status === 'paid').length, href: '/cobrancas' },
     ] : []),
     ...(!isDatabaseMode && features?.onboarding ? [{ title: 'Onboardings ativos', value: store.onboardings.filter(item => item.steps.completed !== 'completed').length, href: '/onboarding' }] : []),
-    ...(showPublications && publications ? [{ title: 'Alterações solicitadas em publicações', value: revisions, href: '/publicacoes' }] : []),
+    ...(showPublications && publications ? [{ title: 'Alterações solicitadas em publicações', value: revisions, href: '/publicacoes?status=changes_requested' }] : []),
   ];
   const unavailableSources = [
     showTasks && !activeTasks && 'tarefas',
@@ -184,11 +187,12 @@ export default function DashboardPageClient({
         variant="operational"
         title="Dashboard"
         description={`${longDate.format(now)}${isDatabaseMode ? '' : ' · Sandbox'}`}
-        actions={action && (
-          <Link href={action.href} className="nv-button inline-flex min-h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-body-small font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+        actions={<>
+          {isDatabaseMode && (showTasks || showPublications) && <Link href="/pendencias" className="nv-button inline-flex min-h-10 items-center rounded-md border border-border px-4 text-sm font-semibold transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-primary">Pendências</Link>}
+          {action && <Link href={action.href} className="nv-button inline-flex min-h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-body-small font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
             {action.label} <ArrowRight className="size-4" aria-hidden="true" />
-          </Link>
-        )}
+          </Link>}
+        </>}
       />
 
       {!hasWorkspace && (
@@ -228,7 +232,7 @@ export default function DashboardPageClient({
                     return (
                       <li key={task.id} className="grid min-w-0 gap-2.5 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
                         <div className="min-w-0">
-                          <p className="break-words text-sm font-semibold">{task.title}</p>
+                          <Link className="break-words text-sm font-semibold hover:text-primary hover:underline" href={taskHref(task.id)}>{task.title}</Link>
                           <p className="mt-0.5 break-words text-caption text-foreground-muted">{task.clientName || 'Sem cliente'} / {task.responsibleUser || 'Sem responsável'}</p>
                         </div>
                         <div className="flex flex-wrap items-center gap-2 sm:justify-end">
@@ -287,6 +291,14 @@ export default function DashboardPageClient({
                   </li>
                 ))}
               </ul>
+              {showPublications && publicationQueue.length > 0 && <ul aria-label="Publicações com pendências" className="divide-y divide-border border-t border-border px-card">
+                {publicationQueue.map(publication => <li key={publication.id}>
+                  <Link href={publicationHref(publication.id)} className="flex min-h-12 flex-wrap items-center justify-between gap-2 rounded-sm py-2 text-sm hover:text-primary focus-visible:outline-2 focus-visible:outline-primary">
+                    <span className="min-w-0 break-words font-medium">{publication.companyName || publication.clientName || 'Publicação'}</span>
+                    <StatusBadge type="publication" status={publication.status} />
+                  </Link>
+                </li>)}
+              </ul>}
             </Panel>
           )}
           {showFinancial && (

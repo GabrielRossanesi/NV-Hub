@@ -28,6 +28,9 @@ import EmptyState from '../../../components/ui/empty-state';
 import DatePicker from '../../../components/ui/date-picker';
 import { SetupProgressModal, SetupIndicator } from '../../../components/ui/setup-progress-modal';
 import ClientAds from '../../../components/clients/client-ads';
+import ClientPortalControl from '../../../components/clients/client-portal-control';
+import { approvalStatuses, openTaskStatuses, publicationHref, taskHref } from '../../../lib/workspace-views';
+import { operationalToday, taskDay } from '../../../lib/task-template-plan';
 import { isDatabaseDataMode } from '../../../lib/data-mode';
 import { getClientProfileDbData, getTenantMembers } from '../actions';
 import { createTask, updateTask } from '../../tarefas/actions';
@@ -38,6 +41,8 @@ export default function ClientProfilePage() {
   const router = useRouter();
   const mounted = useMounted();
   const canWriteTasks = useWritePermission('tasks');
+  const canManagePortal = useWritePermission('clients');
+  const canSharePublications = useWritePermission('publications');
   const clientId = params.id as string;
   const isDatabaseMode = isDatabaseDataMode;
 
@@ -46,6 +51,9 @@ export default function ClientProfilePage() {
   const [dbTasks, setDbTasks] = useState<TeamTask[]>([]);
   const [dbHistory, setDbHistory] = useState<HistoryEvent[]>([]);
   const [dbMembers, setDbMembers] = useState<{ id: string; name: string }[]>([]);
+  const [dbPublications, setDbPublications] = useState<{ id: string; scheduledDate: string; status: string; caption: string }[]>([]);
+  const [dbFeatures, setDbFeatures] = useState({ tasks: false, publications: false });
+  const [portalExpiry, setPortalExpiry] = useState<string | null>(null);
   const [isLoadingDb, setIsLoadingDb] = useState(isDatabaseMode);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -68,6 +76,10 @@ export default function ClientProfilePage() {
         setDbTasks(res.tasks || []);
         setDbHistory(res.history || []);
         setDbMembers(members || []);
+        setDbPublications(res.publications || []);
+        setDbFeatures({ tasks: !!res.tasksEnabled, publications: !!res.publicationsEnabled });
+        setPortalExpiry(res.portalExpiresAt ?? null);
+        setErrorMsg(null);
       } else {
         setErrorMsg(res.error || 'Erro ao carregar dados do cliente.');
       }
@@ -207,6 +219,21 @@ export default function ClientProfilePage() {
   const clientPublications = publications.filter(p => p.clientId === clientId);
   const clientTasks = isDatabaseMode ? dbTasks : tasks.filter(t => t.clientId === clientId);
   const clientHistory = isDatabaseMode ? dbHistory : historyEvents.filter(h => h.clientId === clientId);
+  const visiblePublications = isDatabaseMode ? dbPublications : clientPublications;
+  const today = taskDay(operationalToday());
+  const openTasks = clientTasks.filter(task => openTaskStatuses.includes(task.status));
+  const lateCount = openTasks.filter(task => task.status === 'overdue' || (task.dueDate && task.dueDate < today)).length;
+  const pendingApprovals = visiblePublications.filter(publication => approvalStatuses.includes(publication.status));
+  const next = [
+    ...openTasks.filter(task => task.status !== 'overdue' && task.dueDate >= today).map(task => ({ date: task.dueDate, label: task.title, href: taskHref(task.id) })),
+    ...visiblePublications.filter(publication => publication.scheduledDate >= today && !['posted', 'published', 'archived'].includes(publication.status))
+      .map(publication => ({ date: publication.scheduledDate, label: 'Publicação', href: publicationHref(publication.id) })),
+  ].sort((a, b) => a.date.localeCompare(b.date))[0];
+  const enabledTabs = new Set(['dados', 'trafego', 'historico',
+    ...(!isDatabaseMode ? ['financeiro', 'onboarding', 'tarefas', 'publicacoes'] : [
+      ...(dbFeatures.tasks ? ['tarefas'] : []), ...(dbFeatures.publications ? ['publicacoes'] : []),
+    ]),
+  ]);
 
   // Actions
   const handleSaveOnboardingLinks = (e: React.FormEvent) => {
@@ -335,21 +362,33 @@ export default function ClientProfilePage() {
         </div>
 
         <div className="flex flex-col items-start md:items-end gap-1.5 text-xs text-muted-foreground shrink-0 border-t border-border/20 pt-4 md:border-t-0 md:pt-0">
-          <span>Responsável Operacional: <strong className="text-foreground">{client.responsibleUser}</strong></span>
+          <span>Responsável operacional · <strong className="text-foreground">{client.responsibleUser || 'Sem responsável'}</strong></span>
           <span>Criado em: <strong>{new Date(client.createdAt).toLocaleDateString('pt-BR')}</strong></span>
+          {isDatabaseMode && dbFeatures.publications && canManagePortal && canSharePublications && client.commercialStatus !== 'archived' && <ClientPortalControl key={clientId}
+            workspaceId={client.organizationId} clientId={clientId} initialExpiry={portalExpiry} />}
         </div>
       </div>
 
+      {(enabledTabs.has('tarefas') || enabledTabs.has('publicacoes')) && <dl className={`grid gap-px overflow-hidden rounded-lg border border-border bg-border ${enabledTabs.has('tarefas') && enabledTabs.has('publicacoes') ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
+        <div className="min-w-0 bg-surface p-4"><dt className="text-caption text-foreground-muted">Próxima entrega</dt>
+          <dd className="mt-1 text-sm font-semibold">{next ? <Link href={next.href} className="break-words hover:text-primary hover:underline">{formatDateBR(next.date)} · {next.label}</Link> : 'Sem entrega prevista'}</dd>
+        </div>
+        {enabledTabs.has('tarefas') && <div className="bg-surface p-4"><dt className="text-caption text-foreground-muted">Tarefas em atraso</dt>
+          <dd className={lateCount ? 'mt-1 font-semibold text-danger' : 'mt-1 font-semibold'}><button type="button" className="hover:underline" onClick={() => handleTabChange('tarefas')}>{lateCount} {lateCount === 1 ? 'tarefa' : 'tarefas'}</button></dd></div>}
+        {enabledTabs.has('publicacoes') && <div className="bg-surface p-4"><dt className="text-caption text-foreground-muted">Aprovações pendentes</dt>
+          <dd className="mt-1 font-semibold"><button type="button" className="hover:text-primary hover:underline" onClick={() => handleTabChange('publicacoes')}>{pendingApprovals.length} {pendingApprovals.length === 1 ? 'publicação' : 'publicações'}</button></dd></div>}
+      </dl>}
+
       {/* Main Tabs Navigation */}
-      <Tabs value={activeTab} onValueChange={handleTabChange}>
+      <Tabs value={enabledTabs.has(activeTab) ? activeTab : 'dados'} onValueChange={handleTabChange}>
         <TabsList>
           <TabsTrigger value="dados"><Building2 className="h-3.5 w-3.5 mr-1.5" /> Dados da Empresa</TabsTrigger>
           <TabsTrigger value="trafego"><ExternalLink className="h-3.5 w-3.5 mr-1.5" /> Tráfego pago</TabsTrigger>
-          <TabsTrigger value="financeiro"><CreditCard className="h-3.5 w-3.5 mr-1.5" /> Financeiro &amp; Contratos</TabsTrigger>
-          <TabsTrigger value="onboarding"><UserPlus className="h-3.5 w-3.5 mr-1.5" /> Onboarding Checklist</TabsTrigger>
-          <TabsTrigger value="publicacoes"><ImageIcon className="h-3.5 w-3.5 mr-1.5" /> Redes Sociais</TabsTrigger>
-          <TabsTrigger value="tarefas"><CheckSquare className="h-3.5 w-3.5 mr-1.5" /> Tarefas ({clientTasks.length})</TabsTrigger>
-          <TabsTrigger value="historico"><History className="h-3.5 w-3.5 mr-1.5" /> Histórico</TabsTrigger>
+          {enabledTabs.has('tarefas') && <TabsTrigger value="tarefas"><CheckSquare className="h-3.5 w-3.5 mr-1.5" /> Tarefas ({clientTasks.length})</TabsTrigger>}
+          {enabledTabs.has('publicacoes') && <TabsTrigger value="publicacoes"><ImageIcon className="h-3.5 w-3.5 mr-1.5" /> Publicações</TabsTrigger>}
+          {!isDatabaseMode && <TabsTrigger value="financeiro"><CreditCard className="h-3.5 w-3.5 mr-1.5" /> Financeiro &amp; Contratos</TabsTrigger>}
+          {!isDatabaseMode && <TabsTrigger value="onboarding"><UserPlus className="h-3.5 w-3.5 mr-1.5" /> Onboarding Checklist</TabsTrigger>}
+          <TabsTrigger value="historico"><History className="h-3.5 w-3.5 mr-1.5" /> Linha do tempo</TabsTrigger>
         </TabsList>
 
         <TabsContent value="trafego">
@@ -418,7 +457,7 @@ export default function ClientProfilePage() {
 
         {/* Tab 2: Financials & Contracts */}
         <TabsContent value="financeiro" className="space-y-4">
-            {isDatabaseMode ? <p className="p-6 text-sm text-muted-foreground">Este módulo ainda não está disponível neste perfil. Consulte os módulos operacionais pelo menu principal.</p> : <>
+            {isDatabaseMode ? null : <>
 
           {/* Section 1: Contrato (ZapSign) */}
           <Card className="border-border/55">
@@ -895,7 +934,14 @@ export default function ClientProfilePage() {
 
         {/* Tab 4: Marketing & Publications */}
         <TabsContent value="publicacoes">
-            {isDatabaseMode ? <p className="p-6 text-sm text-muted-foreground">Este módulo ainda não está disponível neste perfil. Consulte os módulos operacionais pelo menu principal.</p> : <>
+            {isDatabaseMode ? (dbPublications.length ? <ul className="divide-y divide-border rounded-lg border border-border bg-surface">
+              {dbPublications.map(publication => <li key={publication.id} className="p-4">
+                <Link href={publicationHref(publication.id)} className="block rounded-sm hover:text-primary focus-visible:outline-2 focus-visible:outline-primary">
+                  <div className="mb-1 flex flex-wrap items-center gap-2"><StatusBadge type="publication" status={publication.status} /><time className="text-caption text-foreground-muted">{formatDateBR(publication.scheduledDate)}</time></div>
+                  <p className="line-clamp-2 break-words text-sm">{publication.caption || 'Publicação'}</p>
+                </Link>
+              </li>)}
+            </ul> : <EmptyState title="Nenhuma publicação para este cliente" />) : <>
           <Card>
             <CardHeader>
               <CardTitle>Painel de Publicações de Redes Sociais</CardTitle>
@@ -1132,8 +1178,8 @@ export default function ClientProfilePage() {
         <TabsContent value="historico">
           <Card>
             <CardHeader>
-              <CardTitle>Histórico e Trilha de Eventos</CardTitle>
-              <CardDescription>Todas as automações e atualizações disparadas para este cliente.</CardDescription>
+              <CardTitle>Linha do tempo</CardTitle>
+              <CardDescription>Últimas atividades do cadastro, das tarefas e das publicações.</CardDescription>
             </CardHeader>
             <CardContent>
               {clientHistory.length === 0 ? (

@@ -154,6 +154,7 @@ model Member {
   permissionOverrides Json?
   permissionLocks Json?
   delegations    Json?
+  workspaceState Json?
   version        Int          @default(0)
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
@@ -254,6 +255,8 @@ model Client {
   archivedAt      DateTime?
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
+  portalTokenHash String?      @unique
+  portalExpiresAt DateTime?
   tasks           Task[]
   taskSchedules   TaskSchedule[]
   publications    Publication[]

@@ -14,10 +14,11 @@ interface ModalProps {
   title: string;
   description?: string;
   children: React.ReactNode;
+  footer?: React.ReactNode;
   size?: 'sm' | 'md' | 'lg' | 'xl';
 }
 
-export function Modal({ isOpen, onClose, title, description, children, size = 'md' }: ModalProps) {
+export function Modal({ isOpen, onClose, title, description, children, footer, size = 'md' }: ModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   const titleId = useId();
@@ -104,10 +105,10 @@ export function Modal({ isOpen, onClose, title, description, children, size = 'm
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
         tabIndex={-1}
-        className={`nv-modal-dialog relative w-full ${sizeClasses[size]} overflow-hidden rounded-lg border border-border bg-surface-elevated p-6 text-left shadow-elevated`}
+        className={`nv-modal-dialog relative flex max-h-[calc(100dvh-2rem)] w-full flex-col ${sizeClasses[size]} overflow-hidden rounded-lg border border-border bg-surface-elevated p-4 text-left shadow-elevated sm:max-h-[calc(100dvh-3rem)] sm:p-6`}
       >
         {/* Header */}
-        <div className="nv-modal-header flex items-start justify-between border-b border-border/10 pb-4 mb-4">
+        <div className="nv-modal-header mb-3 flex shrink-0 items-start justify-between border-b border-border/10 pb-3 sm:mb-4 sm:pb-4">
           <div>
             <h3 id={titleId} className="text-lg font-semibold leading-6 text-foreground">
               {title}
@@ -124,9 +125,10 @@ export function Modal({ isOpen, onClose, title, description, children, size = 'm
         </div>
 
         {/* Content */}
-        <div className="nv-modal-content max-h-[70vh] overflow-y-auto pr-1 modal-scrollbar">
+        <div className="nv-modal-content min-h-0 max-h-[70vh] overflow-y-auto pr-1 modal-scrollbar">
           {children}
         </div>
+        {footer && <div className="mt-3 flex shrink-0 flex-wrap justify-end gap-2 border-t border-border pt-3">{footer}</div>}
         <Notifications id={titleId} />
       </div>
     </div>,

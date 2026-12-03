@@ -10,6 +10,8 @@ import { isDatabaseDataMode } from '../../lib/data-mode';
 import { measureServerTiming } from '../../lib/performance';
 import { getCurrentDatabaseTenantContext } from '../../lib/tenant-context-actions';
 import type { Client, ClientStatus, TaskStatus, TaskPriority } from '../../types';
+import { operationalToday, taskDay } from '../../lib/task-template-plan';
+import { approvalStatuses, openTaskStatuses } from '../../lib/workspace-views';
 
 
 // Map database Client model to frontend Client type
@@ -271,10 +273,12 @@ export async function archiveClient(id: string): Promise<{ success: boolean; dat
 
     const dbClient = await serializable(async (tx) => {
       const record = await tx.client.update({
-        where: { id },
+        where: { id, organizationId: activeOrgId },
         data: {
           status: 'archived',
           archivedAt: new Date(),
+          portalTokenHash: null,
+          portalExpiresAt: null,
         },
       });
 
@@ -415,6 +419,28 @@ export async function getClientById(clientId: string): Promise<Client | null> {
   }
 }
 
+export async function getClientSignals() {
+  const context = await getCurrentDatabaseTenantContext();
+  if (!context?.features.clients || (!context.features.tasks && !context.features.publications)) return {};
+  const today = operationalToday();
+  const clients = await prisma.client.findMany({
+    where: { organizationId: context.organization.id, archivedAt: null, status: { not: 'archived' } },
+    select: {
+      id: true,
+      tasks: context.features.tasks ? { where: { archivedAt: null, status: { in: openTaskStatuses, not: 'overdue' }, dueDate: { gte: today } }, take: 1,
+        orderBy: [{ dueDate: 'asc' }, { id: 'asc' }], select: { id: true, title: true, dueDate: true } } : false,
+      _count: { select: {
+        tasks: context.features.tasks ? { where: { archivedAt: null, status: { in: openTaskStatuses }, OR: [{ status: 'overdue' }, { dueDate: { lt: today } }] } } : false,
+        publications: context.features.publications ? { where: { archivedAt: null, status: { in: approvalStatuses } } } : false,
+      } },
+    },
+  });
+  return Object.fromEntries(clients.map(({ id, tasks, _count }) => {
+    const next = tasks?.[0];
+    return [id, { next: next?.dueDate ? { id: next.id, title: next.title, date: taskDay(next.dueDate) } : null, late: _count.tasks ?? 0, pending: _count.publications ?? 0 }];
+  }));
+}
+
 export async function getClientProfileDbData(clientId: string) {
   if (!isDatabaseDataMode) {
     return { success: false, error: 'Apenas em modo database.' };
@@ -431,20 +457,24 @@ export async function getClientProfileDbData(clientId: string) {
     }
 
     // 2. Fetch Tasks
-    const features = await prisma.organizationFeature.findUnique({ where: { organizationId: activeOrgId } });
-    const dbTasks = features?.tasks === false ? [] : await prisma.task.findMany({
+    const context = await getCurrentDatabaseTenantContext();
+    const features = context?.organization.id === activeOrgId ? context.features : null;
+    const [dbTasks, clientPublications, portal] = await Promise.all([features?.tasks ? prisma.task.findMany({
       where: {
         clientId,
         organizationId: activeOrgId,
         archivedAt: null,
       },
-      include: {
-        assignedUser: true,
-      },
+      include: { assignedUser: { select: { name: true } } },
       orderBy: {
         createdAt: 'desc',
       },
-    });
+    }) : [], features?.publications ? prisma.publication.findMany({
+      where: { clientId, organizationId: activeOrgId, archivedAt: null, status: { not: 'archived' } },
+      select: { id: true, scheduledDate: true, status: true, caption: true, createdAt: true, updatedAt: true },
+      orderBy: [{ scheduledDate: 'asc' }, { id: 'asc' }],
+    }) : [], features?.publications ? prisma.client.findFirst({ where: { id: clientId, organizationId: activeOrgId },
+      select: { portalExpiresAt: true } }) : null]);
 
     const tasks = dbTasks.map((t) => ({
       id: t.id,
@@ -461,24 +491,34 @@ export async function getClientProfileDbData(clientId: string) {
       createdAt: t.createdAt.toISOString(),
     }));
 
-    // 3. Fetch History (Audit Logs)
+    const targets = [clientId, ...tasks.map(task => task.id), ...clientPublications.map(publication => publication.id)];
+    // 3. Fetch recent history for this client's visible records.
     const dbAuditLogs = await prisma.auditLog.findMany({
       where: {
-        target: clientId,
+        target: { in: targets },
         organizationId: activeOrgId,
       },
       orderBy: {
         createdAt: 'desc',
       },
+      take: 50,
     });
 
     const actorIds = [...new Set(dbAuditLogs.flatMap(log => log.userId ? [log.userId] : []))];
     const actors = actorIds.length ? await prisma.user.findMany({ where: { id: { in: actorIds } }, select: { id: true, name: true } }) : [];
     const actorNames = new Map(actors.map(actor => [actor.id, actor.name]));
+    const labels: Record<string, string> = {
+      CLIENT_CREATED: 'Cliente cadastrado', CLIENT_UPDATED: 'Cadastro atualizado', TASK_CREATED: 'Tarefa criada',
+      TASK_UPDATED: 'Tarefa atualizada', TASK_COMPLETED: 'Tarefa concluída', TASK_REOPENED: 'Tarefa reaberta',
+      PUBLICATION_CREATED: 'Publicação criada', PUBLICATION_UPDATED: 'Publicação atualizada',
+      PUBLIC_APPROVAL_APPROVED_EXTERNAL: 'Publicação aprovada', PUBLIC_APPROVAL_CHANGES_REQUESTED_EXTERNAL: 'Alteração solicitada',
+      CLIENT_PORTAL_LINK_CREATED: 'Link do portal gerado', CLIENT_PORTAL_LINK_REVOKED: 'Acesso ao portal revogado',
+    };
+    const taskNames = new Map(tasks.map(task => [task.id, task.title]));
     const history = dbAuditLogs.map((log) => ({
       id: log.id,
-      title: log.action === 'CLIENT_CREATED' ? 'Cliente Cadastrado' : log.action === 'CLIENT_UPDATED' ? 'Cadastro Atualizado' : log.action,
-      description: `Ação realizada por ${log.userId ? actorNames.get(log.userId) ?? 'Usuário removido' : 'Cliente externo'}`,
+      title: labels[log.action.replace(/^\[SIMULACAO_OPERADOR\] /, '').split(':')[0]] ?? 'Registro atualizado',
+      description: [log.target ? taskNames.get(log.target) : null, log.userId ? actorNames.get(log.userId) ?? 'Usuário removido' : 'Cliente externo'].filter(Boolean).join(' · '),
       type: 'client_created' as const,
       organizationId: log.organizationId,
       clientId,
@@ -490,6 +530,10 @@ export async function getClientProfileDbData(clientId: string) {
       client,
       tasks,
       history,
+      publications: clientPublications.map(publication => ({ ...publication, createdAt: publication.createdAt.toISOString(), updatedAt: publication.updatedAt.toISOString() })),
+      tasksEnabled: !!features?.tasks,
+      publicationsEnabled: !!features?.publications,
+      portalExpiresAt: portal?.portalExpiresAt?.toISOString() ?? null,
     };
   } catch (error) {
     logServerError('Error in getClientProfileDbData:', error);

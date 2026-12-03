@@ -31,6 +31,8 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
               error ? 'border-danger focus-visible:ring-danger/45 focus-visible:border-danger' : ''
             } ${className}`}
             {...props}
+            aria-invalid={error ? true : props['aria-invalid']}
+            aria-describedby={[props['aria-describedby'], error ? `${selectId}-error` : ''].filter(Boolean).join(' ') || undefined}
           >
             {placeholder && <option value="">{placeholder}</option>}
             {options.map((opt) => (
@@ -45,7 +47,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
             </svg>
           </div>
         </div>
-        {error && <span className="text-xs text-danger font-medium leading-none">{error}</span>}
+        {error && <span id={`${selectId}-error`} role="alert" className="text-xs text-danger font-medium leading-normal">{error}</span>}
       </div>
     );
   }

@@ -2,19 +2,27 @@ import { getCurrentDatabaseTenantContext } from '../../lib/tenant-context-action
 import ModuleUnavailable from '../../components/module-unavailable';
 import { isDatabaseDataMode } from '../../lib/data-mode';
 import { measureServerTiming } from '../../lib/performance';
-import { getClients, getTenantMembers } from './actions';
+import { getClients, getClientSignals, getTenantMembers } from './actions';
 import ClientesPageClient from './ClientesPageClient';
+import { filterParams, hasFilterParams } from '../../lib/workspace-views';
+import { getWorkspaceState } from '../pendencias/workspace-actions';
 
-export default async function ClientesPage() {
+export default async function ClientesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const params = await searchParams;
+  const filters = filterParams('clients', params);
+  const intent = JSON.stringify(filters);
   if (!isDatabaseDataMode) {
-    return <ClientesPageClient />;
+    return <ClientesPageClient key={intent} initialFilters={filters} />;
   }
 
   const context = await getCurrentDatabaseTenantContext();
   if (!context?.features.clients) return <ModuleUnavailable title="Clientes" description="Este recurso está desabilitado para sua organização. Consulte o administrador." />;
-  const [clients, members] = await measureServerTiming('clients/data-total', () =>
-    Promise.all([getClients(true), getTenantMembers()]),
+  const [clients, members, signals, personal] = await measureServerTiming('clients/data-total', () =>
+    Promise.all([getClients(true), getTenantMembers(), getClientSignals(), getWorkspaceState(context.organization.id)]),
   );
 
-  return <ClientesPageClient initialClients={clients} initialMembers={members} />;
+  const defaultId = personal.defaultViews.clients;
+  const defaultFilters = !hasFilterParams(params) ? personal.views.clients?.find(view => view.id === defaultId)?.filters : undefined;
+  return <ClientesPageClient key={context.organization.id + intent + JSON.stringify(defaultFilters)} initialClients={clients} initialMembers={members}
+    initialFilters={defaultFilters ?? filters} signals={signals} savedViews={personal.views.clients} defaultView={defaultId} />;
 }

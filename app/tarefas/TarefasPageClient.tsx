@@ -6,6 +6,9 @@ import { useWritePermission } from '../../hooks/useWritePermission';
 import React, { useState, useEffect, useCallback } from 'react';
 import { Plus, Check, Clock, LayoutList, Calendar, Repeat2 } from 'lucide-react';
 import Link from 'next/link';
+import SavedViews from '../../components/ui/saved-views';
+import { emptyFilters, openTaskStatuses, type SavedView, type ViewFilters } from '../../lib/workspace-views';
+import { operationalToday, taskDay } from '../../lib/task-template-plan';
 import { useTenantStore } from '../../lib/store';
 import TaskCalendar from '../../components/ui/task-calendar';
 import OperationalPlanner from '../../components/ui/operational-planner';
@@ -47,6 +50,11 @@ export default function TarefasPageClient({
   initialMembers,
   initialPublications,
   initialPublicationsError,
+  initialFilters = emptyFilters,
+  savedViews = [],
+  defaultView,
+  initialTaskId,
+  forceList,
   publicationsEnabled: dbPublicationsEnabled = false,
 }: {
   initialTasks?: TeamTask[];
@@ -55,6 +63,11 @@ export default function TarefasPageClient({
   initialPublications?: Publication[];
   initialPublicationsError?: string | null;
   publicationsEnabled?: boolean;
+  initialFilters?: ViewFilters;
+  savedViews?: SavedView[];
+  defaultView?: string;
+  initialTaskId?: string;
+  forceList?: boolean;
 }) {
   const mounted = useMounted();
   const canWrite = useWritePermission('tasks');
@@ -75,12 +88,13 @@ export default function TarefasPageClient({
   const [isLoading, setIsLoading] = useState(isDatabaseMode && initialTasks === undefined);
 
   // Common UI States
-  const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState<string>('all');
-  const [respFilter, setRespFilter] = useState<string>('all');
+  const [searchTerm, setSearchTerm] = useState(initialFilters.search);
+  const [statusFilter, setStatusFilter] = useState(initialFilters.status);
+  const [respFilter, setRespFilter] = useState(initialFilters.person);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [plannerTaskId, setPlannerTaskId] = useState<string | null>(null);
+  const [plannerTaskId, setPlannerTaskId] = useState<string | null>(initialTaskId ?? null);
   const [viewMode, setViewMode] = useState<'list' | 'calendar' | 'planner'>(() => {
+    if (forceList) return 'list';
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem('nv_hub_tasks_planner_view');
       if (saved === 'list' || saved === 'calendar') {
@@ -97,6 +111,8 @@ export default function TarefasPageClient({
   const [taskPriority, setTaskPriority] = useState<TaskPriority>('medium');
   const [taskDueDate, setTaskDueDate] = useState('');
   const [taskDesc, setTaskDesc] = useState('');
+  const [taskChecked, setTaskChecked] = useState(false);
+  const [taskError, setTaskError] = useState('');
 
   const handleSetViewMode = (mode: 'list' | 'calendar' | 'planner') => {
     setViewMode(mode);
@@ -176,6 +192,8 @@ export default function TarefasPageClient({
   const activePublications = isDatabaseMode ? dbPublications : sandboxStore.publications;
   const publicationsEnabled = isDatabaseMode ? dbPublicationsEnabled : sandboxStore.currentFeatures.publications;
   const openNewTask = (date?: string) => {
+    setTaskChecked(false);
+    setTaskError('');
     if (date) setTaskDueDate(date);
     if (!isDatabaseMode && !selectedClientId) setSelectedClientId(activeClients[0]?.id || '');
     setTaskResp(activeTeamMembers[0]?.name || '');
@@ -183,6 +201,8 @@ export default function TarefasPageClient({
   };
 
   // Filter tasks
+  const today = taskDay(operationalToday());
+  const isOverdue = (task: TeamTask) => openTaskStatuses.includes(task.status) && (task.status === 'overdue' || !!(task.dueDate && task.dueDate.slice(0, 10) < today));
   const filteredTasks = activeTasks.filter((t) => {
     const matchesSearch =
       t.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -191,7 +211,8 @@ export default function TarefasPageClient({
 
     const matchesStatus = statusFilter === 'all'
       ? t.status !== 'archived'
-      : t.status === statusFilter;
+      : statusFilter === 'open' ? openTaskStatuses.includes(t.status)
+        : statusFilter === 'overdue' ? isOverdue(t) : t.status === statusFilter;
 
     const matchesResp = respFilter === 'all' || t.responsibleUser === respFilter;
 
@@ -311,11 +332,10 @@ export default function TarefasPageClient({
 
   const handleCreateTask = async (e: React.FormEvent) => {
     e.preventDefault();
-
-    if (!taskTitle.trim() || !taskPriority) {
-      notify.error('Preencha os campos obrigatórios.');
-      return;
-    }
+    if (isLoading || !canWrite) return;
+    setTaskChecked(true);
+    setTaskError('');
+    if (!taskTitle.trim() || (!isDatabaseMode && (!selectedClientId || !taskDueDate))) return;
 
     if (isDatabaseMode) {
       setIsLoading(true);
@@ -343,7 +363,7 @@ export default function TarefasPageClient({
         setIsModalOpen(false);
         notify.success('Tarefa criada.');
       } catch (err) {
-        notify.error(err instanceof Error ? err.message : 'Erro ao criar tarefa.');
+        setTaskError(err instanceof Error ? err.message : 'Não foi possível criar a tarefa.');
       } finally {
         finishSaving();
         setIsLoading(false);
@@ -385,10 +405,7 @@ export default function TarefasPageClient({
   const totalTasks = activeTasks.filter(t => t.status !== 'archived').length;
   const completedTasks = activeTasks.filter(t => t.status === 'completed').length;
   const percentCompleted = totalTasks ? Math.round((completedTasks / totalTasks) * 100) : 0;
-  const overdueTasks = activeTasks.filter(
-    t => t.status === 'overdue' ||
-    (t.status !== 'completed' && t.status !== 'archived' && t.status !== 'cancelled' && t.dueDate && t.dueDate < new Date().toLocaleDateString('en-CA'))
-  ).length;
+  const overdueTasks = activeTasks.filter(isOverdue).length;
 
   // Leaderboard statistics mapping
   const teamStats = activeTeamMembers.map((m) => {
@@ -415,8 +432,8 @@ export default function TarefasPageClient({
   ];
 
   const statusFiltersList = isDatabaseMode
-    ? ['all', 'pending', 'in_progress', 'in_review', 'completed', 'cancelled', 'archived']
-    : ['all', 'pending', 'in_progress', 'completed'];
+    ? ['all', 'open', 'overdue', 'pending', 'in_progress', 'in_review', 'completed', 'cancelled', 'archived']
+    : ['all', 'open', 'overdue', 'pending', 'in_progress', 'completed'];
   const hasTaskFilters = Boolean(searchTerm.trim()) || statusFilter !== 'all' || respFilter !== 'all';
   const clearTaskFilters = () => {
     setSearchTerm('');
@@ -542,7 +559,12 @@ export default function TarefasPageClient({
           <TableToolbar
             search={<SearchInput label="Buscar tarefas" placeholder="Tarefa, cliente ou descrição" value={searchTerm} onChange={event => setSearchTerm(event.target.value)} onClear={() => setSearchTerm('')} />}
             resultSummary={<span aria-live="polite" className="tabular-nums">{filteredTasks.length} {filteredTasks.length === 1 ? 'tarefa encontrada' : 'tarefas encontradas'}</span>}
-            actions={hasTaskFilters && <Button type="button" variant="ghost" size="sm" onClick={clearTaskFilters}>Limpar filtros</Button>}
+            actions={<div className="flex flex-wrap items-end gap-2">
+              {isDatabaseMode && <SavedViews module="tasks" initial={savedViews} initialDefault={defaultView} filters={{ search: searchTerm, status: statusFilter, person: respFilter }} onApply={filters => {
+                setSearchTerm(filters.search); setStatusFilter(filters.status); setRespFilter(filters.person);
+              }} />}
+              {hasTaskFilters && <Button type="button" variant="ghost" size="sm" onClick={clearTaskFilters}>Limpar filtros</Button>}
+            </div>}
             filters={<div role="group" aria-label="Status da tarefa" className="flex min-w-0 flex-wrap gap-1.5">
               {statusFiltersList.map((statusKey) => (
                 <button
@@ -557,6 +579,8 @@ export default function TarefasPageClient({
                   }`}
                 >
                   {statusKey === 'all' && 'Todas'}
+                  {statusKey === 'open' && 'Abertas'}
+                  {statusKey === 'overdue' && 'Em atraso'}
                   {statusKey === 'pending' && 'Pendentes'}
                   {statusKey === 'in_progress' && 'Em andamento'}
                   {statusKey === 'in_review' && 'Em revisão'}
@@ -765,11 +789,13 @@ export default function TarefasPageClient({
       {/* Creation Modal */}
       <Modal
         isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
+        onClose={() => { if (!isLoading) setIsModalOpen(false); }}
         title="Cadastrar Nova Tarefa"
         description={isDatabaseMode ? "Preencha os detalhes e atribua a um colaborador." : "Preencha os dados da tarefa para a equipe."}
+        footer={<><Button type="button" variant="outline" disabled={isLoading} onClick={() => setIsModalOpen(false)}>Cancelar</Button>
+          <Button form="task-editor" disabled={!canWrite} type="submit" isLoading={isLoading}>Gravar tarefa</Button></>}
       >
-        <form onSubmit={handleCreateTask} className="space-y-4 pt-2">
+        <form id="task-editor" onSubmit={handleCreateTask} noValidate className="space-y-4 pt-2">
           {(!isDatabaseMode && !sandboxStore.checkLimit('tasks')) && (
             <div className="p-3 bg-danger/10 border border-danger/20 text-danger text-xs font-semibold rounded-lg">
               Aviso: O limite de tarefas do seu plano foi atingido. Faça o upgrade nas Configurações para continuar.
@@ -781,6 +807,7 @@ export default function TarefasPageClient({
             placeholder="Ex: Agendar posts de lançamento de Junho"
             value={taskTitle}
             onChange={(e) => setTaskTitle(e.target.value)}
+            error={taskChecked && !taskTitle.trim() ? 'Informe o título da tarefa.' : undefined}
             required
           />
 
@@ -792,6 +819,7 @@ export default function TarefasPageClient({
             ]}
             value={selectedClientId}
             onChange={(e) => setSelectedClientId(e.target.value)}
+            error={taskChecked && !isDatabaseMode && !selectedClientId ? 'Selecione um cliente.' : undefined}
             required={!isDatabaseMode}
           />
 
@@ -814,6 +842,7 @@ export default function TarefasPageClient({
             label={isDatabaseMode ? "Prazo de Entrega (Opcional)" : "Prazo de Entrega"}
             value={taskDueDate}
             onChange={(e) => setTaskDueDate(e.target.value)}
+            error={taskChecked && !isDatabaseMode && !taskDueDate ? 'Selecione um prazo.' : undefined}
             required={!isDatabaseMode}
           />
 
@@ -825,14 +854,7 @@ export default function TarefasPageClient({
             rows={4}
           />
 
-          <div className="flex justify-end gap-3 pt-4 border-t border-border/20">
-            <Button type="button" variant="outline" onClick={() => setIsModalOpen(false)}>
-              Cancelar
-            </Button>
-            <Button disabled={!canWrite} type="submit" isLoading={isLoading}>
-              Gravar Tarefa
-            </Button>
-          </div>
+          {taskError && <p role="alert" className="rounded-md bg-danger-subtle p-3 text-sm text-danger">{taskError}</p>}
         </form>
       </Modal>
     </div>

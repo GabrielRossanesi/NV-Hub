@@ -11,8 +11,9 @@ import PublicacoesView, {
   PublicationActionResult,
 } from './PublicacoesView';
 import type { Publication } from '../../types';
+import type { ViewFilters } from '../../lib/workspace-views';
 
-export default function PublicacoesSandboxClient({ plannerIntent }: { plannerIntent?: { publicationId?: string; date?: string; create?: boolean } }) {
+export default function PublicacoesSandboxClient({ plannerIntent }: { plannerIntent?: { publicationId?: string; date?: string; create?: boolean; filters?: ViewFilters } }) {
   const {
     publications,
     clients,

@@ -24,8 +24,10 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
             error ? 'border-danger focus-visible:ring-danger/45 focus-visible:border-danger' : ''
           } ${className}`}
           {...props}
+          aria-invalid={error ? true : props['aria-invalid']}
+          aria-describedby={[props['aria-describedby'], error ? `${textareaId}-error` : ''].filter(Boolean).join(' ') || undefined}
         />
-        {error && <span className="text-xs text-danger font-medium leading-none">{error}</span>}
+        {error && <span id={`${textareaId}-error`} role="alert" className="text-xs text-danger font-medium leading-normal">{error}</span>}
       </div>
     );
   }

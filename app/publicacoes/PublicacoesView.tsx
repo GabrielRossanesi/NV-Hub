@@ -1,4 +1,6 @@
 'use client';
+import SavedViews from '../../components/ui/saved-views';
+import { approvalStatuses, emptyFilters, type SavedView, type ViewFilters } from '../../lib/workspace-views';
 import { notify } from '../../lib/notifications';
 
 import { useWritePermission } from '../../hooks/useWritePermission';
@@ -59,7 +61,9 @@ export interface PublicationActionResult {
 
 export interface PublicacoesViewProps {
   plannerEnabled?: boolean;
-  plannerIntent?: { publicationId?: string; date?: string; create?: boolean };
+  plannerIntent?: { publicationId?: string; date?: string; create?: boolean; filters?: ViewFilters };
+  savedViews?: SavedView[];
+  defaultView?: string;
   initialPublications: Publication[];
   clients: Client[];
   members: { name: string }[];
@@ -168,6 +172,8 @@ function isImgBbPageUrl(url: string) {
 }
 
 export default function PublicacoesView({
+  savedViews,
+  defaultView,
   initialPublications,
   clients,
   members,
@@ -196,9 +202,11 @@ export default function PublicacoesView({
   const [editingPubId, setEditingPubId] = useState<string | null>(null);
 
   const canWrite = useWritePermission('publications');
-  const [searchTerm, setSearchTerm] = useState('');
+  const initialFilters = plannerIntent?.filters ?? emptyFilters;
+  const [searchTerm, setSearchTerm] = useState(initialFilters.search);
   const [focusedPublicationId, setFocusedPublicationId] = useState(plannerIntent?.publicationId || '');
-  const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [statusFilter, setStatusFilter] = useState(initialFilters.status);
+  const [personFilter, setPersonFilter] = useState(initialFilters.person);
   const [isModalOpen, setIsModalOpen] = useState(!!plannerIntent?.create);
 
   // Form States
@@ -213,6 +221,10 @@ export default function PublicacoesView({
   const [imageSize, setImageSize] = useState(0);
   const [imageMimeType, setImageMimeType] = useState('');
   const [fileError, setFileError] = useState<string | null>(null);
+  const [checked, setChecked] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const [formError, setFormError] = useState('');
+  const [mediaError, setMediaError] = useState('');
 
   const [caption, setCaption] = useState('');
   const [scheduledDate, setScheduledDate] = useState(plannerIntent?.date || '');
@@ -270,10 +282,10 @@ export default function PublicacoesView({
     } else if (statusFilter === 'archived') {
       matchesStatus = pub.status === 'archived' || !!pub.archivedAt;
     } else {
-      matchesStatus = pub.status === statusFilter && !pub.archivedAt;
+      matchesStatus = (statusFilter === 'awaiting_approval' ? approvalStatuses.includes(pub.status) : pub.status === statusFilter) && !pub.archivedAt;
     }
 
-    return matchesSearch && matchesStatus && (!focusedPublicationId || pub.id === focusedPublicationId);
+    return matchesSearch && matchesStatus && (personFilter === 'all' || pub.responsibleUser === personFilter) && (!focusedPublicationId || pub.id === focusedPublicationId);
   });
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -308,6 +320,7 @@ export default function PublicacoesView({
   };
 
   const resetForm = () => {
+    setChecked(false); setFormError(''); setMediaError('');
     setSelectedClientId('');
     setImageSource('external_url');
     setImageUrl('https://images.unsplash.com/photo-1542751371-adc38448a05e?w=600&auto=format&fit=crop&q=80');
@@ -328,12 +341,11 @@ export default function PublicacoesView({
 
   const handleCreatePublication = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (publishing || !canWrite) return;
+    setChecked(true); setFormError(''); setMediaError('');
     const client = clients.find(c => c.id === selectedClientId);
 
-    if (!client || !caption || !scheduledDate) {
-      notify.error('Preencha os campos obrigatórios.');
-      return;
-    }
+    if (!client || !caption.trim() || !scheduledDate) return;
 
     let finalImageUrl = '';
     let finalImages: string[] = [];
@@ -341,18 +353,18 @@ export default function PublicacoesView({
     if (postType === 'single_image') {
       finalImageUrl = imageSource === 'upload' ? imageFileBase64 : imageUrl;
       if (!finalImageUrl) {
-        notify.error('Adicione pelo menos uma imagem para esta publicação.');
+        setMediaError('Adicione uma imagem para esta publicação.');
         return;
       }
 
       // Validation for single image
       if (imageSource === 'external_url') {
         if (isImgBbPageUrl(finalImageUrl)) {
-          notify.error('Esse parece ser o link da página do ImgBB. Copie o link direto da imagem, geralmente começando com https://i.ibb.co/');
+          setMediaError('Use o link direto da imagem do ImgBB, começando com https://i.ibb.co/.');
           return;
         }
         if (!isLikelyDirectImageUrl(finalImageUrl)) {
-          notify.error('O link informado não parece ser um endereço direto de imagem. Verifique se termina com uma extensão comum (.jpg, .png, etc.) ou se é um link direto do ImgBB (i.ibb.co).');
+          setMediaError('Informe o endereço direto da imagem, como um link .jpg, .png ou do i.ibb.co.');
           return;
         }
       }
@@ -360,7 +372,7 @@ export default function PublicacoesView({
     } else {
       const validImages = carouselImages.filter(url => url.trim() !== '');
       if (validImages.length < 2) {
-        notify.error('Adicione pelo menos duas imagens para criar um carrossel.');
+        setMediaError('Adicione pelo menos duas imagens para criar um carrossel.');
         return;
       }
 
@@ -368,11 +380,11 @@ export default function PublicacoesView({
       for (let i = 0; i < validImages.length; i++) {
         const url = validImages[i];
         if (isImgBbPageUrl(url)) {
-          notify.error(`A imagem ${i + 1} parece ser um link da página do ImgBB. Use o link direto começando com https://i.ibb.co/`);
+          setMediaError(`Imagem ${i + 1}. Use o link direto do ImgBB começando com https://i.ibb.co/.`);
           return;
         }
         if (!isLikelyDirectImageUrl(url)) {
-          notify.error(`A imagem ${i + 1} não parece ser um endereço direto de imagem. Use um link direto terminando em .jpg, .png, .webp ou começando com https://i.ibb.co/`);
+          setMediaError(`Imagem ${i + 1}. Informe o endereço direto da imagem em .jpg, .png, .webp ou do i.ibb.co.`);
           return;
         }
       }
@@ -399,6 +411,7 @@ export default function PublicacoesView({
       imageMimeType: postType === 'single_image' && imageSource === 'upload' ? imageMimeType : undefined,
     };
 
+    setPublishing(true);
     const finishSaving = notify.saving();
     try {
       if (editingPubId) {
@@ -407,7 +420,7 @@ export default function PublicacoesView({
           setPublications(prev => prev.map(p => (p.id === editingPubId ? response.data! : p)));
           notify.success('Publicação atualizada com sucesso!');
         } else {
-          notify.error('Erro ao atualizar publicação: ' + (response.error || 'Erro desconhecido.'));
+          setFormError(response.error || 'Não foi possível atualizar a publicação.');
           return;
         }
       } else {
@@ -416,15 +429,15 @@ export default function PublicacoesView({
           setPublications(prev => [response.data!, ...prev]);
           notify.success('Publicação criada com sucesso!');
         } else {
-          notify.error('Erro ao criar publicação: ' + (response.error || 'Erro desconhecido.'));
+          setFormError(response.error || 'Não foi possível criar a publicação.');
           return;
         }
       }
 
       resetForm();
     } catch (error) {
-      notify.error(error instanceof Error ? error.message : 'Não foi possível salvar. Tente novamente.');
-    } finally { finishSaving(); }
+      setFormError(error instanceof Error ? error.message : 'Não foi possível salvar. Tente novamente.');
+    } finally { finishSaving(); setPublishing(false); }
   };
 
   const handleCopyLink = (pubId: string, approvalLink: string) => {
@@ -538,7 +551,15 @@ export default function PublicacoesView({
         }
       />
 
-      {focusedPublicationId && <div className="flex flex-wrap items-center justify-between gap-3 rounded-md bg-primary-subtle px-4 py-3"><p className="text-body-small text-foreground-secondary">Publicação selecionada no planner. Use “Editar” para ajustar os dados.</p><Button variant="ghost" onClick={() => setFocusedPublicationId('')}>Ver todas as publicações</Button></div>}
+      {focusedPublicationId && <div className="flex flex-wrap items-center justify-between gap-3 rounded-md bg-primary-subtle px-4 py-3"><p className="text-body-small text-foreground-secondary">Publicação selecionada.</p><Button variant="ghost" onClick={() => setFocusedPublicationId('')}>Ver todas as publicações</Button></div>}
+      {savedViews && <div className="flex flex-wrap items-end gap-3">
+        <div className="w-full sm:w-52"><Select label="Responsável" value={personFilter}
+          options={[{ value: 'all', label: 'Todos os responsáveis' }, ...Array.from(new Set([...members.map(member => member.name), ...(personFilter === 'all' ? [] : [personFilter])])).map(name => ({ value: name, label: name }))]}
+          onChange={event => setPersonFilter(event.target.value)} /></div>
+        <SavedViews module="publications" initial={savedViews} initialDefault={defaultView} filters={{ search: searchTerm, status: statusFilter, person: personFilter }} onApply={filters => {
+          setFocusedPublicationId(''); setSearchTerm(filters.search); setStatusFilter(filters.status); setPersonFilter(filters.person);
+        }} />
+      </div>}
 
       {/* Filters */}
       <div className="flex flex-col md:flex-row items-center gap-4 justify-between bg-card p-4 rounded-xl border border-border/80 shadow-sm">
@@ -558,7 +579,7 @@ export default function PublicacoesView({
         <div className="flex items-center gap-3 w-full md:w-auto">
           <Filter className="h-4 w-4 text-muted-foreground shrink-0" />
           <div className="flex gap-1.5 overflow-x-auto w-full md:w-auto">
-            {['all', 'pending_approval', 'approved', 'changes_requested', 'archived'].map((statusKey) => (
+            {['all', 'awaiting_approval', 'approved', 'changes_requested', 'archived'].map((statusKey) => (
               <button
                 key={statusKey}
                 onClick={() => setStatusFilter(statusKey)}
@@ -569,7 +590,7 @@ export default function PublicacoesView({
                 }`}
               >
                 {statusKey === 'all' && 'Todas'}
-                {statusKey === 'pending_approval' && 'Aguardando Aprovação'}
+                {statusKey === 'awaiting_approval' && 'Aguardando aprovação'}
                 {statusKey === 'approved' && 'Aprovadas'}
                 {statusKey === 'changes_requested' && 'Alteração Solicitada'}
                 {statusKey === 'archived' && 'Arquivadas'}
@@ -599,19 +620,22 @@ export default function PublicacoesView({
                 ? [pub.imageUrl]
                 : [];
             const isCarousel = pub.postType === 'carousel' || images.length > 1;
+            const coverUrl = images[0] || pub.imageUrl;
 
             return (
               <Card key={pub.id} className="overflow-hidden border border-border flex flex-col justify-between hover:shadow-md transition-shadow h-full bg-card">
                 <div className="flex flex-col flex-1">
                   {/* Visual Image Preview */}
                   <div className="relative h-48 bg-muted overflow-hidden shrink-0 border-b border-border/60">
-                    {brokenImages[images[0] || pub.imageUrl] ? (
+                    {!coverUrl ? (
+                      <div className="flex h-full items-center justify-center gap-2 text-caption text-foreground-muted"><ImageIcon className="size-4" aria-hidden="true" /> Sem imagem</div>
+                    ) : brokenImages[coverUrl] ? (
                       <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-muted text-muted-foreground gap-1 select-none">
                         <AlertCircle className="h-6 w-6 text-warning shrink-0" />
                         <span className="text-[11px] font-bold text-foreground">Imagem não carregada</span>
                         <span className="text-[9px] text-muted-foreground/90 max-w-[180px] leading-tight">Verifique se o link colado está correto.</span>
                         <a
-                          href={images[0] || pub.imageUrl}
+                          href={coverUrl}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="text-[9px] text-primary font-bold hover:underline mt-1 cursor-pointer flex items-center gap-0.5"
@@ -622,16 +646,13 @@ export default function PublicacoesView({
                     ) : (
                       /* eslint-disable-next-line @next/next/no-img-element */
                       <img
-                        src={images[0] || pub.imageUrl}
+                        src={coverUrl}
                         alt="Social media post visual creative"
                         className="w-full h-full object-cover"
                         loading={index < 2 ? 'eager' : 'lazy'}
                         fetchPriority={index === 0 ? 'high' : 'auto'}
                         decoding="async"
-                        onError={() => {
-                          const url = images[0] || pub.imageUrl;
-                          setBrokenImages(prev => ({ ...prev, [url]: true }));
-                        }}
+                        onError={() => setBrokenImages(prev => ({ ...prev, [coverUrl]: true }))}
                       />
                     )}
                     {isCarousel && (
@@ -864,13 +885,22 @@ export default function PublicacoesView({
       <Modal
         isOpen={isModalOpen}
         onClose={() => {
-          setIsModalOpen(false);
-          setEditingPubId(null);
+          if (!publishing) {
+            setChecked(false); setFormError(''); setMediaError('');
+            setIsModalOpen(false);
+            setEditingPubId(null);
+          }
         }}
         title={editingPubId ? "Editar Publicação" : "Cadastrar Nova Publicação"}
-        description={editingPubId ? "Atualize os dados da publicação." : "Crie um novo post de teste para aprovação do cliente."}
+        description={editingPubId ? "Atualize os dados da publicação." : "Prepare uma publicação para aprovação do cliente."}
+        footer={<>
+          <Button type="button" variant="outline" disabled={publishing} onClick={() => {
+            setChecked(false); setFormError(''); setMediaError(''); setIsModalOpen(false); setEditingPubId(null);
+          }}>Cancelar</Button>
+          <Button form="publication-editor" type="submit" isLoading={publishing} disabled={!canWrite}>{editingPubId ? 'Salvar alterações' : 'Criar publicação'}</Button>
+        </>}
       >
-        <form onSubmit={handleCreatePublication} className="space-y-4 pt-2">
+        <form id="publication-editor" noValidate onSubmit={handleCreatePublication} className="space-y-4 pt-2" aria-busy={publishing}>
           <div className="space-y-4">
             <Select
               label="Selecione o Cliente"
@@ -878,6 +908,7 @@ export default function PublicacoesView({
               options={clientOptions}
               value={selectedClientId}
               onChange={(e) => setSelectedClientId(e.target.value)}
+              error={checked && !clients.some(client => client.id === selectedClientId) ? 'Selecione o cliente da publicação.' : undefined}
               required
             />
 
@@ -1085,11 +1116,13 @@ export default function PublicacoesView({
             </div>
           )}
 
+          {mediaError && <p role="alert" className="rounded-md bg-danger-subtle p-3 text-sm text-danger">{mediaError}</p>}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <DatePicker
               label="Previsão de Postagem"
               value={scheduledDate}
               onChange={(e) => setScheduledDate(e.target.value)}
+              error={checked && !scheduledDate ? 'Informe a data prevista.' : undefined}
               required
             />
             <Select
@@ -1105,6 +1138,7 @@ export default function PublicacoesView({
             placeholder="Texto que acompanhará o criativo..."
             value={caption}
             onChange={(e) => setCaption(e.target.value)}
+            error={checked && !caption.trim() ? 'Escreva a legenda da publicação.' : undefined}
             rows={4}
             required
           />
@@ -1181,21 +1215,7 @@ export default function PublicacoesView({
             </div>
           )}
 
-          <div className="flex justify-end gap-3 pt-4 border-t border-border/20">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                setIsModalOpen(false);
-                setEditingPubId(null);
-              }}
-            >
-              Cancelar
-            </Button>
-            <Button disabled={!canWrite} type="submit">
-              {editingPubId ? 'Salvar Alterações' : 'Criar Publicação'}
-            </Button>
-          </div>
+          {formError && <p role="alert" className="rounded-md bg-danger-subtle p-3 text-sm text-danger">{formError}</p>}
         </form>
       </Modal>
     </div>

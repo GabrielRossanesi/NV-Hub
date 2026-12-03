@@ -10,7 +10,7 @@ export const menuGroups: { title: string; items: MenuItem[] }[] = [
   ] },
   { title: 'Operações', items: [
     { label: 'Onboarding', href: '/onboarding', icon: UserPlus, feature: 'onboarding' }, { label: 'Publicações', href: '/publicacoes', icon: Megaphone, feature: 'publications' },
-    { label: 'Tarefas', href: '/tarefas', icon: CheckSquare, feature: 'tasks' }, { label: 'Histórico', href: '/historico', icon: History, feature: 'history' },
+    { label: 'Tarefas', href: '/tarefas', icon: CheckSquare, feature: 'tasks' }, { label: 'Pendências', href: '/pendencias', icon: CheckSquare }, { label: 'Histórico', href: '/historico', icon: History, feature: 'history' },
   ] },
   { title: 'Gestão', items: [ { label: 'Financeiro', href: '/financeiro', icon: Landmark, feature: 'financial' }, { label: 'Equipe', href: '/equipe', icon: Users, feature: 'team' }, { label: 'Configurações', href: '/configuracoes', icon: Settings } ] },
   { title: 'Administração', items: [
