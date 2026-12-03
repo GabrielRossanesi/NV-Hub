@@ -10,7 +10,7 @@ import { PageHeader } from '../../components/ui/page-header';
 import { formatDateBR } from '../../lib/date';
 import { changeWorkspaceState } from './workspace-actions';
 
-export type WorkItem = { id: string; title: string; category: string; href: string; date: string; tone: 'danger' | 'warning' | 'info' };
+export type WorkItem = { id: string; title: string; description?: string; category: string; href: string; date: string; tone: 'danger' | 'warning' | 'info' };
 
 export default function WorkQueue({ workspaceId, items, initialResolved, personal }: {
   workspaceId: string; items: WorkItem[]; initialResolved: string[]; personal: boolean;
@@ -30,7 +30,7 @@ export default function WorkQueue({ workspaceId, items, initialResolved, persona
     finally { setBusy(''); }
   }
   return <div className="space-y-5">
-    <PageHeader variant="operational" title="Pendências" description="Atribuições, vencimentos e publicações que precisam de acompanhamento." />
+    <PageHeader variant="operational" title="Pendências" description="Tarefas, publicações e retornos de leads que precisam de acompanhamento." />
     {personal && <div className="flex gap-2">
       <Button variant={showResolved ? 'outline' : 'primary'} aria-pressed={!showResolved} onClick={() => setShowResolved(false)}>Abertas</Button>
       <Button variant={showResolved ? 'primary' : 'outline'} aria-pressed={showResolved} onClick={() => setShowResolved(true)}>Resolvidas</Button>
@@ -40,6 +40,7 @@ export default function WorkQueue({ workspaceId, items, initialResolved, persona
       {visible.map(item => <li key={item.id} className="flex flex-col gap-2 p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <Link href={item.href} className="inline-flex max-w-full items-center gap-1.5 break-words font-semibold hover:text-primary hover:underline">{item.title}<ArrowUpRight className="size-4 shrink-0" aria-hidden="true" /></Link>
+          {item.description && <p className="mt-1 break-words text-caption text-foreground-muted">{item.description}</p>}
           <div className="mt-1.5 flex flex-wrap items-center gap-2"><Badge variant={item.tone}>{item.category}</Badge>
             {item.date && <span className="text-caption text-foreground-muted">{formatDateBR(item.date)}</span>}</div>
         </div>
@@ -48,6 +49,6 @@ export default function WorkQueue({ workspaceId, items, initialResolved, persona
         </Button>}
       </li>)}
     </ul> : <EmptyState icon={<CheckSquare className="size-5" />} title={showResolved ? 'Nenhuma pendência resolvida' : 'Nenhuma pendência aberta'} />}
-    {personal && <p className="text-caption text-foreground-muted">Resolver aqui atualiza sua fila pessoal. A tarefa ou publicação mantém seu estado no módulo de origem.</p>}
+    {personal && <p className="text-caption text-foreground-muted">Resolver aqui atualiza sua fila pessoal. O registro mantém seu estado no módulo de origem.</p>}
   </div>;
 }

@@ -188,7 +188,7 @@ export default function DashboardPageClient({
         title="Dashboard"
         description={`${longDate.format(now)}${isDatabaseMode ? '' : ' · Sandbox'}`}
         actions={<>
-          {isDatabaseMode && (showTasks || showPublications) && <Link href="/pendencias" className="nv-button inline-flex min-h-10 items-center rounded-md border border-border px-4 text-sm font-semibold transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-primary">Pendências</Link>}
+          {isDatabaseMode && (showTasks || showPublications || showClients) && <Link href="/pendencias" className="nv-button inline-flex min-h-10 items-center rounded-md border border-border px-4 text-sm font-semibold transition-colors hover:bg-surface-subtle focus-visible:outline-2 focus-visible:outline-primary">Pendências</Link>}
           {action && <Link href={action.href} className="nv-button inline-flex min-h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-body-small font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
             {action.label} <ArrowRight className="size-4" aria-hidden="true" />
           </Link>}

@@ -10,6 +10,7 @@ import MetricCard from '../../components/ui/metric-card';
 import { PageHeader } from '../../components/ui/page-header';
 import Select from '../../components/ui/select';
 import { trafficNoticeLabels, type TrafficRow } from '../../lib/ads-overview';
+import { leadQueueForClient } from '../../lib/lead-follow-up';
 
 type ClientOption = { id: string; companyName: string };
 const dateLabel = (date: string) => date.split('-').reverse().join('/');
@@ -51,14 +52,14 @@ export default function TrafficOverview({ rows, clients, selected }: { rows: Tra
 
   return <div className="space-y-6">
     <PageHeader variant="operational" title="Tráfego pago" description="Acompanhe as campanhas e o orçamento das contas de anúncios dos seus clientes."
-      actions={<div className="w-full sm:w-64">
+      actions={<><Link href={leadQueueForClient(selected?.id)} className="nv-button inline-flex min-h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-primary">Atendimento de leads <ArrowUpRight className="size-4" aria-hidden="true" /></Link><div className="w-full sm:w-64">
         <Select label="Filtrar por cliente" value={selected?.id ?? ''} disabled={pending || !clients.length} placeholder="Todos os clientes"
           options={clients.map(client => ({ value: client.id, label: client.companyName }))}
           onChange={event => {
             const id = event.target.value;
             startTransition(() => router.push(id ? clientHref(id) : '/trafego', { scroll: false }));
           }} />
-      </div>} />
+      </div></>} />
     <div aria-busy={pending} className="space-y-6">
       {pending && <p role="status" className="sr-only">Atualizando o filtro de clientes…</p>}
       <div className="grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-3">

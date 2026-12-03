@@ -32,6 +32,7 @@ model User {
   accounts           Account[]
   memberships        Member[]
   assignedTasks      Task[]     @relation("TaskAssignedUser")
+  assignedLeads      CapturedLead[] @relation("LeadAssignedUser")
   taskNotes          TaskNote[] @relation("TaskNoteAuthor")
 
   @@map("user")
@@ -347,10 +348,36 @@ model CapturedLead {
   gclid          String?
   fbclid         String?
   createdAt      DateTime @default(now())
+  status         String   @default("new")
+  assignedUserId String?
+  assignedUser   User?    @relation("LeadAssignedUser", fields: [assignedUserId], references: [id], onDelete: SetNull)
+  nextAction     String?
+  nextActionDate DateTime? @db.Date
+  lastContactAt  DateTime?
+  version        Int      @default(0)
+  activities     LeadActivity[]
 
+  @@unique([id, organizationId])
   @@unique([organizationId, clientId, externalId])
   @@index([organizationId, clientId, createdAt])
+  @@index([organizationId, status, nextActionDate])
+  @@index([organizationId, assignedUserId])
   @@map("captured_lead")
+}
+
+model LeadActivity {
+  id             String       @id @default(uuid())
+  organizationId String
+  leadId         String
+  lead           CapturedLead @relation(fields: [leadId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  actorName      String
+  kind           String
+  detail         String
+  channel        String?
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId, leadId, createdAt, id])
+  @@map("lead_activity")
 }
 
 model TaskTemplate {

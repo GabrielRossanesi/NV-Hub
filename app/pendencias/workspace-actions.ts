@@ -56,7 +56,7 @@ export async function changeWorkspaceState(workspaceId: string, change: Workspac
       if (member.disabledAt) throw new Error('Seu vínculo está desativado.');
       const current = parseState(member.workspaceState);
       if (change.kind === 'resolve') {
-        if (!/^(task|publication):[a-z0-9-]{1,80}:(late|due|assigned|revision|approval)(?::[a-z0-9-]{1,36})?$/i.test(change.id) || typeof change.resolved !== 'boolean') throw new Error('Pendência inválida.');
+        if (!/^(task|publication|lead):[a-z0-9-]{1,80}:(late|due|assigned|revision|approval)(?::[a-z0-9-]{1,36})?$/i.test(change.id) || typeof change.resolved !== 'boolean') throw new Error('Pendência inválida.');
         current.resolved = current.resolved.filter(id => id !== change.id);
         if (change.resolved) current.resolved.push(change.id);
         current.resolved = current.resolved.slice(-500);

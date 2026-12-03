@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { Link2, RefreshCw, Plus, ArrowUpRight, ShieldCheck, Copy, Megaphone } from 'lucide-react';
 import Button from '../ui/button';
 import Input from '../ui/input';
@@ -9,6 +10,7 @@ import Modal from '../ui/modal';
 import { getClientAds, connectAdAccount, syncAdAccount, disconnectAdAccount, manageLeadIntake, updateAdBudget } from '../../app/clientes/ads-actions';
 import type { AdConnectionView, AdCredentials, AdProvider, ClientAdsView } from '../../lib/ads-types';
 import { isActiveCampaign as active, totals } from '../../lib/ads-validation';
+import { leadQueueForClient } from '../../lib/lead-follow-up';
 
 const platform = { google: 'Google Ads', meta: 'Meta Ads' };
 const money = (value: number | null, currency = 'BRL') => value === null ? '—' : new Intl.NumberFormat('pt-BR', { style: 'currency', currency }).format(value);
@@ -100,11 +102,13 @@ export default function ClientAds({ clientId, databaseMode, onAccountsChange }: 
           <details className="text-sm"><summary className="cursor-pointer text-primary py-1">Instruções para conectar o formulário</summary><div className="space-y-3 mt-3 text-foreground-muted"><p>Envie JSON por POST para:</p><code className="block break-all text-caption">{origin}/api/leads/capture</code><p>Headers: <code>Content-Type: application/json</code> e <code>Authorization: Bearer SUA_CHAVE</code>.</p><pre className="max-w-full overflow-x-auto rounded-md bg-surface-subtle p-3 text-caption">{JSON.stringify({ externalId: 'id-unico-do-formulario', name: 'Nome do contato', email: 'contato@exemplo.com', utm_source: 'google', utm_medium: 'cpc', utm_campaign: 'campanha', campaignId: 'id-da-campanha', gclid: 'identificador-do-clique' }, null, 2)}</pre><p>Encaminhe também phone, utm_content, utm_term e fbclid, quando disponíveis. Reenvios com o mesmo externalId não criam duplicatas.</p></div></details>
         </div>
       </div>
-      <div className="flex items-center justify-between gap-4"><h4 className="text-sm font-semibold">Leads capturados <span className="text-foreground-muted font-normal">({data.leadCount})</span></h4><Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(async () => { await reload(); return { success: true }; }, '')}><RefreshCw className="h-3.5 w-3.5 mr-1.5" /> Atualizar lista</Button></div>
+      <div className="flex flex-wrap items-center justify-between gap-3"><h4 className="text-sm font-semibold">Leads capturados <span className="text-foreground-muted font-normal">({data.leadCount})</span></h4>
+        <div className="flex flex-wrap items-center gap-3"><Link href={leadQueueForClient(clientId)} className="inline-flex items-center gap-1 rounded text-sm font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary">Abrir atendimento <ArrowUpRight className="size-4" aria-hidden="true" /></Link>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(async () => { await reload(); return { success: true }; }, '')}><RefreshCw className="h-3.5 w-3.5 mr-1.5" /> Atualizar lista</Button></div></div>
       {data.leads.length ? <div className="overflow-x-auto rounded-lg border border-border bg-surface"><table className="w-full text-sm"><thead className="bg-surface-subtle text-left text-caption text-foreground-muted"><tr><th className="p-3 font-medium">Contato</th><th className="p-3 font-medium">Origem</th><th className="p-3 font-medium">Campanha</th><th className="p-3 font-medium">Recebido em</th></tr></thead><tbody className="divide-y divide-border">{data.leads.map(lead => <tr key={lead.id}><td className="p-3"><span className="block font-medium">{lead.name}</span><span className="text-caption text-foreground-muted break-all">{lead.email || lead.phone}</span></td><td className="p-3">{lead.source || (lead.gclid ? 'Google (ID de clique)' : lead.fbclid ? 'Meta (ID de clique)' : 'Não informada')}<span className="block text-caption text-foreground-muted">{lead.medium}</span></td><td className="p-3">{lead.campaign || 'Não informada'}<span className="block text-caption text-foreground-muted">{lead.campaignId}</span></td><td className="p-3 whitespace-nowrap text-caption">{new Date(lead.createdAt).toLocaleString('pt-BR')}</td></tr>)}</tbody></table></div> : <p className="py-4 text-sm text-foreground-muted">Nenhum contato recebido. Configure o envio pelo formulário e use os links rastreados nas campanhas.</p>}
       {data.leadCount > 50 && <p className="text-caption text-foreground-muted">Exibindo os 50 contatos mais recentes.</p>}
     </section>
-    <p className="border-t border-border pt-4 text-caption text-foreground-muted">Conversões das plataformas e contatos capturados são medidas diferentes. Atendimento, vendas fechadas e ROI serão adicionados na próxima etapa.</p>
+    <p className="border-t border-border pt-4 text-caption text-foreground-muted">Conversões das plataformas e contatos capturados são medidas diferentes.</p>
     <Modal isOpen={!!connecting} onClose={() => { if (!busy) setConnecting(null); }} title={connecting ? `Conectar ${platform[connecting]}` : 'Conectar conta'} description="As credenciais são protegidas no servidor e não voltam a ser exibidas." size="lg">
       {connecting && <ConnectForm key={connecting} provider={connecting} busy={busy} onSubmit={async (accountId, credentials) => {
         await run(async () => { const result = await connectAdAccount(clientId, { provider: connecting, accountId, credentials }); if (result.success && live.current) setConnecting(null); return result; }, 'Conta validada e campanhas sincronizadas.', true);

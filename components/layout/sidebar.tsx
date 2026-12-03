@@ -176,7 +176,7 @@ export function Sidebar({ isOpen, onClose, triggerRef, account }: SidebarProps) 
 
   const filterMenuItems = (items: MenuItem[]) => items.filter(item => {
     if (item.href === '/dashboard' && isDatabaseDataMode && !databaseTenantContext) return false;
-    if (item.href === '/pendencias' && (!isDatabaseDataMode || !(currentFeatures.tasks || currentFeatures.publications))) return false;
+    if (item.href === '/pendencias' && (!isDatabaseDataMode || !(currentFeatures.tasks || currentFeatures.publications || currentFeatures.clients))) return false;
     if (item.href === '/equipe' && isDatabaseDataMode && !['owner', 'admin'].includes(databaseTenantContext?.membershipRole || '')) return false;
     if (item.isOperator && isDatabaseDataMode) return routeAllowed(item.href, currentFeatures, account?.platformRole);
     if (item.feature) {
