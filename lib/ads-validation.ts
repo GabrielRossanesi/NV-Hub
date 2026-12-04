@@ -16,7 +16,7 @@ export function accountIdValue(provider: AdProvider, value: unknown) {
 }
 export function credentialsValue(provider: AdProvider, value: AdCredentials): AdCredentials {
   if (!value || typeof value !== 'object') throw new Error('Informe as credenciais.');
-  const required = provider === 'meta' ? ['accessToken'] : ['clientId', 'clientSecret', 'refreshToken', 'developerToken'];
+  const required = provider === 'meta' ? ['accessToken'] : ['clientId', 'clientSecret', 'refreshToken'];
   const clean: Record<string, string> = {};
   for (const key of [...required, ...(provider === 'google' ? ['loginCustomerId'] : [])]) {
     const raw = value[key as keyof AdCredentials];

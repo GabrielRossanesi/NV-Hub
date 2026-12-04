@@ -12,6 +12,7 @@
     "test:security": "node scripts/test-security.mjs",
     "test:cnpj": "node scripts/test-cnpj.mjs",
     "test:client-ads": "node scripts/test-client-ads.mjs",
+    "test:client-services": "node scripts/test-client-services.mjs",
     "test:lead-follow-up": "node scripts/test-lead-follow-up.mjs",
     "test:tenant-finance": "node scripts/test-tenant-finance.mjs",
     "test:profile-photo": "node scripts/test-profile-photo.mjs",

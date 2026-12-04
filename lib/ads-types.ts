@@ -4,7 +4,6 @@ export type AdCredentials = {
   clientId?: string;
   clientSecret?: string;
   refreshToken?: string;
-  developerToken?: string;
   loginCustomerId?: string;
 };
 export type CampaignMetric = {

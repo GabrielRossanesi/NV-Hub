@@ -145,6 +145,7 @@ model Organization {
   publications Publication[]
   taskTemplates TaskTemplate[]
   financialTitles FinancialTitle[]
+  services    CompanyService[]
 
   @@map("organization")
 }
@@ -271,7 +272,37 @@ model Client {
   adConnections   AdConnection[]
   leadIntake      LeadIntake?
   capturedLeads   CapturedLead[]
+  contractedServices ClientService[]
 
+}
+
+model CompanyService {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  nameKey        String
+  archivedAt     DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  clientLinks    ClientService[]
+
+  @@unique([id, organizationId])
+  @@unique([organizationId, nameKey])
+  @@map("company_service")
+}
+
+model ClientService {
+  organizationId String
+  clientId       String
+  serviceId      String
+  client         Client         @relation(fields: [clientId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  service        CompanyService @relation(fields: [serviceId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  createdAt      DateTime       @default(now())
+
+  @@id([organizationId, clientId, serviceId])
+  @@index([organizationId, serviceId])
+  @@map("client_service")
 }
 
 // --- Task & TaskNote Models ---

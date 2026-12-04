@@ -24,7 +24,9 @@ Somente proprietários e administradores com acesso de escrita em Clientes geren
 5. Publicar o código no ambiente de destino, abrir Configurações, escolher o cliente e conectar uma conta com acesso válido. Confirmar moeda, fuso, intervalo, campanhas e atualização após recarregar.
 6. Para registrar contatos, habilitar a captura do cliente, copiar a chave exibida uma única vez e configurar o envio no backend do formulário. Não colocar essa chave em scripts públicos, GTM ou URLs.
 
-Credenciais necessárias: Google OAuth Client ID, Client Secret, Refresh Token autorizado com escopo `https://www.googleapis.com/auth/adwords`, Developer Token e, quando necessário, ID da MCC. Na Meta: ID da conta e token com `ads_read` e acesso ao ativo. O acesso a contas de terceiros pode exigir revisão e permissões adicionais nas plataformas.
+No Google Ads, informe o ID da conta do cliente, o OAuth Client ID, o Client Secret e o Refresh Token autorizado com o escopo `https://www.googleapis.com/auth/adwords`. Preencha o ID da MCC quando o acesso à conta do cliente passar por uma gerenciadora. Para contas reais, o projeto Google Cloud das credenciais OAuth precisa ter acesso Explorer ou superior. O Google encerrou a exigência do Developer Token. O formulário confere os campos durante o preenchimento, e **Testar e conectar** verifica o acesso na API antes de salvar. [Migração do Developer Token](https://developers.google.com/google-ads/api/docs/api-policy/developer-token)
+
+Na Meta, informe o ID da conta e o token com `ads_read` e acesso ao ativo. O acesso a contas de terceiros pode exigir revisão e permissões adicionais nas plataformas.
 
 ## Captura de leads
 

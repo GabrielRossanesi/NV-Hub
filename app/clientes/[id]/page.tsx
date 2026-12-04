@@ -29,6 +29,7 @@ import DatePicker from '../../../components/ui/date-picker';
 import { SetupProgressModal, SetupIndicator } from '../../../components/ui/setup-progress-modal';
 import ClientAds from '../../../components/clients/client-ads';
 import ClientPortalControl from '../../../components/clients/client-portal-control';
+import ClientServices from '../../../components/clients/client-services';
 import { approvalStatuses, openTaskStatuses, publicationHref, taskHref } from '../../../lib/workspace-views';
 import { operationalToday, taskDay } from '../../../lib/task-template-plan';
 import { isDatabaseDataMode } from '../../../lib/data-mode';
@@ -396,7 +397,9 @@ export default function ClientProfilePage() {
         </TabsContent>
 
         {/* Tab 1: CRM Details */}
-        <TabsContent value="dados">
+        <TabsContent value="dados" className="space-y-4">
+          {isDatabaseMode && <ClientServices key={`${client.organizationId}:${clientId}:${client.commercialStatus}`}
+            organizationId={client.organizationId} clientId={clientId} onSaved={() => void loadDbData()} />}
           <Card>
             <CardHeader>
               <CardTitle>Dados Cadastrais Detalhados</CardTitle>

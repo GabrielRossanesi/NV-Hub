@@ -120,10 +120,31 @@ fetchImpl = async (url, init) => {
   if (!query.includes('metrics.')) return Response.json([{ results: [{ campaign: { id: '1', name: 'Ativa sem métricas', status: 'ENABLED' } }] }]);
   return Response.json([{ results: [{ campaign: { id: '2', name: 'Removida', status: 'REMOVED' }, metrics: { costMicros: '5000000', clicks: '1', impressions: '10', conversions: 0 } }] }]);
 };
-const google = await providers.fetchAdReport('google', '1234567890', { clientId: 'oauth-client', clientSecret: 'secret', refreshToken: 'refresh', developerToken: 'developer', loginCustomerId: '9999999999' });
+const googleCredentials = { clientId: 'oauth-client', clientSecret: 'secret', refreshToken: 'refresh' };
+equal(JSON.stringify(validation.credentialsValue('google', googleCredentials)), JSON.stringify(googleCredentials));
+equal(JSON.stringify(validation.credentialsValue('google', { ...googleCredentials, developerToken: 'legacy' })), JSON.stringify(googleCredentials));
+const google = await providers.fetchAdReport('google', '1234567890', { ...googleCredentials, loginCustomerId: '9999999999' });
 equal(google.campaigns.length, 2);
 equal(validation.totals(google.campaigns).spend, 5);
 equal(requests.at(-1).init.headers['login-customer-id'], '9999999999');
+equal(requests.at(-1).init.headers['developer-token'], undefined);
+await providers.fetchAdReport('google', '1234567890', { ...googleCredentials, developerToken: 'legacy' });
+equal(requests.at(-1).init.headers['developer-token'], undefined);
+equal(requests.at(-1).init.headers['login-customer-id'], undefined);
+fetchImpl = async () => Response.json({ error: 'invalid_grant', error_description: 'private-payload' }, { status: 400 });
+await rejects(() => providers.fetchAdReport('google', '1234567890', googleCredentials),
+  error => /recusou o Refresh Token/.test(error.message) && !error.message.includes('private-payload'));
+fetchImpl = async () => Response.json({ error: 'invalid_client' }, { status: 401 });
+await rejects(() => providers.fetchAdReport('google', '1234567890', googleCredentials), /Confira se o Client ID e o Client Secret/);
+for (const [code, expected] of [
+  ['CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION', /acesso Explorer/],
+  ['USER_PERMISSION_DENIED', /ID da gerenciadora/],
+]) {
+  fetchImpl = async url => url.includes('oauth2')
+    ? Response.json({ access_token: 'short-lived' })
+    : Response.json({ error: { details: [{ errors: [{ errorCode: { authorizationError: code } }] }] } }, { status: 403 });
+  await rejects(() => providers.fetchAdReport('google', '1234567890', googleCredentials), expected);
+}
 
 // Execute the actual server actions against scope-checking adapters.
 let role = 'owner', tenant = 'org1', feature = true, readDenied = false, calls = [], rateAllowed = true;
@@ -191,6 +212,8 @@ equal(savedConnection.create.organizationId, 'org1');
 equal(savedConnection.create.clientId, 'client1');
 equal(savedConnection.create.credentials, 'ciphertext');
 equal(savedConnection.update.budget, undefined, 'Reconnection must preserve the budget when no replacement was supplied');
+equal((await actions.connectAdAccount('client1', { provider: 'google', accountId: '123-456-7890', credentials: googleCredentials })).success, true);
+equal(calls.filter(call => call[0] === 'upsert').at(-1)[1].create.accountId, '1234567890');
 equal((await actions.saveCompanySettings('Empresa atualizada')).success, true);
 equal((await actions.saveCompanySettings('x')).success, false);
 role = 'viewer'; equal((await actions.saveCompanySettings('Empresa')).success, false); role = 'owner';

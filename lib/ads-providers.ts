@@ -14,14 +14,18 @@ function integer(value: unknown) {
   if (!Number.isSafeInteger(parsed)) throw new Error('A plataforma retornou uma contagem inválida.');
   return parsed;
 }
-async function request(url: string, init: RequestInit = {}) {
+async function request(url: string, init: RequestInit = {}, explainError?: (payload: unknown) => string | undefined) {
   let response: Response;
   try { response = await fetch(url, { ...init, cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(25_000) }); }
   catch { throw new Error('A plataforma não respondeu. Tente sincronizar novamente.'); }
   if (!response.ok) {
-    // Never surface provider bodies: they may include credentials or request payloads.
-    if ([401, 403].includes(response.status)) throw new Error('Acesso recusado. Verifique as credenciais e as permissões da conta.');
     if (response.status === 429) throw new Error('Limite da plataforma atingido. Aguarde antes de tentar novamente.');
+    // Only return fixed explanations for known codes. Provider bodies may contain credentials.
+    if (explainError && response.status < 500) {
+      const message = explainError(await response.json().catch(() => null));
+      if (message) throw new Error(message);
+    }
+    if ([401, 403].includes(response.status)) throw new Error('Acesso recusado. Verifique as credenciais e as permissões da conta.');
     throw new Error(`Não foi possível consultar a plataforma (HTTP ${response.status}). Verifique o ID da conta e a configuração da API.`);
   }
   try { return await response.json() as unknown; }
@@ -46,17 +50,44 @@ export function parseMetaCampaign(value: unknown, insight: unknown): CampaignMet
   return { externalId: str(campaign.id), name: str(campaign.name), status: str(campaign.effective_status) || str(campaign.status),
     spend: number(metrics.spend), clicks: integer(metrics.clicks), impressions: integer(metrics.impressions), conversions: number(lead?.value) };
 }
+function googleOAuthError(payload: unknown) {
+  switch (row(payload).error) {
+    case 'invalid_client':
+    case 'unauthorized_client':
+      return 'O Google recusou o cliente OAuth. Confira se o Client ID e o Client Secret pertencem à mesma credencial no Google Cloud.';
+    case 'invalid_grant':
+      return 'O Google recusou o Refresh Token. Gere um novo com o mesmo Client ID e Client Secret e use a conta Google que tem acesso aos anúncios.';
+  }
+}
+
+function googleAdsError(payload: unknown) {
+  const details = row(row(payload).error).details;
+  if (!Array.isArray(details)) return;
+  const codes = details.flatMap(detail => {
+    const { errors, reason } = row(detail);
+    const adsCodes = Array.isArray(errors) ? errors.flatMap(item => Object.values(row(row(item).errorCode))) : [];
+    return [reason, ...adsCodes];
+  });
+  if (codes.includes('CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION')) return 'O projeto Google Cloud só tem acesso a contas de teste. Solicite acesso Explorer ou superior na Visão geral da Google Ads API.';
+  if (codes.includes('SERVICE_DISABLED')) return 'Ative a Google Ads API no projeto Google Cloud onde você criou as credenciais OAuth.';
+  if (codes.includes('ACCESS_TOKEN_SCOPE_INSUFFICIENT')) return 'Gere um novo Refresh Token com a permissão https://www.googleapis.com/auth/adwords.';
+  if (codes.includes('USER_PERMISSION_DENIED') || codes.includes('INVALID_LOGIN_CUSTOMER_ID_SERVING_CUSTOMER_ID_COMBINATION')) {
+    return 'O Google recusou o acesso à conta de anúncios. Confira se o e-mail autorizado tem acesso a ela e se o ID da gerenciadora (MCC) está correto, quando aplicável.';
+  }
+  if (codes.includes('CLIENT_CUSTOMER_ID_INVALID') || codes.includes('CUSTOMER_NOT_FOUND')) return 'O Google não encontrou a conta de anúncios. Confira o ID da conta do cliente e o ID da gerenciadora, se utilizado.';
+}
+
 async function googleReport(accountId: string, credentials: AdCredentials): Promise<AdReport> {
   const version = process.env.GOOGLE_ADS_API_VERSION || 'v26';
   if (!/^v\d+$/.test(version)) throw new Error('Versão da API Google inválida no servidor.');
   const token = row(await request('https://oauth2.googleapis.com/token', { method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ client_id: credentials.clientId!, client_secret: credentials.clientSecret!, refresh_token: credentials.refreshToken!, grant_type: 'refresh_token' }) }));
+    body: new URLSearchParams({ client_id: credentials.clientId!, client_secret: credentials.clientSecret!, refresh_token: credentials.refreshToken!, grant_type: 'refresh_token' }) }, googleOAuthError));
   if (!str(token.access_token)) throw new Error('O Google não concedeu acesso. Gere uma nova autorização.');
-  const headers: Record<string, string> = { Authorization: `Bearer ${token.access_token}`, 'developer-token': credentials.developerToken!, 'Content-Type': 'application/json' };
+  const headers: Record<string, string> = { Authorization: `Bearer ${token.access_token}`, 'Content-Type': 'application/json' };
   if (credentials.loginCustomerId) headers['login-customer-id'] = credentials.loginCustomerId;
   const search = async (query: string) => {
-    const data = await request(`https://googleads.googleapis.com/${version}/customers/${accountId}/googleAds:searchStream`, { method: 'POST', headers, body: JSON.stringify({ query }) });
+    const data = await request(`https://googleads.googleapis.com/${version}/customers/${accountId}/googleAds:searchStream`, { method: 'POST', headers, body: JSON.stringify({ query }) }, googleAdsError);
     if (!Array.isArray(data)) throw new Error('Resposta inválida do Google Ads.');
     return data.flatMap(batch => Array.isArray(row(batch).results) ? row(batch).results as unknown[] : []);
   };

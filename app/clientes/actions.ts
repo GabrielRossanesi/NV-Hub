@@ -509,6 +509,7 @@ export async function getClientProfileDbData(clientId: string) {
     const actorNames = new Map(actors.map(actor => [actor.id, actor.name]));
     const labels: Record<string, string> = {
       CLIENT_CREATED: 'Cliente cadastrado', CLIENT_UPDATED: 'Cadastro atualizado', TASK_CREATED: 'Tarefa criada',
+      CLIENT_SERVICES_UPDATED: 'Serviços contratados atualizados',
       TASK_UPDATED: 'Tarefa atualizada', TASK_COMPLETED: 'Tarefa concluída', TASK_REOPENED: 'Tarefa reaberta',
       PUBLICATION_CREATED: 'Publicação criada', PUBLICATION_UPDATED: 'Publicação atualizada',
       PUBLIC_APPROVAL_APPROVED_EXTERNAL: 'Publicação aprovada', PUBLIC_APPROVAL_CHANGES_REQUESTED_EXTERNAL: 'Alteração solicitada',

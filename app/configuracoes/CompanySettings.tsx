@@ -5,12 +5,14 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowUpRight, Building2, ShieldCheck } from 'lucide-react';
 import { saveCompanySettings, type getCompanySettings } from '../clientes/ads-actions';
+import type { getCompanyServices } from '../clientes/service-actions';
+import CompanyServiceCatalog from './CompanyServiceCatalog';
 import Button from '../../components/ui/button';
 import Input from '../../components/ui/input';
 import PageHeader from '../../components/ui/page-header';
 
 type Settings = Awaited<ReturnType<typeof getCompanySettings>>;
-export default function CompanySettings({ settings }: { settings: Settings }) {
+export default function CompanySettings({ settings, catalog }: { settings: Settings; catalog: Awaited<ReturnType<typeof getCompanyServices>> }) {
   const router = useRouter();
   const [name, setName] = useState(settings.organization.name);
   const [busy, setBusy] = useState(false);
@@ -34,6 +36,7 @@ export default function CompanySettings({ settings }: { settings: Settings }) {
         {message && <p role="status" className={`text-sm ${failed ? 'text-danger' : 'text-success'}`}>{message}</p>}
       </form>
     </section>
+    <CompanyServiceCatalog organizationId={settings.organization.id} initial={catalog} canManage={settings.canManage} />
     <section className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-start"><div><h2 className="text-section-title font-semibold">Google Ads e Meta Ads</h2><p className="mt-1 text-sm text-foreground-muted">Abra um cliente para conectar contas, acompanhar campanhas e configurar a origem dos leads.</p></div><ShieldCheck className="h-5 w-5 text-primary shrink-0" aria-hidden="true" /></div>
       {!settings.encryptionReady && <p className="rounded-md bg-warning-subtle p-4 text-sm text-warning">A proteção de credenciais precisa ser configurada no servidor antes de conectar contas.</p>}

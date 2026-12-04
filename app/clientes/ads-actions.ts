@@ -149,7 +149,7 @@ export async function getCompanySettings() {
   if (!isDatabaseDataMode) throw new Error('Ambiente demonstrativo.');
   const organizationId = await getActiveOrganizationId();
   const member = await validateTenantAccess(organizationId);
-  const organization = await prisma.organization.findUniqueOrThrow({ where: { id: organizationId }, select: { name: true, slug: true, planId: true, features: { select: { clients: true } } } });
+  const organization = await prisma.organization.findUniqueOrThrow({ where: { id: organizationId }, select: { id: true, name: true, slug: true, planId: true, features: { select: { clients: true } } } });
   let clients: { id: string; companyName: string }[] = [];
   const clientsEnabled = organization.features?.clients ?? getPlanDefaultFeatures(organization.planId as 'starter' | 'pro' | 'enterprise').clients;
   if (permissionDecision(member.role, 'clients.read', member.permissionOverrides, clientsEnabled).allowed) {
