@@ -1,11 +1,11 @@
 .page {
-  --login-dark: #121316;
+  --login-dark: var(--brand-navy);
   --login-light: #f5f5f7;
   --login-ink: #181a20;
   --login-muted: #626673;
   --login-border: #c8cbd3;
   --login-accent: #925d12;
-  --login-gold: #d8aa58;
+  --login-brand: color-mix(in srgb, var(--brand-hub) 56%, var(--brand-white));
   min-height: 100svh;
   background: var(--login-light);
 }
@@ -17,9 +17,8 @@
   color: var(--login-light);
   --foreground: var(--login-light);
   --color-foreground: var(--login-light);
-  --color-primary: var(--login-gold);
-  --primary: var(--login-gold);
-  --brand-mark-background: #2a2114;
+  --color-primary: var(--login-brand);
+  --primary: var(--login-brand);
 }
 .brandPanel::before {
   content: '';
@@ -27,7 +26,7 @@
   position: absolute;
   inset: 0;
   opacity: 0.3;
-  background-image: linear-gradient(#d8aa5814 1px, transparent 1px), linear-gradient(90deg, #d8aa5814 1px, transparent 1px);
+  background-image: linear-gradient(#7950ff20 1px, transparent 1px), linear-gradient(90deg, #7950ff20 1px, transparent 1px);
   background-size: 48px 48px;
   mask-image: linear-gradient(black, transparent);
 }
@@ -35,7 +34,7 @@
   position: relative;
 }
 .eyebrow {
-  color: var(--login-gold);
+  color: var(--login-brand);
   font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0.18em;
@@ -68,7 +67,7 @@
   border-bottom: 1px solid #ffffff1a;
 }
 .module svg {
-  color: var(--login-gold);
+  color: var(--login-brand);
   flex-shrink: 0;
 }
 .module strong {
@@ -94,7 +93,6 @@
   --color-foreground: var(--login-ink);
   --color-primary: var(--login-accent);
   --primary: var(--login-accent);
-  --brand-mark-background: #f4e8d4;
 }
 .formContent {
   width: 100%;

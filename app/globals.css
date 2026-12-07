@@ -23,7 +23,6 @@
   --primary: #925d12;
   --primary-hover: #8c570e;
   --primary-subtle: #f4e8d4;
-  --brand-mark-background: var(--primary-subtle);
   --primary-foreground: #ffffff;
   --success: #2f6b55;
   --success-subtle: #e8f2ed;
@@ -77,7 +76,6 @@
   --primary: #d8aa58;
   --primary-hover: #e4b968;
   --primary-subtle: #2a2114;
-  --brand-mark-background: #181a20;
   --primary-foreground: #161109;
   --success: #6db394;
   --success-subtle: #182a22;
@@ -626,4 +624,17 @@ html[data-density="compact"] .nv-task-mobile-list > div { padding-block:0.625rem
 }
 @media (prefers-reduced-motion:reduce) {
   .nv-toaster [data-sonner-toast] { animation:none; transition:none; }
+}
+
+/* Cores da identidade visual usadas somente na marca. */
+:root {
+  --brand-core: #1455FF;
+  --brand-hub: #7950FF;
+  --brand-med: #00C9B7;
+  --brand-navy: #08142D;
+  --brand-white: #FFFFFF;
+  --nv-brand-ink: var(--brand-navy);
+}
+.dark {
+  --nv-brand-ink: var(--brand-white);
 }

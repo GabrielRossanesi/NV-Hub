@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Eye, EyeOff, ShieldCheck, Mail, LockKeyhole, Users, CheckSquare, Megaphone } from 'lucide-react';
-import { LogoHorizontal } from '../../components/ui/logo';
+import { LogoHorizontal, LogoIcon } from '../../components/ui/logo';
 import styles from './login.module.css';
 import { authClient, signIn, useSession } from '../../lib/auth-client';
 import { isDatabaseDataMode } from '../../lib/data-mode';
@@ -74,8 +74,9 @@ export default function LoginPage() {
 
   if (isDatabaseMode && (isPending || session)) {
     return (
-      <div className="min-h-screen flex items-center justify-center px-4 bg-gradient-to-b from-background via-card/10 to-background">
-        <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-primary" />
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3 px-4 bg-gradient-to-b from-background via-card/10 to-background" role="status" aria-label="Carregando NV Hub">
+        <LogoIcon size="lg" />
+        <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-primary" aria-hidden="true" />
       </div>
     );
   }
@@ -83,7 +84,7 @@ export default function LoginPage() {
   return (
     <main className={styles.page}>
       <section className={styles.brandPanel} aria-label="NV Hub">
-        <div className={styles.brandContent}><LogoHorizontal size="lg" /></div>
+        <div className={styles.brandContent}><LogoHorizontal size="lg" theme="dark" /></div>
         <div className={styles.brandContent}>
           <p className={styles.eyebrow}>Operação conectada</p>
           <h1 className={styles.headline}>Sua equipe alinhada.<br />Operação sob controle.</h1>
@@ -97,7 +98,7 @@ export default function LoginPage() {
       </section>
       <section className={styles.formPanel} aria-label="Acesso à plataforma">
         <div className={styles.formContent}>
-          <div className={styles.mobileBrand}><LogoHorizontal size="lg" /></div>
+          <div className={styles.mobileBrand}><LogoHorizontal size="lg" theme="light" /></div>
           <header>
             <p className={styles.formEyebrow}>Acesso à plataforma</p>
             <h2 className={styles.title}>{challenge ? 'Verificação em duas etapas.' : 'Bem-vindo de volta.'}</h2>

@@ -20,6 +20,12 @@ const geistMono = Geist_Mono({
 import { PLATFORM_NAME, PLATFORM_DESCRIPTION } from "../lib/config";
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://hub.nvcore.com.br"),
+  openGraph: {
+    siteName: "NV Hub",
+    images: [{ url: "/brand/hub/og-v2.jpg", width: 1200, height: 630, alt: "NV Hub" }],
+  },
+  twitter: { card: "summary_large_image", images: ["/brand/hub/og-v2.jpg"] },
   title: PLATFORM_NAME,
   description: PLATFORM_DESCRIPTION,
 };

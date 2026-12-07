@@ -5,6 +5,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Building2, Menu } from 'lucide-react';
+import { BrandLogo } from '../ui/logo';
 import ThemeToggle from '../ui/theme-toggle';
 import IconButton from '../ui/icon-button';
 import AppContentContainer from './app-content-container';
@@ -40,7 +41,7 @@ export function Topbar({ onMenuClick, isMobileMenuOpen, menuButtonRef, workspace
           <IconButton ref={menuButtonRef} variant="ghost" size="sm" className="lg:hidden" label="Abrir menu principal" aria-expanded={isMobileMenuOpen} aria-controls="nvhub-sidebar" onClick={onMenuClick}><Menu className="h-4.5 w-4.5" aria-hidden="true" /></IconButton>
           {organizations.length > 1 && !account?.supportOrganizationId ? <div className="min-w-0 flex-1" aria-busy={switching}><WorkspaceSwitcher organizations={organizations} currentOrganization={organizations.find(org => org.id === context?.organization.id)} isCollapsed={false} canSwitch={!switching} onChange={id => {
             setSwitching(true); setSwitchError(''); void selectWorkspace(id).then(() => window.location.assign('/dashboard')).catch(() => { setSwitchError('Não foi possível alternar o workspace. Tente novamente.'); setSwitching(false); });
-          }} /></div> : <><Building2 className="hidden h-4 w-4 shrink-0 text-foreground-muted sm:block" aria-hidden="true" /><p className="truncate text-sm font-semibold" title={workspaceLabel}>{workspaceLabel}</p></>}
+          }} /></div> : <>{workspaceName ? <Building2 className="hidden h-4 w-4 shrink-0 text-foreground-muted sm:block" aria-hidden="true" /> : <BrandLogo variant="monogram" size={23} label="" className="hidden shrink-0 sm:block" />}<p className="truncate text-sm font-semibold" title={workspaceLabel}>{workspaceLabel}</p></>}
         </div>
         {items.length > 0 && <nav aria-label="Atalhos da operação" className="nv-topbar-shortcuts justify-self-center rounded-lg border border-border bg-surface p-1">
           {items.map(item => <Link key={item.href} href={item.href} aria-current={active === item.href ? 'page' : undefined} className={`inline-flex h-9 items-center justify-center whitespace-nowrap rounded-md px-3 text-label font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${active === item.href ? 'bg-primary text-primary-foreground' : 'text-foreground-secondary hover:bg-surface-subtle hover:text-foreground'}`}>{item.label}</Link>)}

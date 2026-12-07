@@ -1,77 +1,68 @@
 import brand from '../../lib/brand.json';
 
-interface LogoProps {
-  className?: string;
-  iconClassName?: string;
-  textClassName?: string;
-  size?: 'sm' | 'md' | 'lg' | 'xl';
-}
+type Theme = 'auto' | 'light' | 'dark' | 'mono-white' | 'mono-dark';
+type Variant = 'horizontal' | 'vertical' | 'monogram' | 'wordmark';
 
-export function LogoIcon({ className = '', size = 'md' }: { className?: string; size?: LogoProps['size'] | 'sidebar' }) {
-  const sizeMap = {
-    sm: 'h-6 w-6',
-    md: 'h-9 w-9',
-    lg: 'h-12 w-12',
-    xl: 'h-16 w-16',
-    sidebar: 'h-11 w-11',
-  };
+export function BrandLogo({
+  variant = 'horizontal', theme = 'auto', size, className = '', label = brand.name,
+}: { variant?: Variant; theme?: Theme; size?: number; className?: string; label?: string }) {
+  const { monogram, wordmark } = brand;
+  const markOnly = variant === 'monogram';
+  const wordOnly = variant === 'wordmark';
+  const vertical = variant === 'vertical';
+  const width = markOnly ? monogram.width : wordOnly ? wordmark.width
+    : vertical ? Math.max(monogram.width, wordmark.width) : 112 + wordmark.width;
+  const height = wordOnly ? wordmark.height : vertical ? monogram.height + 10 + wordmark.height : monogram.height;
+  const displayWidth = size ?? (markOnly ? 32 : 132);
+  const ink = theme === 'auto' ? 'var(--nv-brand-ink)' : theme === 'dark' || theme === 'mono-white' ? brand.white : brand.navy;
+  const accent = theme.startsWith('mono') ? ink : brand.color;
+  const wordX = wordOnly ? 0 : vertical ? (width - wordmark.width) / 2 : 112;
+  const wordY = wordOnly ? 0 : vertical ? monogram.height + 10 : (height - wordmark.height) / 2;
 
   return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 64 64"
-      width={64}
-      height={64}
-      aria-hidden="true"
-      focusable="false"
-      className={`nv-logo-symbol shrink-0 ${sizeMap[size]} ${className}`}
-    >
-      <rect width="64" height="64" rx="15" fill="var(--brand-mark-background)" />
-      {brand.paths.map(path => <path key={path} d={path} fill="var(--primary)" />)}
+    <svg viewBox={`0 0 ${width} ${height}`} width={displayWidth}
+      height={Math.round(displayWidth * height / width)} className={className}
+      role={label ? 'img' : undefined} aria-label={label || undefined} aria-hidden={!label || undefined} focusable="false">
+      {!wordOnly && <g transform={vertical ? `translate(${(width - monogram.width) / 2} 0)` : undefined}>
+        <path d={monogram.leading} fill={ink} />
+        <path d={monogram.accent} fill={accent} />
+      </g>}
+      {!markOnly && <path transform={`translate(${wordX} ${wordY})`} d={wordmark.path} fill={ink} fillRule="evenodd" />}
     </svg>
   );
 }
 
-export function LogoHorizontal({ className = '', iconClassName = '', textClassName = '', size = 'md' }: LogoProps) {
-  const textSizeMap = {
-    sm: 'text-sm gap-2',
-    md: 'text-lg gap-2.5',
-    lg: 'text-2xl gap-3.5',
-    xl: 'text-3xl gap-4',
-  };
+const iconSizes = { sm: 24, md: 36, lg: 48, xl: 64, sidebar: 44 };
+const logoSizes = { sm: 96, md: 120, lg: 156, xl: 192 };
+type LogoSize = keyof typeof logoSizes;
 
+export function LogoIcon({ className = '', size = 'md', label = '' }: {
+  className?: string; size?: keyof typeof iconSizes; label?: string;
+}) {
   return (
-    <div className={`flex items-center ${textSizeMap[size]} ${className}`}>
-      <LogoIcon size={size} className={iconClassName} />
-      <div className={`flex flex-col select-none ${textClassName}`}>
-        <div className="flex items-baseline gap-[0.22em] whitespace-nowrap text-foreground leading-none">
-          <span className="font-bold tracking-[-0.06em]">NV</span>
-          <span className="text-primary font-medium tracking-[-0.035em]">Hub</span>
-        </div>
-      </div>
+    <span className={`inline-grid shrink-0 place-items-center ${className}`}
+      style={{ width: iconSizes[size], height: iconSizes[size] }}>
+      <BrandLogo variant="monogram" size={Math.round(iconSizes[size] * .78)} label={label} />
+    </span>
+  );
+}
+
+export function LogoHorizontal({ className = '', size = 'md', theme = 'auto' }: {
+  className?: string; size?: LogoSize; theme?: Theme;
+}) {
+  return (
+    <div className={`flex items-center ${className}`} style={{ minHeight: iconSizes[size] }}>
+      <BrandLogo size={logoSizes[size]} theme={theme} className="max-w-full" />
     </div>
   );
 }
 
-export function LogoSidebar({ className = '', isCollapsed = false }: { className?: string; isCollapsed?: boolean }) {
-  if (isCollapsed) {
-    return (
-      <div className={`flex h-11 w-11 items-center justify-center ${className}`}>
-        <LogoIcon size="sidebar" />
-      </div>
-    );
-  }
-
+export function LogoSidebar() {
   return (
-    <div className={`flex select-none items-center gap-3 ${className}`}>
-      <span className="flex h-11 w-11 shrink-0 items-center justify-center">
-        <LogoIcon size="sidebar" />
-      </span>
+    <div className="flex select-none items-center gap-2">
+      <LogoIcon size="sidebar" />
       <div className="nv-sidebar-logo-copy flex min-w-0 flex-col">
-        <div className="flex items-baseline gap-[0.22em] whitespace-nowrap text-base leading-none text-foreground">
-          <span className="font-bold tracking-[-0.06em]">NV</span>
-          <span className="font-medium tracking-[-0.035em] text-primary">Hub</span>
-        </div>
+        <BrandLogo variant="wordmark" size={73} label="" />
       </div>
     </div>
   );
