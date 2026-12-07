@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Link2, RefreshCw, Plus, ArrowUpRight, ShieldCheck, Copy, Megaphone } from 'lucide-react';
+import { Link2, RefreshCw, Plus, ArrowUpRight, Copy, Megaphone } from 'lucide-react';
 import Button from '../ui/button';
 import Input from '../ui/input';
 import Select from '../ui/select';
 import Modal from '../ui/modal';
 import GoogleAdsConnectForm from './google-ads-connect-form';
+import MetaAdsConnectForm from './meta-ads-connect-form';
 import { getClientAds, connectAdAccount, syncAdAccount, disconnectAdAccount, manageLeadIntake, updateAdBudget } from '../../app/clientes/ads-actions';
 import type { AdConnectionView, AdCredentials, AdProvider, ClientAdsView } from '../../lib/ads-types';
 import { isActiveCampaign as active, totals } from '../../lib/ads-validation';
@@ -66,14 +67,14 @@ export default function ClientAds({ clientId, databaseMode, onAccountsChange }: 
       const result = await connectAdAccount(clientId, { provider: connecting, accountId, credentials });
       if (result.success && live.current) setConnecting(null);
       return result;
-    }, connecting === 'google' ? 'Google Ads conectado. Campanhas sincronizadas.' : 'Conta validada e campanhas sincronizadas.', true);
+    }, `${platform[connecting]} conectado. Campanhas sincronizadas.`, true);
   };
   if (!databaseMode) return <div className="rounded-lg border border-border p-6 text-sm text-foreground-muted">As integrações de anúncios usam o ambiente conectado ao banco. A demonstração não envia credenciais às plataformas.</div>;
   if (!data) return <div className="space-y-3 py-6" aria-live="polite">{error ? <><p role="alert" className="text-sm text-danger">{error}</p><Button variant="outline" onClick={() => void run(async () => { await reload(); return { success: true }; }, '')}>Tentar novamente</Button></> : <p className="text-sm text-foreground-muted">Carregando contas e campanhas…</p>}</div>;
   return <div className="space-y-6">
     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
       <div><h2 className="text-section-title font-semibold">Tráfego pago</h2><p className="mt-1 max-w-2xl text-sm text-foreground-muted">Campanhas, investimento e origem dos leads deste cliente. Métricas dos últimos 30 dias completos, no fuso de cada conta.</p></div>
-      {data.canManage && <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={busy || !data.encryptionReady} onClick={() => { setError(''); setConnecting('google'); }}><Plus className="mr-1.5 h-4 w-4" /> Google Ads</Button><Button size="sm" disabled={busy || !data.encryptionReady} onClick={() => setConnecting('meta')}><Plus className="mr-1.5 h-4 w-4" /> Meta Ads</Button></div>}
+      {data.canManage && <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={busy || !data.encryptionReady} onClick={() => { setError(''); setConnecting('google'); }}><Plus className="mr-1.5 h-4 w-4" /> Google Ads</Button><Button size="sm" disabled={busy || !data.encryptionReady} onClick={() => { setError(''); setConnecting('meta'); }}><Plus className="mr-1.5 h-4 w-4" /> Meta Ads</Button></div>}
     </div>
     <div aria-live="polite" className="space-y-2">
       {error && <p role="alert" className="rounded-md bg-danger-subtle p-3 text-sm text-danger">{error}</p>}
@@ -120,7 +121,7 @@ export default function ClientAds({ clientId, databaseMode, onAccountsChange }: 
     <p className="border-t border-border pt-4 text-caption text-foreground-muted">Conversões das plataformas e contatos capturados são medidas diferentes.</p>
     <Modal isOpen={!!connecting} onClose={() => { if (!busy) setConnecting(null); }} title={connecting ? `Conectar ${platform[connecting]}` : 'Conectar conta'} description="As credenciais são protegidas no servidor e não voltam a ser exibidas." size="lg">
       {connecting === 'google' && <GoogleAdsConnectForm busy={busy} error={error} onEdit={() => setError('')} onSubmit={connect} />}
-      {connecting === 'meta' && <MetaAdsConnectForm busy={busy} error={error} onSubmit={connect} />}
+      {connecting === 'meta' && <MetaAdsConnectForm busy={busy} error={error} onEdit={() => setError('')} onSubmit={connect} />}
     </Modal>
   </div>;
 }
@@ -147,30 +148,6 @@ function Account({ connection: c, canManage, busy, onSync, onDisconnect, onBudge
     <div className="flex flex-wrap justify-between gap-3 border-t border-border px-5 py-3"><h4 className="text-sm font-medium">Campanhas <span className="font-normal text-foreground-muted">({campaigns.length})</span></h4><label className="flex items-center gap-2 text-caption text-foreground-muted cursor-pointer"><input type="checkbox" checked={onlyActive} onChange={e => setOnlyActive(e.target.checked)} className="accent-primary" /> Somente ativas</label></div>
     {campaigns.length ? <div className="overflow-x-auto"><table className="w-full text-sm"><thead className="bg-surface-subtle text-caption text-foreground-muted"><tr>{['Campanha', 'Status', 'Investimento', 'Cliques', 'CPC', 'Impressões', 'Conversões'].map(label => <th key={label} className={`px-5 py-3 font-medium whitespace-nowrap ${['Campanha', 'Status'].includes(label) ? 'text-left' : 'text-right'}`}>{label}</th>)}</tr></thead><tbody className="divide-y divide-border">{campaigns.map(campaign => <tr key={campaign.externalId} className="hover:bg-surface-subtle transition-colors"><td className="px-5 py-3 min-w-48"><span className="font-medium">{campaign.name}</span><span className="block text-caption text-foreground-muted">{campaign.externalId}</span></td><td className={`px-5 py-3 whitespace-nowrap text-caption ${active(campaign.status) ? 'text-success' : 'text-foreground-muted'}`}>{statusLabel(campaign.status)}</td><td className="px-5 py-3 text-right whitespace-nowrap tabular-nums">{money(campaign.spend, currency)}</td><td className="px-5 py-3 text-right tabular-nums">{count(campaign.clicks)}</td><td className="px-5 py-3 text-right whitespace-nowrap tabular-nums">{money(campaign.clicks ? campaign.spend / campaign.clicks : null, currency)}</td><td className="px-5 py-3 text-right tabular-nums">{count(campaign.impressions)}</td><td className="px-5 py-3 text-right tabular-nums">{count(campaign.conversions)}</td></tr>)}</tbody></table></div> : <p className="px-5 pb-5 text-sm text-foreground-muted">{onlyActive ? 'Nenhuma campanha ativa nesta conta.' : 'Nenhuma campanha retornada para este período.'}</p>}
   </section>;
-}
-
-function MetaAdsConnectForm({ busy, onSubmit, error }: { busy: boolean; onSubmit: (id: string, credentials: AdCredentials) => Promise<void>; error: string }) {
-  const [accountId, setAccountId] = useState('');
-  const [accessToken, setAccessToken] = useState('');
-  return <form className="space-y-5" onSubmit={e => { e.preventDefault(); void onSubmit(accountId, { accessToken }); }}>
-    <div className="rounded-md bg-surface-subtle p-4 space-y-3 text-sm">
-      <h3 className="font-semibold">Como obter o acesso</h3>
-      <ol className="list-decimal pl-5 space-y-2 text-foreground-muted">
-        <li>Crie um aplicativo no Meta for Developers e adicione a Marketing API.</li>
-        <li>No portfólio empresarial, autorize um usuário do sistema para a conta do cliente e gere um token com permissão <code>ads_read</code>.</li>
-        <li>Copie o ID da conta de anúncios no Gerenciador de Anúncios e preencha abaixo. Para contas de terceiros, verifique as exigências de acesso avançado e revisão do aplicativo.</li>
-      </ol>
-      <a href="https://developers.facebook.com/documentation/ads-commerce/marketing-api/get-started/authorization" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary underline">Abrir instruções oficiais <ArrowUpRight className="h-3 w-3" /></a>
-    </div>
-    <fieldset disabled={busy} className="space-y-4">
-      <Input label="ID da conta de anúncios (com ou sem act_)" value={accountId} onChange={e => setAccountId(e.target.value)} required maxLength={34} autoComplete="off" />
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Input label="Token de acesso com ads_read" type="password" autoComplete="new-password" required maxLength={8192} value={accessToken} onChange={e => setAccessToken(e.target.value)} />
-      </div>
-    </fieldset>
-    {error && <p role="alert" className="text-sm text-danger">{error}</p>}
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><p className="flex items-center gap-2 text-caption text-foreground-muted"><ShieldCheck className="h-4 w-4 shrink-0" /> A conexão só é salva após validar o acesso.</p><Button type="submit" isLoading={busy}>Testar e conectar</Button></div>
-  </form>;
 }
 
 function TrackingLink({ onCopy }: { onCopy: (value: string) => Promise<void> }) {
