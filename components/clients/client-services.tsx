@@ -6,16 +6,19 @@ import { Layers } from 'lucide-react';
 import { getClientServices, saveClientServices } from '../../app/clientes/service-actions';
 import Button from '../ui/button';
 import Modal from '../ui/modal';
+import ClientOnboarding from './client-onboarding';
 
 async function loadServices(organizationId: string, clientId: string) {
   try { return await getClientServices(organizationId, clientId); }
   catch { return { success: false as const, error: 'Não foi possível carregar os serviços. Tente novamente.' }; }
 }
 
-export default function ClientServices({ organizationId, clientId, onSaved }: {
+export default function ClientServices({ organizationId, clientId, canPrepareOnboarding, onSaved, onViewTasks }: {
   organizationId: string;
   clientId: string;
+  canPrepareOnboarding: boolean;
   onSaved: () => void;
+  onViewTasks: () => void;
 }) {
   const [result, setResult] = useState<Awaited<ReturnType<typeof loadServices>> | null>(null);
   const [draft, setDraft] = useState<Set<string> | null>(null);
@@ -99,6 +102,8 @@ export default function ClientServices({ organizationId, clientId, onSaved }: {
     {data && !data.isActive && <p className="text-sm text-foreground-muted">Os serviços podem ser editados quando o cliente estiver ativo.</p>}
     {data?.canManage && !options.length && <p className="text-sm text-foreground-muted">Adicione ou reative serviços em <Link href="/configuracoes#catalogo-servicos" className="text-primary underline underline-offset-2">Configurações da empresa</Link> para vinculá-los aqui.</p>}
     {!draft && <p role="status" className="text-sm text-success empty:sr-only">{message}</p>}
+    {canPrepareOnboarding && assigned.length > 0 && <ClientOnboarding organizationId={organizationId} clientId={clientId}
+      onGenerated={onSaved} onViewTasks={onViewTasks} />}
 
     <Modal isOpen={draft !== null} onClose={closeSelection} title="Editar serviços contratados"
       description="Marque os serviços contratados por este cliente.">

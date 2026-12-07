@@ -19,7 +19,8 @@ type Schedule = {
   id: string; clientId: string | null; clientUnavailable: boolean; frequency: TaskFrequency; startDate: string;
   endDate: string; nextDate: string | null; paused: boolean; issue: string | null;
 };
-type Model = { id: string; name: string; steps: TemplateStep[]; schedules: Schedule[] };
+type Model = { id: string; name: string; serviceId: string | null; steps: TemplateStep[]; schedules: Schedule[] };
+type ServiceOption = SelectOption & { active: boolean };
 type Dialog =
   | { kind: 'model'; model?: Model }
   | { kind: 'apply'; model: Model; requestId: string }
@@ -28,6 +29,7 @@ type Dialog =
 type Props = {
   workspaceId: string; canWrite: boolean; canSchedule: boolean; schedulerEnabled: boolean; today: string; models: Model[];
   clients: SelectOption[]; members: SelectOption[];
+  services: ServiceOption[] | null;
 };
 type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 const dateLabel = (date: string) => date.split('-').reverse().join('/');
@@ -36,7 +38,7 @@ const options = (labels: Record<string, string>) => Object.entries(labels).map((
 const panel = 'rounded-lg border border-border bg-surface';
 const countLabel = ({ count }: { count: number }) => count === 1 ? '1 tarefa disponível no Planner.' : `${count} tarefas disponíveis no Planner.`;
 
-export default function TaskModels({ workspaceId, canWrite, canSchedule, schedulerEnabled, today, models, clients, members }: Props) {
+export default function TaskModels({ workspaceId, canWrite, canSchedule, schedulerEnabled, today, models, clients, members, services }: Props) {
   const router = useRouter();
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [busy, setBusy] = useState(false);
@@ -89,6 +91,7 @@ export default function TaskModels({ workspaceId, canWrite, canSchedule, schedul
       <header className="flex flex-col gap-4 p-5 xl:flex-row xl:items-center xl:justify-between">
         <div className="min-w-0">
           <h2 className="break-words text-section-title font-semibold">{model.name}</h2>
+          {model.serviceId && <p className="mt-1 break-words text-sm text-primary">Onboarding · {services?.find(service => service.value === model.serviceId)?.label}</p>}
           <p className="mt-1 text-sm text-foreground-muted">{model.steps.length === 1 ? '1 etapa' : `${model.steps.length} etapas`} · {model.schedules.filter(schedule => !schedule.paused && schedule.nextDate).length} recorrências ativas</p>
         </div>
         {canWrite && <div className="flex flex-wrap gap-2">
@@ -133,8 +136,8 @@ export default function TaskModels({ workspaceId, canWrite, canSchedule, schedul
       </ul>}
     </section>)}
     {dialog && <Modal isOpen onClose={close} title={title} size={dialog.kind === 'model' ? 'lg' : 'md'}>
-      {dialog.kind === 'model' && <ModelForm model={dialog.model} members={members} busy={busy} error={error} close={close}
-        save={(name, steps) => run(() => saveTaskTemplate({ workspaceId, id: dialog.model?.id, name, steps }), 'Modelo salvo.')} />}
+      {dialog.kind === 'model' && <ModelForm model={dialog.model} members={members} services={services} busy={busy} error={error} close={close}
+        save={(name, steps, serviceId) => run(() => saveTaskTemplate({ workspaceId, id: dialog.model?.id, name, steps, serviceId }), 'Modelo salvo.')} />}
       {dialog.kind === 'apply' && <OccurrenceForm model={dialog.model} today={today} clients={clients} busy={busy} error={error} close={close}
         save={({ clientId, startDate }) => run(() => applyTaskTemplate({ workspaceId, templateId: dialog.model.id, clientId, date: startDate, requestId: dialog.requestId }), countLabel)} />}
       {dialog.kind === 'schedule' && <OccurrenceForm model={dialog.model} recurring schedulerEnabled={schedulerEnabled} schedule={dialog.schedule} today={today} clients={clients} busy={busy} error={error} close={close}
@@ -160,20 +163,30 @@ function FormFooter({ busy, close, children }: { busy: boolean; close: () => voi
   </div>;
 }
 
-function ModelForm({ model, members, busy, error, close, save }: {
-  model?: Model; members: SelectOption[]; busy: boolean; error: string; close: () => void;
-  save: (name: string, steps: TemplateStep[]) => Promise<void>;
+function ModelForm({ model, members, services, busy, error, close, save }: {
+  model?: Model; members: SelectOption[]; services: ServiceOption[] | null; busy: boolean; error: string; close: () => void;
+  save: (name: string, steps: TemplateStep[], serviceId?: string | null) => Promise<void>;
 }) {
   const [name, setName] = useState(model?.name ?? '');
+  const [serviceId, setServiceId] = useState(model?.serviceId ?? '');
   const [steps, setSteps] = useState(() => (model?.steps ?? [blankStep()]).map((step, id) => ({ id, ...step })));
   const [nextId, setNextId] = useState(steps.length);
   const update = (id: number, value: Partial<TemplateStep>) => setSteps(previous => previous.map(step => step.id === id ? { ...step, ...value } : step));
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    void save(name, steps.map(({ title, description, assignedUserId, priority, offset }) => ({ title, description, assignedUserId, priority, offset })));
+    void save(name, steps.map(({ title, description, assignedUserId, priority, offset }) => ({ title, description, assignedUserId, priority, offset })),
+      services === null || serviceId === (model?.serviceId ?? '') ? undefined : serviceId || null);
   };
   return <form className="space-y-4" onSubmit={submit}>
     <Input label="Nome do modelo" value={name} required maxLength={120} onChange={event => setName(event.target.value)} disabled={busy} />
+    {services !== null && <div className="space-y-1">
+      <Select label="Serviço para onboarding" value={serviceId} placeholder="Sem vínculo com serviço" disabled={busy}
+        options={services.filter(service => service.active || service.value === model?.serviceId).map(service => ({
+          value: service.value, label: service.active ? service.label : `${service.label} · Inativo no catálogo`,
+        }))}
+        onChange={event => setServiceId(event.target.value)} />
+      <p className="text-xs text-foreground-muted">Ao vincular um serviço, o modelo fica disponível para gerar tarefas no perfil dos clientes que o contrataram.</p>
+    </div>}
     {steps.map((step, index) => <fieldset key={step.id} className="space-y-3 rounded-lg border border-border p-4" disabled={busy}>
       <legend className="px-1 text-sm font-medium">Etapa {index + 1}</legend>
       <div className="flex items-end gap-2">

@@ -399,7 +399,9 @@ export default function ClientProfilePage() {
         {/* Tab 1: CRM Details */}
         <TabsContent value="dados" className="space-y-4">
           {isDatabaseMode && <ClientServices key={`${client.organizationId}:${clientId}:${client.commercialStatus}`}
-            organizationId={client.organizationId} clientId={clientId} onSaved={() => void loadDbData()} />}
+            organizationId={client.organizationId} clientId={clientId}
+            canPrepareOnboarding={dbFeatures.tasks && canWriteTasks && ['active', 'onboarding'].includes(client.commercialStatus)}
+            onSaved={() => void loadDbData()} onViewTasks={() => handleTabChange('tarefas')} />}
           <Card>
             <CardHeader>
               <CardTitle>Dados Cadastrais Detalhados</CardTitle>

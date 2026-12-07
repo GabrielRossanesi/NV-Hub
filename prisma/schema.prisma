@@ -286,6 +286,7 @@ model CompanyService {
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
   clientLinks    ClientService[]
+  taskTemplates  TaskTemplate[]
 
   @@unique([id, organizationId])
   @@unique([organizationId, nameKey])
@@ -468,6 +469,8 @@ model TaskTemplate {
   id             String @id @default(uuid())
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  serviceId      String?
+  service        CompanyService? @relation(fields: [serviceId, organizationId], references: [id, organizationId], onDelete: NoAction)
   name           String
   steps          Json
   archivedAt     DateTime?
@@ -478,6 +481,7 @@ model TaskTemplate {
 
   @@unique([id, organizationId])
   @@index([organizationId, archivedAt])
+  @@index([organizationId, serviceId])
   @@map("task_template")
 }
 

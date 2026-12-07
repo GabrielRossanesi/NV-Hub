@@ -1,5 +1,6 @@
 'use server';
 
+import { createHash } from 'node:crypto';
 import type { Prisma, TaskSchedule } from '@prisma/client';
 import { tenantAuditAction, requireTenantFeature } from '../../../lib/authorization';
 import { actionError, logServerError } from '../../../lib/action-errors';
@@ -7,9 +8,10 @@ import { isDatabaseDataMode } from '../../../lib/data-mode';
 import { getActiveOrganizationId, getSession } from '../../../lib/tenant';
 import { civilDate } from '../../../lib/civil-date';
 import { serializable } from '../../../lib/transaction';
-import { addTaskDays, operationalToday, nextTaskOccurrence, parseSchedule, parseTemplate, type TaskFrequency, type TemplateStep } from '../../../lib/task-template-plan';
+import { addTaskDays, operationalToday, nextTaskOccurrence, parseSchedule, parseTemplate, taskDay, type TaskFrequency, type TemplateStep } from '../../../lib/task-template-plan';
 import { generateScheduleOccurrence, generateTemplateTasks, scheduleAuthorCanWrite, validateTemplateTargets } from '../../../lib/task-template-service';
 import { isTaskSchedulerEnabled } from '../../../lib/task-scheduler-config';
+import prisma from '../../../lib/prisma';
 
 const requestIdPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
@@ -22,7 +24,7 @@ async function generateToday(tx: Prisma.TransactionClient, schedule: TaskSchedul
   return count;
 }
 
-async function perform<T>(workspaceId: string, operation: (tx: Prisma.TransactionClient, organizationId: string, userId: string, audit: (action: string) => string) => Promise<T>, options?: { clientId?: string; recurring?: boolean }) {
+async function perform<T>(workspaceId: string, operation: (tx: Prisma.TransactionClient, organizationId: string, userId: string, audit: (action: string) => string) => Promise<T>, options?: { clientId?: string; clientAccess?: boolean; recurring?: boolean }) {
   try {
     if (!isDatabaseDataMode) throw new Error('Modelos estão disponíveis no ambiente com banco.');
     const session = await getSession();
@@ -31,7 +33,7 @@ async function perform<T>(workspaceId: string, operation: (tx: Prisma.Transactio
     if (workspaceId !== organizationId) throw new Error('O espaço de trabalho mudou. Reabra o formulário.');
     const membership = await requireTenantFeature(organizationId, 'tasks', true);
     if (options?.recurring && membership.viaOperatorBypass) throw new Error('Um membro da organização precisa ativar a recorrência.');
-    if (options?.clientId) await requireTenantFeature(organizationId, 'clients');
+    if (options?.clientId || options?.clientAccess) await requireTenantFeature(organizationId, 'clients');
     const data = await serializable(tx => operation(tx, organizationId, session.user.id, action => tenantAuditAction(action, membership)));
     return { ok: true as const, data };
   } catch (error) {
@@ -46,16 +48,110 @@ async function findTemplate(tx: Prisma.TransactionClient, organizationId: string
   return template;
 }
 
-export async function saveTaskTemplate(input: { workspaceId: string; id?: string; name: string; steps: TemplateStep[] }) {
+export async function saveTaskTemplate(input: { workspaceId: string; id?: string; name: string; steps: TemplateStep[]; serviceId?: string | null }) {
   return perform(input.workspaceId, async (tx, organizationId, userId, audit) => {
     const data = parseTemplate(input);
+    const serviceId = input.serviceId;
+    if (serviceId !== undefined && serviceId !== null && (typeof serviceId !== 'string' || !serviceId || serviceId.length > 64)) {
+      throw new Error('Selecione um serviço válido.');
+    }
+    if (serviceId && !await tx.companyService.findFirst({
+      where: { id: serviceId, organizationId, archivedAt: null },
+      select: { id: true },
+    })) throw new Error('O serviço não está disponível neste espaço de trabalho.');
+    const values = { ...data, serviceId };
     await validateTemplateTargets(tx, organizationId, data.steps);
     const template = input.id
-      ? await tx.taskTemplate.update({ where: { id: input.id, organizationId, archivedAt: null }, data })
-      : await tx.taskTemplate.create({ data: { ...data, organizationId } });
+      ? await tx.taskTemplate.update({ where: { id: input.id, organizationId, archivedAt: null }, data: values })
+      : await tx.taskTemplate.create({ data: { ...values, organizationId } });
     await tx.auditLog.create({ data: { organizationId, userId, target: template.id, action: audit(input.id ? 'TASK_TEMPLATE_UPDATED' : 'TASK_TEMPLATE_CREATED') } });
     return template.id;
-  });
+  }, { clientAccess: input.serviceId !== undefined });
+}
+
+function onboardingTemplateScope(organizationId: string, clientId: string): Prisma.TaskTemplateWhereInput {
+  return {
+    organizationId, archivedAt: null,
+    service: { is: { clientLinks: { some: {
+      organizationId, clientId,
+      client: { archivedAt: null, status: { in: ['active', 'onboarding'] } },
+    } } } },
+  };
+}
+
+const onboardingKey = (clientId: string, templateId: string) => `onboarding:${clientId}:${templateId}`;
+const templateRevision = (serviceId: string | null, model: ReturnType<typeof parseTemplate>) =>
+  createHash('sha256').update(JSON.stringify([serviceId, model])).digest('hex');
+
+export async function getClientOnboardingModels(workspaceId: string, clientId: string) {
+  try {
+    if (!isDatabaseDataMode) throw new Error('Onboarding está disponível no ambiente com banco.');
+    if (typeof clientId !== 'string' || !clientId || clientId.length > 64) throw new Error('Cliente inválido.');
+    const organizationId = await getActiveOrganizationId();
+    if (workspaceId !== organizationId) throw new Error('O espaço de trabalho mudou. Reabra o formulário.');
+    await requireTenantFeature(organizationId, 'clients');
+    await requireTenantFeature(organizationId, 'tasks', true);
+    const models = await prisma.taskTemplate.findMany({
+      where: onboardingTemplateScope(organizationId, clientId),
+      select: { id: true, name: true, steps: true, serviceId: true, service: { select: { name: true } } },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+    });
+    const [runs, members] = models.length ? await Promise.all([
+      prisma.taskTemplateRun.findMany({
+        where: { organizationId, key: { startsWith: `onboarding:${clientId}:` } }, select: { key: true },
+      }),
+      prisma.member.findMany({
+        where: { organizationId, disabledAt: null, user: { disabledAt: null } },
+        select: { userId: true, user: { select: { name: true } } },
+      }),
+    ]) : [[], []];
+    const generated = new Set(runs.map(run => run.key));
+    const names = new Map(members.map(member => [member.userId, member.user.name]));
+    return { ok: true as const, data: {
+      today: taskDay(operationalToday()),
+      models: models.map(model => {
+        const parsed = parseTemplate(model);
+        return {
+          id: model.id, name: parsed.name, serviceName: model.service?.name ?? '', revision: templateRevision(model.serviceId, parsed),
+          generated: generated.has(onboardingKey(clientId, model.id)),
+          steps: parsed.steps.map(step => ({
+            title: step.title, description: step.description, offset: step.offset, priority: step.priority,
+            responsible: names.get(step.assignedUserId) ?? (step.assignedUserId ? 'Responsável indisponível' : 'Sem responsável'),
+            unavailable: Boolean(step.assignedUserId) && !names.has(step.assignedUserId),
+          })),
+        };
+      }),
+    } };
+  } catch (error) {
+    logServerError('tasks.onboarding.read', error);
+    return { ok: false as const, error: actionError(error, 'Não foi possível carregar os modelos de onboarding.') };
+  }
+}
+
+export async function generateClientOnboarding(input: { workspaceId: string; clientId: string; templateId: string; date: string; revision: string }) {
+  return perform(input.workspaceId, async (tx, organizationId, userId, audit) => {
+    if (typeof input.clientId !== 'string' || !input.clientId || input.clientId.length > 64
+      || typeof input.templateId !== 'string' || !input.templateId || input.templateId.length > 64) {
+      throw new Error('Cliente ou modelo inválido.');
+    }
+    const template = await tx.taskTemplate.findFirst({
+      where: { ...onboardingTemplateScope(organizationId, input.clientId), id: input.templateId },
+    });
+    if (!template) throw new Error('Este modelo não está disponível para os serviços do cliente. Atualize a prévia.');
+    const key = onboardingKey(input.clientId, template.id);
+    const existing = await tx.taskTemplateRun.findUnique({
+      where: { organizationId_key: { organizationId, key } }, select: { taskCount: true },
+    });
+    if (existing) return { count: existing.taskCount, repeated: true };
+    const parsed = parseTemplate(template);
+    if (templateRevision(template.serviceId, parsed) !== input.revision) {
+      throw new Error('O modelo mudou. Atualize a prévia antes de gerar.');
+    }
+    return generateTemplateTasks(tx, {
+      organizationId, authorId: userId, templateId: template.id, key, clientId: input.clientId,
+      steps: parsed.steps, date: civilDate(input.date), auditAction: audit('TASK_CREATED'),
+    });
+  }, { clientAccess: true });
 }
 
 export async function archiveTaskTemplate(workspaceId: string, id: string) {
