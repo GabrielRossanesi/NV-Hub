@@ -20,7 +20,9 @@ for (const [source, target, width] of [
 ]) {
   const svg = await readFile(new URL(source, assets));
   await copyFile(new URL(source, assets), new URL(target + '.svg', directory));
-  await sharp(svg).resize({ width }).png().toFile(fileURLToPath(new URL(target + '.png', directory)));
+  const sourceWidth = (await sharp(svg).metadata()).width;
+  const density = Math.ceil(72 * width / sourceWidth);
+  await sharp(svg, { density }).resize({ width }).png().toFile(fileURLToPath(new URL(target + '.png', directory)));
 }
 
 const lightIcon = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="NV Hub"><rect width="512" height="512" rx="72" fill="${brand.white}"/><g transform="translate(72 177.6) scale(3.68)"><path fill="${brand.navy}" d="${brand.monogram.leading}"/><path fill="${brand.color}" d="${brand.monogram.accent}"/></g></svg>\n`;
