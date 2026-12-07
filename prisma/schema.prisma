@@ -20,6 +20,8 @@ model User {
   preferences        Json?
   profileVersion     Int          @default(0)
   disabledAt         DateTime?
+  portalOnly         Boolean      @default(false)
+  portalAccesses     ClientPortalAccess[]
   personalEvents     PersonalEvent[]
   platformRole       String?      // "platform_admin", "operator"
   mustChangePassword Boolean      @default(false)
@@ -146,6 +148,7 @@ model Organization {
   taskTemplates TaskTemplate[]
   financialTitles FinancialTitle[]
   services    CompanyService[]
+  portalBrand ClientPortalBrand?
 
   @@map("organization")
 }
@@ -260,6 +263,10 @@ model Client {
   updatedAt       DateTime     @updatedAt
   portalTokenHash String?      @unique
   portalExpiresAt DateTime?
+  portalEnabled   Boolean      @default(false)
+  portalAccesses  ClientPortalAccess[]
+  portalReports   ClientPortalReport[]
+  portalStages    Json?
   tasks           Task[]
   financialTitles FinancialTitle[]
   taskSchedules   TaskSchedule[]
@@ -300,10 +307,68 @@ model ClientService {
   client         Client         @relation(fields: [clientId, organizationId], references: [id, organizationId], onDelete: Cascade)
   service        CompanyService @relation(fields: [serviceId, organizationId], references: [id, organizationId], onDelete: Cascade)
   createdAt      DateTime       @default(now())
+  portalModule   String?
+  startsOn       DateTime?      @db.Date
+  endsOn         DateTime?      @db.Date
+  portalPaused   Boolean        @default(false)
+  portalUrl      String?
 
   @@id([organizationId, clientId, serviceId])
   @@index([organizationId, serviceId])
   @@map("client_service")
+}
+
+model ClientPortalAccess {
+  id             String   @id @default(uuid())
+  organizationId String
+  clientId       String
+  client         Client   @relation(fields: [clientId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  email          String
+  userId         String?
+  user           User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status         String   @default("pending")
+  permissions    String[] @default([])
+  inviteHash     String?  @unique
+  inviteExpiresAt DateTime?
+  lastAccessAt   DateTime?
+  notifications  Boolean  @default(true)
+  notificationsSeenAt DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([organizationId, clientId, email])
+  @@index([userId, status])
+  @@map("client_portal_access")
+}
+
+model ClientPortalBrand {
+  organizationId String @id
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String?
+  logo           String?
+  primary        String?
+  secondary      String?
+  contact        String?
+  showSignature  Boolean @default(true)
+
+  @@map("client_portal_brand")
+}
+
+model ClientPortalReport {
+  id             String   @id @default(uuid())
+  organizationId String
+  clientId       String
+  client         Client   @relation(fields: [clientId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  title          String
+  body           String
+  periodStart    DateTime @db.Date
+  periodEnd      DateTime @db.Date
+  modules        String[] @default([])
+  createdAt      DateTime @default(now())
+  archivedAt     DateTime?
+
+  @@index([organizationId, clientId, createdAt])
+  @@map("client_portal_report")
 }
 
 // --- Task & TaskNote Models ---
@@ -380,6 +445,11 @@ model AdConnection {
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
   campaigns      AdCampaign[]
+  portalSnapshots AdPortalSnapshot[]
+  portalSyncAfter DateTime?
+  portalSyncFailures Int @default(0)
+
+  @@index([portalSyncAfter, id])
 
   @@unique([organizationId, clientId, provider, accountId])
   @@unique([organizationId, provider, accountId])
@@ -401,6 +471,20 @@ model AdCampaign {
 
   @@unique([connectionId, externalId])
   @@map("ad_campaign")
+}
+
+model AdPortalSnapshot {
+  connectionId  String
+  connection    AdConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  day           DateTime @db.Date
+  currency      String
+  timezone      String
+  accountReach  BigInt?
+  campaigns     Json
+  syncedAt      DateTime @default(now())
+
+  @@id([connectionId, day])
+  @@map("ad_portal_snapshot")
 }
 
 model LeadIntake {
@@ -439,6 +523,12 @@ model CapturedLead {
   nextAction     String?
   nextActionDate DateTime? @db.Date
   lastContactAt  DateTime?
+  firstContactAt DateTime?
+  portalStage    String?
+  quality        String?
+  lossReason     String?
+  saleValue      Decimal? @db.Decimal(18, 2)
+  convertedAt    DateTime?
   version        Int      @default(0)
   activities     LeadActivity[]
 
@@ -457,6 +547,7 @@ model LeadActivity {
   lead           CapturedLead @relation(fields: [leadId, organizationId], references: [id, organizationId], onDelete: Cascade)
   actorName      String
   kind           String
+  visibleInPortal Boolean     @default(false)
   detail         String
   channel        String?
   createdAt      DateTime     @default(now())
@@ -614,6 +705,7 @@ model Publication {
   @@index([organizationId])
   @@index([organizationId, status])
   @@index([approvalToken])
+  @@index([organizationId, clientId, scheduledDate])
   @@map("publication")
 }
 

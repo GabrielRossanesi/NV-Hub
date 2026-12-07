@@ -13,6 +13,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   const path = new URL(request.url).pathname;
+  if (path.replace(/\/+$/, '').match(/^\/api\/auth\/(?:request-password-reset|reset-password)$/)) return Response.json({ message: 'Use a recuperação de senha do portal.' }, { status: 403 });
   if (path === '/api/auth/update-user') return Response.json({ message: 'Use Minha conta para atualizar seu perfil.' }, { status: 403 });
   const session = await auth.api.getSession({ headers: request.headers });
   if (session && path !== '/api/auth/sign-out' && path !== '/api/auth/sign-in/email') {

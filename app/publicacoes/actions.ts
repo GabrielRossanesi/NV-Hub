@@ -1,7 +1,7 @@
 'use server';
 
 import { requireTenantFeature, resolveResponsible, requireClientRelation } from '../../lib/authorization';
-import { approvalUrl, validApprovalToken, approvalExpiry, assertPublicApprovalAvailable } from '../../lib/publication-approval';
+import { applyPublicationDecision, approvalUrl, validApprovalToken, approvalExpiry, assertPublicApprovalAvailable } from '../../lib/publication-approval';
 import { permissionDecision } from '../../lib/access-policy';
 import { serializable } from '../../lib/transaction';
 import { civilDate } from '../../lib/civil-date';
@@ -329,11 +329,8 @@ async function decideByToken(token: string, status: 'approved' | 'changes_reques
         // Reenvio idêntico é idempotente: não atualiza nem duplica o log.
         if (row.status === status && (status === 'approved' || row.clientComments === comments)) return;
         if (row.status !== 'pending_approval') throw new Error('Uma decisão já foi registrada. Solicite um novo link.');
-        const result = await tx.publication.updateMany({
-          where: { id: row.id, approvalToken: token, status: 'pending_approval', archivedAt: null,
-            organization: { isActive: true, archivedAt: null } },
-          data: { status, clientComments: comments },
-        });
+        const result = await applyPublicationDecision(tx, { id: row.id, approvalToken: token,
+          organization: { isActive: true, archivedAt: null } }, status, comments);
         if (result.count !== 1) throw new Error('A publicação mudou. Recarregue o link.');
         // userId nulo identifica autor externo; depende da migration preparada.
         await tx.auditLog.create({ data: { organizationId: row.organizationId, userId: null,

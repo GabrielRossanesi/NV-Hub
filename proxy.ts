@@ -16,11 +16,11 @@ import { isDatabaseDataMode } from './lib/data-mode';
 
 // Rotas públicas por prefixo (aprovação pública por token, proposta pública,
 // login e endpoints do Better Auth).
-const PUBLIC_PREFIXES = ['/a/', '/publicacao/', '/proposta/', '/api/auth/'];
+const PUBLIC_PREFIXES = ['/a/', '/publicacao/', '/proposta/', '/api/auth/', '/api/portal/'];
 // Rotas públicas exatas (landing e as bases das rotas públicas acima).
 // Capture authenticates with its own per-client API key, without a session cookie.
 // The task scheduler authenticates with CRON_SECRET in its route handler.
-const PUBLIC_EXACT = new Set(['/', '/login', '/a', '/publicacao', '/proposta', '/portal', '/api/auth', '/api/leads/capture', '/api/cron/task-schedules', '/api/client-portal']);
+const PUBLIC_EXACT = new Set(['/', '/login', '/a', '/publicacao', '/proposta', '/portal', '/portal/entrar', '/portal/convite', '/portal/recuperar', '/portal/redefinir', '/api/auth', '/api/leads/capture', '/api/cron/task-schedules', '/api/cron/portal-ads', '/api/client-portal']);
 
 function isPublicPath(pathname: string): boolean {
   if (PUBLIC_EXACT.has(pathname)) return true;
@@ -30,8 +30,9 @@ function isPublicPath(pathname: string): boolean {
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   if (isDatabaseDataMode && !isPublicPath(pathname) && !getSessionCookie(request)) {
-    const loginUrl = new URL('/login', request.url);
-    loginUrl.searchParams.set('redirect', pathname);
+    const inPortal = pathname.startsWith('/portal/');
+    const loginUrl = new URL(inPortal ? '/portal/entrar' : '/login', request.url);
+    if (!inPortal) loginUrl.searchParams.set('redirect', pathname);
     return NextResponse.redirect(loginUrl);
   }
 
@@ -44,6 +45,7 @@ export function proxy(request: NextRequest) {
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${development ? " 'unsafe-eval'" : ''}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' https: data: blob:",
+    ...(pathname.startsWith('/portal/') ? ["media-src 'self' https:"] : []),
     "font-src 'self'",
     "object-src 'none'",
     "frame-src 'none'",

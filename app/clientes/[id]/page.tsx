@@ -29,6 +29,7 @@ import DatePicker from '../../../components/ui/date-picker';
 import { SetupProgressModal, SetupIndicator } from '../../../components/ui/setup-progress-modal';
 import ClientAds from '../../../components/clients/client-ads';
 import ClientPortalControl from '../../../components/clients/client-portal-control';
+import PortalManagementPanel from '../../../components/clients/portal-management-panel';
 import ClientServices from '../../../components/clients/client-services';
 import { approvalStatuses, openTaskStatuses, publicationHref, taskHref } from '../../../lib/workspace-views';
 import { operationalToday, taskDay } from '../../../lib/task-template-plan';
@@ -398,6 +399,7 @@ export default function ClientProfilePage() {
 
         {/* Tab 1: CRM Details */}
         <TabsContent value="dados" className="space-y-4">
+          {isDatabaseMode && canManagePortal && client.commercialStatus !== 'archived' && <PortalManagementPanel key={`${client.organizationId}:${clientId}`} organizationId={client.organizationId} clientId={clientId} />}
           {isDatabaseMode && <ClientServices key={`${client.organizationId}:${clientId}:${client.commercialStatus}`}
             organizationId={client.organizationId} clientId={clientId}
             canPrepareOnboarding={dbFeatures.tasks && canWriteTasks && ['active', 'onboarding'].includes(client.commercialStatus)}

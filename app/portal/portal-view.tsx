@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, CalendarDays } from 'lucide-react';
+import Link from 'next/link';
 import Badge from '../../components/ui/badge';
 import Input from '../../components/ui/input';
 import Button from '../../components/ui/button';
@@ -84,6 +85,7 @@ export default function PortalView() {
       <header className="flex items-center justify-between border-b border-border pb-4"><Logo /><span className="text-sm font-medium text-foreground-muted">Portal do cliente</span></header>
       {error && <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-surface p-4">
         <p role="alert" className="text-sm text-danger">{error}</p>
+        {!data && <Link className="text-sm font-semibold text-primary hover:underline" href="/portal/entrar">Entrar com e-mail</Link>}
         {month && <Button variant="outline" size="sm" onClick={() => void load(month)}>Tentar novamente</Button>}
       </div>}
       {busy && <p role="status" className="text-sm text-foreground-muted">Carregando publicações…</p>}

@@ -180,6 +180,7 @@ async function createDirectoryUserImpl(data: { organizationId?: string; name: st
       }
     }
     let user = await tx.user.findUnique({ where: { email } });
+    if (user?.portalOnly) throw new Error('Este e-mail pertence a uma conta exclusiva do portal.');
     if (user && data.platformRole) throw new Error('O e-mail já possui uma conta. Use o fluxo de acesso privilegiado.');
     if (user?.platformRole && session.user.platformRole !== 'platform_admin') throw new Error('Este acesso deve ser cadastrado pela administração da plataforma.');
     if (!user) {

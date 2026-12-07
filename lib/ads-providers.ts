@@ -1,4 +1,5 @@
-import type { AdCredentials, AdProvider, AdReport, CampaignMetric } from './ads-types';
+import type { AdBreakdownRow, AdCredentials, AdPeriod, AdProvider, CampaignMetric, PortalAdReport } from './ads-types';
+import { civilDate } from './civil-date';
 
 type Row = Record<string, unknown>;
 const row = (value: unknown): Row => value && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
@@ -77,7 +78,7 @@ function googleAdsError(payload: unknown) {
   if (codes.includes('CLIENT_CUSTOMER_ID_INVALID') || codes.includes('CUSTOMER_NOT_FOUND')) return 'O Google não encontrou a conta de anúncios. Confira o ID da conta do cliente e o ID da gerenciadora, se utilizado.';
 }
 
-async function googleReport(accountId: string, credentials: AdCredentials): Promise<AdReport> {
+async function googleReport(accountId: string, credentials: AdCredentials, daily?: AdPeriod): Promise<PortalAdReport> {
   const version = process.env.GOOGLE_ADS_API_VERSION || 'v26';
   if (!/^v\d+$/.test(version)) throw new Error('Versão da API Google inválida no servidor.');
   const token = row(await request('https://oauth2.googleapis.com/token', { method: 'POST',
@@ -94,17 +95,38 @@ async function googleReport(accountId: string, credentials: AdCredentials): Prom
   const customer = row(row((await search('SELECT customer.id, customer.descriptive_name, customer.currency_code, customer.time_zone FROM customer LIMIT 1'))[0]).customer);
   const currency = str(customer.currencyCode), timezone = str(customer.timeZone);
   if (!/^[A-Z]{3}$/.test(currency) || !timezone) throw new Error('Não foi possível identificar a moeda e o fuso da conta.');
-  const period = reportingPeriod(timezone);
-  const [inventory, metrics] = await Promise.all([
-    search("SELECT campaign.id, campaign.name, campaign.status FROM campaign WHERE campaign.status != 'REMOVED'"),
-    search(`SELECT campaign.id, campaign.name, campaign.status, metrics.cost_micros, metrics.clicks, metrics.impressions, metrics.conversions FROM campaign WHERE segments.date BETWEEN '${period.periodStart}' AND '${period.periodEnd}'`),
+  const period = daily ?? reportingPeriod(timezone);
+  const typeField = daily ? ', campaign.advertising_channel_type' : '';
+  const dateFilter = `segments.date BETWEEN '${period.periodStart}' AND '${period.periodEnd}'`;
+  const breakdown = async (resource: 'keyword_view' | 'search_term_view'): Promise<AdBreakdownRow[] | undefined> => {
+    try {
+      const field = resource === 'keyword_view' ? 'ad_group_criterion.keyword.text' : 'search_term_view.search_term';
+      const results = await search(`SELECT ${field}, campaign.name, campaign.id, metrics.impressions, metrics.clicks, metrics.cost_micros FROM ${resource} WHERE ${dateFilter} ORDER BY metrics.clicks DESC LIMIT 250`);
+      return results.flatMap(value => {
+        const record = row(value), item = row(record.metrics), campaign = row(record.campaign);
+        const label = resource === 'keyword_view' ? str(row(row(record.adGroupCriterion).keyword).text) : str(row(record.searchTermView).searchTerm);
+        return label ? [{ id: `${str(campaign.id)}:${label}`, label, campaign: str(campaign.name), clicks: integer(item.clicks), impressions: integer(item.impressions), spend: number(item.costMicros) / 1e6 }] : [];
+      });
+    } catch { return undefined; }
+  };
+  const [inventory, metrics, keywords, searchTerms] = await Promise.all([
+    search(`SELECT campaign.id, campaign.name, campaign.status${typeField} FROM campaign WHERE campaign.status != 'REMOVED'`),
+    search(`SELECT campaign.id, campaign.name, campaign.status${typeField}, metrics.cost_micros, metrics.clicks, metrics.impressions, metrics.conversions${daily ? ', metrics.conversions_value' : ''} FROM campaign WHERE ${dateFilter}`),
+    daily ? breakdown('keyword_view') : undefined,
+    daily ? breakdown('search_term_view') : undefined,
   ]);
-  const merged = new Map(inventory.map(value => { const item = parseGoogleCampaign(value); return [item.externalId, item]; }));
-  for (const value of metrics) { const item = parseGoogleCampaign(value); merged.set(item.externalId, item); }
+  const parse = (value: unknown) => {
+    const item = parseGoogleCampaign(value), type = str(row(row(value).campaign).advertisingChannelType);
+    const conversionValue = row(row(value).metrics).conversionsValue;
+    return { ...item, ...(daily && type ? { campaignType: type } : {}), ...(daily && Number(conversionValue) > 0 ? { conversionValue: number(conversionValue) } : {}) };
+  };
+  const merged = new Map(inventory.map(value => { const item = parse(value); return [item.externalId, item]; }));
+  for (const value of metrics) { const item = parse(value); merged.set(item.externalId, item); }
   const campaigns = [...merged.values()];
-  return { accountName: str(customer.descriptiveName) || accountId, currency, timezone, ...period, amountDue: null, campaigns };
+  return { accountName: str(customer.descriptiveName) || accountId, currency, timezone, ...period, amountDue: null, campaigns,
+    ...(daily ? { breakdowns: { ...(keywords ? { keywords } : {}), ...(searchTerms ? { searchTerms } : {}) } } : {}) };
 }
-async function metaReport(accountId: string, credentials: AdCredentials): Promise<AdReport> {
+async function metaReport(accountId: string, credentials: AdCredentials, daily?: AdPeriod): Promise<PortalAdReport> {
   const version = process.env.META_ADS_API_VERSION || 'v27.0';
   if (!/^v\d+\.0$/.test(version)) throw new Error('Versão da API Meta inválida no servidor.');
   const root = `https://graph.facebook.com/${version}/act_${accountId}`;
@@ -113,14 +135,15 @@ async function metaReport(accountId: string, credentials: AdCredentials): Promis
   const account = row(await get('', { fields: 'id,name,currency,timezone_name,balance' }));
   const currency = str(account.currency), timezone = str(account.timezone_name);
   if (!/^[A-Z]{3}$/.test(currency) || !timezone) throw new Error('Não foi possível identificar a moeda e o fuso da conta.');
-  const period = reportingPeriod(timezone);
-  const list = async (path: string, params: Record<string, string>) => {
+  const period = daily ?? reportingPeriod(timezone);
+  const list = async (path: string, params: Record<string, string>, maxItems?: number) => {
     const items: unknown[] = [];
     let after = '';
     for (let page = 0; page < 100; page++) {
       const data = row(await get(path, { ...params, limit: '500', ...(after ? { after } : {}) }));
       if (!Array.isArray(data.data)) throw new Error('Resposta inválida da Meta.');
       items.push(...data.data);
+      if (maxItems && items.length >= maxItems) return items.slice(0, maxItems);
       const paging = row(data.paging);
       if (!paging.next) return items;
       const next = str(row(paging.cursors).after);
@@ -129,20 +152,42 @@ async function metaReport(accountId: string, credentials: AdCredentials): Promis
     }
     throw new Error('A conta excedeu o limite de consulta. Nenhum resultado parcial foi salvo.');
   };
-  const [campaigns, insights] = await Promise.all([
+  const timeRange = JSON.stringify({ since: period.periodStart, until: period.periodEnd });
+  const detail = async (level: 'adset' | 'ad'): Promise<AdBreakdownRow[] | undefined> => {
+    try {
+      const results = await list('/insights', { level, fields: `${level}_id,${level}_name,campaign_name,spend,clicks,impressions`, time_range: timeRange }, 250);
+      const assets = level === 'ad' ? await list('/ads', { fields: 'id,creative{name,title}' }, 250).catch(() => []) : [];
+      const creatives = new Map(assets.map(value => [str(row(value).id), str(row(row(value).creative).title) || str(row(row(value).creative).name)]));
+      return results.flatMap(value => {
+        const record = row(value), id = str(record[`${level}_id`]), creative = creatives.get(id);
+        return id ? [{ id, label: str(record[`${level}_name`]) || id, campaign: str(record.campaign_name), clicks: integer(record.clicks), impressions: integer(record.impressions), spend: number(record.spend), ...(creative ? { creative } : {}) }] : [];
+      });
+    } catch { return undefined; }
+  };
+  const [campaigns, insights, accountInsights, adSets, ads] = await Promise.all([
     list('/campaigns', { fields: 'id,name,status,effective_status' }),
-    list('/insights', { level: 'campaign', fields: 'campaign_id,spend,clicks,impressions,actions', time_range: JSON.stringify({ since: period.periodStart, until: period.periodEnd }) }),
+    list('/insights', { level: 'campaign', fields: 'campaign_id,spend,clicks,impressions,actions', time_range: timeRange }),
+    daily ? list('/insights', { level: 'account', fields: 'reach', time_range: timeRange }).catch(() => []) : [],
+    daily ? detail('adset') : undefined, daily ? detail('ad') : undefined,
   ]);
   const metrics = new Map(insights.map(value => [str(row(value).campaign_id), value]));
   // Include insight-only campaigns as well, so historical spend is never silently lost.
   const seen = new Set(campaigns.map(value => str(row(value).id)));
   for (const insight of insights) if (!seen.has(str(row(insight).campaign_id))) campaigns.push({ id: row(insight).campaign_id, name: `Campanha ${row(insight).campaign_id}`, status: 'UNKNOWN' });
   return { accountName: str(account.name) || accountId, currency, timezone, ...period,
+    ...(row(accountInsights[0]).reach == null ? {} : { accountReach: integer(row(accountInsights[0]).reach) }),
+    ...(daily ? { breakdowns: { ...(adSets ? { adSets } : {}), ...(ads ? { ads } : {}) } } : {}),
     amountDue: account.balance === undefined ? null : number(account.balance) / metaCurrencyOffset(currency),
     campaigns: campaigns.map(value => parseMetaCampaign(value, metrics.get(str(row(value).id)))) };
 }
 export async function fetchAdReport(provider: AdProvider, accountId: string, credentials: AdCredentials) {
   return provider === 'google' ? googleReport(accountId, credentials) : metaReport(accountId, credentials);
+}
+
+export async function fetchAdDay(provider: AdProvider, accountId: string, credentials: AdCredentials, day: string) {
+  civilDate(day);
+  const period = { periodStart: day, periodEnd: day };
+  return provider === 'google' ? googleReport(accountId, credentials, period) : metaReport(accountId, credentials, period);
 }
 
 export function metaCurrencyOffset(currency: string) {

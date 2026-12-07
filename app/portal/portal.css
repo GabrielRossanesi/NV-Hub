@@ -1,0 +1,39 @@
+.customer-portal {
+  --background: #f6f5f8;
+  --surface: #ffffff;
+  --surface-subtle: #efedf4;
+  --foreground: #21192d;
+  --foreground-secondary: #4b4457;
+  --foreground-muted: #625c6d;
+  --border: #ded9e7;
+  --input: #aca3bb;
+  --muted: #efedf4;
+  --secondary: #efedf4;
+  --primary: #5c3ea3;
+  --primary-hover: #4b3286;
+  --primary-foreground: #fff;
+  --danger: #a12c44;
+  --success: #28654f;
+  --portal-accent: #7555ba;
+  --portal-secondary: #ddd3f1;
+  color-scheme: light;
+  min-height: 100dvh;
+  color: var(--foreground);
+  background: var(--background);
+}
+
+.customer-portal :focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+.portal-brand-rule { border-block-start: 4px solid var(--portal-accent); }
+.portal-overview-title { border-inline-start: 4px solid var(--portal-accent); background: var(--surface); }
+.portal-nav a[aria-current='page'] { background: var(--surface-subtle); box-shadow: inset 3px 0 var(--portal-accent); color: var(--primary); }
+.portal-card { border: 1px solid var(--border); border-radius: 0.75rem; background: var(--surface); padding: 1rem; }
+.portal-chart { width: 100%; accent-color: var(--primary); }
+.portal-scroll { scrollbar-color: var(--input) transparent; }
+.portal-subtle { background: color-mix(in srgb, var(--portal-secondary) 25%, var(--surface)); }
+
+@media print {
+  .customer-portal { background: white; color: black; }
+  .customer-portal .portal-no-print { display: none !important; }
+  .customer-portal .portal-print-content { display: block !important; width: 100%; max-width: none; padding: 0; }
+  .customer-portal .portal-card { break-inside: avoid; }
+}

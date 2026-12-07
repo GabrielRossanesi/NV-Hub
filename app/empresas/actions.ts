@@ -451,6 +451,7 @@ export async function createOrganizationUser(
     });
 
     if (existingUser) {
+      if (existingUser.portalOnly) throw new Error('Este e-mail pertence a uma conta exclusiva do portal.');
       const executor = await requirePlatform('users');
       if (existingUser.platformRole && executor.user.platformRole !== 'platform_admin') throw new Error('Apenas a administração pode vincular a equipe NV Hub.');
       // Check if already a member

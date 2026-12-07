@@ -7,6 +7,7 @@ import prisma from './prisma';
 import { maxPasswordLength, minPasswordLength } from './password-policy';
 import { mfaVerificationPaths } from './platform-security';
 import { trustedClientIpHeaders } from './rate-limit';
+import { portalMailConfigured, portalMailLink, sendPortalEmail } from './portal-mail';
 
 if (!process.env.BETTER_AUTH_SECRET) {
   console.error("FATAL: BETTER_AUTH_SECRET não está definida.");
@@ -33,9 +34,15 @@ export const auth = betterAuth({
   trustedOrigins: [process.env.BETTER_AUTH_URL, process.env.NEXT_PUBLIC_APP_URL].filter((origin): origin is string => Boolean(origin)),
   advanced: { ipAddress: { ipAddressHeaders: trustedClientIpHeaders } },
   rateLimit: { enabled: true, storage: 'database' },
+  user: { additionalFields: { portalOnly: { type: 'boolean', required: false, defaultValue: false, input: false } } },
   session: { additionalFields: { supportOrganizationId: { type: 'string', required: false, input: false }, supportPreviousOrganizationId: { type: 'string', required: false, input: false }, mfaVerified: { type: 'boolean', required: false, defaultValue: false, input: false } } },
   disabledPaths: ['/two-factor/disable', '/two-factor/get-totp-uri', '/two-factor/send-otp', '/two-factor/verify-otp'],
   databaseHooks: {
+    verification: { create: { async before(verification) {
+      if (!verification.identifier.startsWith('reset-password:')) return;
+      const user = await prisma.user.findFirst({ where: { id: verification.value, portalOnly: true, disabledAt: null, platformRole: null }, select: { id: true } });
+      if (!user || !portalMailConfigured()) return false;
+    } } },
     session: {
       create: {
         async before(session, context) {
@@ -74,6 +81,14 @@ export const auth = betterAuth({
     disableSignUp: true,
     minPasswordLength,
     maxPasswordLength,
+    resetPasswordTokenExpiresIn: 1800,
+    revokeSessionsOnPasswordReset: true,
+    async sendResetPassword({ user, token }) {
+      try {
+        const link = portalMailLink(`/portal/redefinir#${encodeURIComponent(token)}`);
+        await sendPortalEmail(user.email, 'Redefinição de senha do NV Hub', `Defina uma nova senha para o Portal do cliente em até 30 minutos.\n\n${link}\n\nSe você não solicitou a troca, ignore esta mensagem.`);
+      } catch (error) { logServerError('portal.password-email', error); }
+    },
   },
   plugins: [
     twoFactor({ issuer: 'NV Hub', trustDeviceMaxAge: 0 }),

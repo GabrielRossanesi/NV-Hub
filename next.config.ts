@@ -18,6 +18,7 @@ const nextConfig: NextConfig = {
       },
       { source: '/a/:path*', headers: approvalHeaders },
       { source: '/publicacao/:path*', headers: approvalHeaders },
+      { source: '/portal/:path*', headers: [...approvalHeaders, { key: 'Cache-Control', value: 'private, no-store' }] },
     ];
   },
   experimental: {

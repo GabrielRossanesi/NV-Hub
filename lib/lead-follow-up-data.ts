@@ -17,7 +17,7 @@ export async function saveLeadChange(tx: Prisma.TransactionClient, scope: { orga
       !Number.isSafeInteger(input.version) || input.version < 0) throw new Error('Atualize o atendimento antes de salvar.');
   const current = await tx.capturedLead.findFirst({
     where: { id: leadId, ...availableLead(organizationId) },
-    select: { version: true, status: true, assignedUserId: true, nextAction: true, nextActionDate: true },
+    select: { version: true, status: true, assignedUserId: true, nextAction: true, nextActionDate: true, firstContactAt: true, lastContactAt: true, convertedAt: true },
   });
   if (!current) throw new Error('Lead indisponível neste espaço de trabalho.');
   const duplicate = await tx.leadActivity.findFirst({
@@ -45,10 +45,15 @@ export async function saveLeadChange(tx: Prisma.TransactionClient, scope: { orga
     ].filter(Boolean);
     if (!lines.length) return;
     detail = lines.join('\n');
-    data = update;
+    data = { ...update, ...(current.status !== update.status ? { portalStage: null,
+      ...(update.status === 'won' ? { convertedAt: current.convertedAt ?? new Date() } : { convertedAt: null, saleValue: null }),
+      ...(update.status !== 'lost' ? { lossReason: null } : {}),
+    } : {}) };
   } else if (change.kind === 'contact') {
     ({ detail, channel } = parseLeadContact(change.input));
-    data = { lastContactAt: new Date(), ...(current.status === 'new' ? { status: 'in_progress' } : {}) };
+    const now = new Date();
+    data = { firstContactAt: current.firstContactAt ?? (current.lastContactAt ? null : now), lastContactAt: now,
+      ...(current.status === 'new' ? { status: 'in_progress', portalStage: null } : {}) };
   } else {
     throw new Error('Ação indisponível.');
   }

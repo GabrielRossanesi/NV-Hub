@@ -1,4 +1,9 @@
 import { getPlanDefaultFeatures } from './organization-policy';
+import type { Prisma } from '@prisma/client';
+
+export function applyPublicationDecision(tx: Prisma.TransactionClient, where: Prisma.PublicationWhereInput, status: 'approved' | 'changes_requested', clientComments: string | null) {
+  return tx.publication.updateMany({ where: { ...where, status: 'pending_approval', archivedAt: null }, data: { status, clientComments } });
+}
 
 export function approvalUrl(token: string) {
   return `/a#${encodeURIComponent(token)}`;

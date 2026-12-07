@@ -15,6 +15,11 @@ export type CampaignMetric = {
   clicks: number;
   conversions: number;
 };
+export type PortalCampaignMetric = CampaignMetric & { campaignType?: string; conversionValue?: number };
+export type AdBreakdownKind = 'adSets' | 'ads' | 'keywords' | 'searchTerms';
+export type AdBreakdownRow = { id: string; label: string; campaign: string; clicks: number; impressions: number; spend: number; creative?: string };
+export type AdPeriod = { periodStart: string; periodEnd: string };
+export type PortalAdReport = AdReport & { campaigns: PortalCampaignMetric[]; accountReach?: number; breakdowns?: Partial<Record<AdBreakdownKind, AdBreakdownRow[]>> };
 export type AdReport = {
   accountName: string;
   currency: string;

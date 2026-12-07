@@ -8,6 +8,7 @@ import { availableLead, availableLeadMember } from '../../../../lib/lead-follow-
 import { contactChannels, leadHref, leadOrigin, leadQueueForClient, leadStages, type ContactChannel, type LeadStage } from '../../../../lib/lead-follow-up';
 import { taskDay } from '../../../../lib/task-template-plan';
 import { getCurrentDatabaseTenantContext } from '../../../../lib/tenant-context-actions';
+import { getStageLabels, leadQuality, resolveCommercialStage } from '../../../../lib/portal-leads';
 import LeadEditor from './lead-editor';
 
 const dateTime = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' });
@@ -25,7 +26,8 @@ export default async function LeadDetailPage({ params, searchParams }: {
     where: { id, ...availableLead(organizationId) },
     select: { id: true, name: true, email: true, phone: true, source: true, medium: true, gclid: true, fbclid: true,
       campaign: true, campaignId: true, createdAt: true, status: true, assignedUserId: true, assignedUser: { select: { name: true } },
-      nextAction: true, nextActionDate: true, lastContactAt: true, version: true, client: { select: { id: true, companyName: true } } },
+      nextAction: true, nextActionDate: true, lastContactAt: true, version: true, portalStage: true, quality: true, lossReason: true, saleValue: true, convertedAt: true,
+      client: { select: { id: true, companyName: true, portalStages: true } } },
   });
   if (!lead) notFound();
   const where = { organizationId, leadId: id };
@@ -48,7 +50,10 @@ export default async function LeadDetailPage({ params, searchParams }: {
               ['Campanha', lead.campaign || lead.campaignId || 'Não informada'],
               ['Recebido em', dateTime.format(lead.createdAt)],
               ['Último contato', lead.lastContactAt ? dateTime.format(lead.lastContactAt) : 'Ainda não registrado'],
-            ].map(([label, value]) => <div key={label} className="min-w-0"><dt className="text-caption text-foreground-muted">{label}</dt><dd className="break-words font-medium">{value}</dd></div>)}
+              ['Etapa no portal', lead.portalStage ? getStageLabels(lead.client.portalStages)[resolveCommercialStage(lead)] : null],
+              ['Qualidade', lead.quality ? leadQuality[lead.quality as keyof typeof leadQuality] : null], ['Motivo da perda', lead.lossReason],
+              ['Venda registrada (BRL)', lead.saleValue?.toFixed(2)], ['Conversão', lead.convertedAt && dateTime.format(lead.convertedAt)],
+            ].filter(([, value]) => value).map(([label, value]) => <div key={label} className="min-w-0"><dt className="text-caption text-foreground-muted">{label}</dt><dd className="break-words font-medium">{value}</dd></div>)}
           </dl>
         </section>
         <LeadEditor key={lead.version} workspaceId={organizationId} leadId={id} version={lead.version} canWrite={canWrite}

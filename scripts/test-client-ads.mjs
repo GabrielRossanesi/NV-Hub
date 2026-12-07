@@ -74,7 +74,7 @@ process.env.NVHUB_INTEGRATIONS_KEY = '11'.repeat(32);
 
 let requests = [];
 let fetchImpl;
-const providers = load('lib/ads-providers.ts', {}, { fetch: async (url, init) => {
+const providers = load('lib/ads-providers.ts', { './civil-date': load('lib/civil-date.ts') }, { fetch: async (url, init) => {
   requests.push({ url, init }); return fetchImpl(url, init);
 } });
 equal(providers.reportingPeriod('America/Sao_Paulo', new Date('2026-12-02T01:00:00Z')).periodEnd, '2026-11-30');
@@ -113,6 +113,21 @@ fetchImpl = async url => {
   return Response.json({ currency: 'BRL', timezone_name: 'UTC' });
 };
 await rejects(() => providers.fetchAdReport('meta', '123456', { accessToken: 'secret' }), /paginação incompleta/);
+fetchImpl = async url => {
+  const parsed = new URL(url);
+  if (parsed.pathname.endsWith('/act_123456')) return Response.json({ currency: 'BRL', timezone_name: 'America/Sao_Paulo' });
+  if (parsed.pathname.endsWith('/campaigns')) return Response.json({ data: [{ id: 'c1', name: 'Campanha' }] });
+  if (parsed.pathname.endsWith('/ads')) return Response.json({ data: [{ id: 'ad1', creative: { title: 'Criativo' } }] });
+  equal(JSON.parse(parsed.searchParams.get('time_range')).since, '2026-12-05');
+  const level = parsed.searchParams.get('level');
+  const data = { account: [{ reach: '90' }], campaign: [{ campaign_id: 'c1', spend: '20', clicks: '3', impressions: '120' }],
+    adset: [{ adset_id: 'set1', adset_name: 'Conjunto', spend: '20' }], ad: [{ ad_id: 'ad1', ad_name: 'Anúncio', spend: '20' }] };
+  return Response.json({ data: data[level] });
+};
+const metaDay = await providers.fetchAdDay('meta', '123456', { accessToken: 'secret' }, '2026-12-05');
+equal(metaDay.accountReach, 90);
+equal(metaDay.breakdowns.adSets[0].label, 'Conjunto');
+equal(metaDay.breakdowns.ads[0].creative, 'Criativo');
 fetchImpl = async (url, init) => {
   if (url.includes('oauth2')) return Response.json({ access_token: 'short-lived' });
   const query = JSON.parse(init.body).query;
@@ -131,6 +146,20 @@ equal(requests.at(-1).init.headers['developer-token'], undefined);
 await providers.fetchAdReport('google', '1234567890', { ...googleCredentials, developerToken: 'legacy' });
 equal(requests.at(-1).init.headers['developer-token'], undefined);
 equal(requests.at(-1).init.headers['login-customer-id'], undefined);
+fetchImpl = async (url, init) => {
+  if (url.includes('oauth2')) return Response.json({ access_token: 'short-lived' });
+  const query = JSON.parse(init.body).query;
+  if (query.includes('FROM customer')) return Response.json([{ results: [{ customer: { id: '1234567890', currencyCode: 'BRL', timeZone: 'UTC' } }] }]);
+  if (query.includes('FROM search_term_view')) return Response.json([{ results: [{ searchTermView: { searchTerm: 'busca exemplo' }, campaign: { id: '2' }, metrics: { clicks: '2' } }] }]);
+  if (query.includes('FROM keyword_view')) return Response.json([{ results: [{ adGroupCriterion: { keyword: { text: 'termo exemplo' } }, campaign: { id: '2' }, metrics: { clicks: '4' } }] }]);
+  return Response.json([{ results: [{ campaign: { id: '2', advertisingChannelType: 'SEARCH', status: 'ENABLED' }, metrics: { costMicros: '1000000', conversionsValue: 4 } }] }]);
+};
+const googleDay = await providers.fetchAdDay('google', '1234567890', googleCredentials, '2026-12-05');
+equal(googleDay.campaigns[0].campaignType, 'SEARCH');
+equal(googleDay.campaigns[0].conversionValue, 4);
+equal(googleDay.breakdowns.keywords[0].label, 'termo exemplo');
+equal(googleDay.breakdowns.searchTerms[0].label, 'busca exemplo');
+await rejects(() => providers.fetchAdDay('google', '1234567890', googleCredentials, '2026-12-50'), /Data inválida/);
 fetchImpl = async () => Response.json({ error: 'invalid_grant', error_description: 'private-payload' }, { status: 400 });
 await rejects(() => providers.fetchAdReport('google', '1234567890', googleCredentials),
   error => /recusou o Refresh Token/.test(error.message) && !error.message.includes('private-payload'));

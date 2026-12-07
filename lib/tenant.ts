@@ -83,7 +83,7 @@ export const getSession = cache(async (): Promise<TenantSession | null> => {
       }),
     );
 
-    if (!sessionData) return null;
+    if (!sessionData || sessionData.user.portalOnly) return null;
 
     const tenantSession: TenantSession = {
       user: {
