@@ -38,7 +38,7 @@ export default async function PortalAdsView({ access, provider, query }: { acces
         <p className="text-xs text-foreground-muted">{selected.lastError || selected.portalSyncFailures ? 'Falha na última sincronização' : selected.lastDailySync || selected.lastSyncAt ? `Atualizado em ${(selected.lastDailySync ?? selected.lastSyncAt)!.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}` : 'Aguardando sincronização'}</p>
       </div>
       {!selected.covered && <p className="text-sm text-foreground-muted">{selected.fallback ? 'Período solicitado sem cobertura completa. Exibindo o último período consolidado.' : 'As métricas estarão disponíveis quando o período for sincronizado.'}</p>}
-      {hasData && <dl className="grid sm:grid-cols-3 lg:grid-cols-4">
+      {hasData && <dl className="portal-metric-grid">
         <Metric title="Investimento" value={money(totals.spend)} /><Metric title="Impressões" value={number.format(totals.impressions)} />
         <Metric title="Cliques" value={number.format(totals.clicks)} /><Metric title={resultLabel} value={number.format(totals.conversions)} help="Resultados atribuídos pela plataforma de anúncios." />
         <Metric title="Taxa de cliques (CTR)" value={totals.impressions ? percent.format(totals.clicks / totals.impressions) : null} />

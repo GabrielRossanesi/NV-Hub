@@ -1,2 +1,5 @@
-import PortalAuthPage from '../portal-auth-page';
-export default function Page() { return <PortalAuthPage mode="reset" />; }
+import { PortalResetPage } from '../portal-forms';
+
+export default function Page() {
+  return <PortalResetPage />;
+}

@@ -1,3 +1,4 @@
+import { ArrowLeft, Columns3, List, Search } from 'lucide-react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import Button from '../../components/ui/button';
@@ -17,7 +18,7 @@ import { PortalForm } from './portal-forms';
 import { PortalEmpty, PortalPager, PortalTitle } from './portal-ui';
 
 const timestamp = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' });
-const buttonLink = 'rounded border border-border bg-surface px-3 py-2 text-sm font-semibold text-primary hover:bg-surface-subtle';
+const buttonLink = 'inline-flex min-h-10 items-center gap-2 rounded-md border border-border bg-surface px-3 text-sm font-semibold text-primary hover:bg-surface-subtle';
 const pageSize = 30;
 type Query = Record<string, string | string[] | undefined>;
 
@@ -32,19 +33,24 @@ export async function PortalLeadsList({ access, query }: { access: PortalAccess;
   const rowContent = (lead: typeof list[number]) => <><Link prefetch={false} href={`${base}/${encodeURIComponent(lead.id)}`} className="break-words font-semibold text-primary hover:underline">{lead.name}</Link>
     <p className="break-words text-xs text-foreground-muted">{leadOrigin(lead)}{lead.campaign ? ` / ${lead.campaign}` : ''}</p>
     <time className="text-xs text-foreground-muted" dateTime={lead.createdAt.toISOString()}>{timestamp.format(lead.createdAt)}</time></>;
-  return <><PortalTitle title="Leads"><nav aria-label="Visualização dos leads" className="flex gap-2">
-    <Link aria-current={!kanban ? 'page' : undefined} prefetch={false} href={`${base}?${new URLSearchParams({ ...(search ? { q: search } : {}) })}`} className={buttonLink}>Lista</Link>
-    <Link aria-current={kanban ? 'page' : undefined} prefetch={false} href={`${base}?${new URLSearchParams({ view: 'kanban', ...(search ? { q: search } : {}) })}`} className={buttonLink}>Kanban</Link>
+  return <><PortalTitle title="Leads"><nav aria-label="Visualização dos leads" className="portal-view-options">
+    <Link aria-current={!kanban ? 'page' : undefined} prefetch={false} href={`${base}?${new URLSearchParams({ ...(search ? { q: search } : {}) })}`}><List size={16} aria-hidden="true" />Lista</Link>
+    <Link aria-current={kanban ? 'page' : undefined} prefetch={false} href={`${base}?${new URLSearchParams({ view: 'kanban', ...(search ? { q: search } : {}) })}`}><Columns3 size={16} aria-hidden="true" />Kanban</Link>
   </nav></PortalTitle>
-    <form method="get" className="portal-card flex flex-wrap items-end gap-3"><input type="hidden" name="view" value={kanban ? 'kanban' : 'list'} />
-      <Input label="Nome ou campanha" name="q" defaultValue={search} maxLength={100} /><Button>Buscar</Button>
+    <form method="get" className="portal-card portal-toolbar portal-lead-search"><input type="hidden" name="view" value={kanban ? 'kanban' : 'list'} />
+      <Input label="Nome ou campanha" name="q" defaultValue={search} maxLength={100} />
+      <Button type="submit" className="gap-2"><Search size={16} aria-hidden="true" />Buscar</Button>
     </form>
     {!list.length ? <PortalEmpty>{search ? 'Nenhum lead corresponde à busca.' : 'Nenhum lead recebido nesta página.'}</PortalEmpty> : kanban ?
       <div className="portal-scroll grid auto-cols-[minmax(13rem,1fr)] grid-flow-col gap-3 overflow-x-auto pb-3" role="region" aria-label="Kanban de leads" tabIndex={0}>
         {commercialStageKeys.map(stage => <section key={stage} className="portal-subtle rounded-lg p-3"><h2 className="mb-2 text-sm font-semibold">{labels[stage]}</h2>
           <ul className="space-y-2">{list.filter(lead => resolveCommercialStage(lead) === stage).map(lead => <li key={lead.id} className="space-y-1 rounded bg-surface p-3">{rowContent(lead)}</li>)}</ul>
         </section>)}
-      </div> : <ul className="divide-y divide-border rounded-lg border border-border bg-surface">{list.map(lead => <li key={lead.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"><div className="min-w-0 space-y-1">{rowContent(lead)}</div><span className="rounded bg-surface-subtle px-2 py-1 text-xs">{labels[resolveCommercialStage(lead)]}</span></li>)}</ul>}
+      </div> : <ul className="portal-lead-list divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface">
+        {list.map(lead => <li key={lead.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
+          <div className="min-w-0 space-y-1">{rowContent(lead)}</div><span className="portal-stage">{labels[resolveCommercialStage(lead)]}</span>
+        </li>)}
+      </ul>}
     <PortalPager base={base} page={page} more={rows.length > pageSize} query={query} />
   </>;
 }
@@ -59,7 +65,7 @@ export async function PortalLeadDetail({ access, id }: { access: PortalAccess; i
   const labels = getStageLabels(access.client.portalStages);
   const digits = lead.phone?.replace(/\D/g, '') ?? '';
   const whatsapp = digits.length === 10 || digits.length === 11 ? `55${digits}` : digits;
-  return <><PortalTitle title={lead.name}><Link className={buttonLink} href={portalPath(access.id, 'leads')}>Voltar aos leads</Link></PortalTitle>
+  return <><PortalTitle title={lead.name}><Link className={buttonLink} href={portalPath(access.id, 'leads')}><ArrowLeft size={16} aria-hidden="true" />Voltar aos leads</Link></PortalTitle>
     <div className="grid gap-4 lg:grid-cols-2">
       <section className="portal-card space-y-3"><h2 className="font-semibold">Contato e atendimento</h2>
         <dl className="grid gap-3 sm:grid-cols-2">{Object.entries({
@@ -84,9 +90,9 @@ export async function PortalLeadDetail({ access, id }: { access: PortalAccess; i
           <Input label="Descrição do próximo contato" name="nextAction" defaultValue={lead.nextAction ?? ''} maxLength={240} />
         </PortalForm>
       </section>}
-    </div>
-    <section className="portal-card"><h2 className="font-semibold">Atividades no portal</h2>{lead.activities.length ?
+    <section className={`portal-card ${access.grants.editLeads ? 'lg:col-span-2' : ''}`}><h2 className="font-semibold">Atividades no portal</h2>{lead.activities.length ?
       <ul className="mt-3 divide-y divide-border">{lead.activities.map(activity => <li key={activity.id} className="space-y-1 py-3"><p className="text-xs text-foreground-muted">{activity.actorName} · {timestamp.format(activity.createdAt)}</p><p className="whitespace-pre-wrap break-words text-sm">{activity.detail}</p></li>)}</ul>
       : <p className="mt-2 text-sm text-foreground-muted">Nenhuma atividade registrada no portal.</p>}</section>
+    </div>
   </>;
 }

@@ -3,7 +3,7 @@ import { formatDateBR } from '../../lib/date';
 import { periodChoices, type portalPeriod } from '../../lib/portal-period';
 
 export function PortalTitle({ title, children }: { title: string; children?: React.ReactNode }) {
-  return <header className="portal-overview-title flex flex-wrap items-center justify-between gap-3 rounded-r-lg px-4 py-4 sm:px-5"><h1 className="min-w-0 break-words text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h1>{children}</header>;
+  return <header className="portal-heading flex flex-wrap items-center justify-between gap-3"><h1 className="min-w-0 break-words font-semibold">{title}</h1>{children}</header>;
 }
 
 export function PortalEmpty({ children }: { children: React.ReactNode }) {
@@ -11,7 +11,7 @@ export function PortalEmpty({ children }: { children: React.ReactNode }) {
 }
 
 export function PeriodFilter({ value, children }: { value: ReturnType<typeof portalPeriod>; children?: React.ReactNode }) {
-  return <form className="portal-card portal-no-print flex flex-wrap items-end gap-3" method="get">
+  return <form className="portal-card portal-no-print portal-toolbar portal-period-filter" data-extra={children ? '' : undefined} method="get">
     <label className="grid gap-1 text-sm font-medium">Período<select name="period" defaultValue={value.preset} className="min-h-10 rounded border border-input bg-surface px-2">
       {Object.entries(periodChoices).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
     </select></label>
@@ -37,13 +37,13 @@ export function PortalPager({ base, page, more, query }: { base: string; page: n
 
 export function Metric({ title, value, help, previous }: { title: string; value: string | number | null; help?: string; previous?: number }) {
   const delta = typeof value === 'number' && !!previous ? (value - previous) / previous : null;
-  return <div className="min-w-0 border-t border-border py-3 sm:border-t-0 sm:border-l sm:px-4">
+  return <div className="portal-metric">
     <dt className="text-sm text-foreground-muted" title={help}>{title}{help && <span className="sr-only">. {help}</span>}</dt>
     <dd className="break-words text-2xl font-semibold tracking-tight tabular-nums">{value ?? '—'}</dd>
     {delta !== null && <dd className="text-xs text-foreground-muted">{delta > 0 ? '+' : ''}{new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 0 }).format(delta)} ante o período anterior</dd>}
   </div>;
 }
 
-export function DateRange({ start, end }: { start: string; end: string }) {
-  return <p className="text-sm text-foreground-muted">{formatDateBR(start)} a {formatDateBR(end)}</p>;
+export function DateRange({ start, end, className = '' }: { start: string; end: string; className?: string }) {
+  return <p className={`text-sm text-foreground-muted ${className}`}>{formatDateBR(start)} a {formatDateBR(end)}</p>;
 }

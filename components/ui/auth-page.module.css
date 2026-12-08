@@ -155,14 +155,14 @@
   background: #4926a6;
 }
 
-.form p[role='alert'], .success {
+.form p[role='alert'], .linkError, .success {
   padding: 0.75rem 0.875rem;
   border-radius: 0.625rem;
   font-size: 0.875rem;
   line-height: 1.45;
 }
 
-.form p[role='alert'] {
+.form p[role='alert'], .linkError {
   color: #92243e;
   background: #fff0f3;
 }

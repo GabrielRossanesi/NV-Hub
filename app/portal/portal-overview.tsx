@@ -23,12 +23,12 @@ export default async function PortalOverviewPage({ access, period, preview = fal
     const day = taskDay(date);
     return { day, count: counts.get(day) ?? 0 };
   });
-  return <>{!embedded && <PortalTitle title="Visão geral"><DateRange start={period.start} end={period.end} /></PortalTitle>}
+  return <>{!embedded && <PortalTitle title="Visão geral"><DateRange start={period.start} end={period.end} className="portal-period-label" /></PortalTitle>}
     {!preview && !embedded && !!reads.length && <PeriodFilter value={period} />}
     {!reads.length && <PortalEmpty>Seu acesso está ativo. A equipe ainda não disponibilizou módulos para esta conta.</PortalEmpty>}
     {reads.includes('leads') && <>
       <section className="portal-card space-y-3"><h2 className="font-semibold">Resultados comerciais</h2><p className="text-xs text-foreground-muted">Leads recebidos no período e situação atual no CRM.</p>
-        <dl className="grid sm:grid-cols-3 lg:grid-cols-4">
+        <dl className="portal-metric-grid">
           <Metric title="Leads recebidos" value={view.total} previous={view.previousTotal} />
           <Metric title="Em atendimento" value={view.open} /><Metric title="Convertidos" value={view.won} />
           <Metric title="Conversão em vendas" value={percentage(view.won, view.total)} />
@@ -43,7 +43,7 @@ export default async function PortalOverviewPage({ access, period, preview = fal
         <dt className="min-w-0 break-words">{loss.lossReason}</dt><dd className="tabular-nums">{loss._count.lossReason}</dd></div>)}</dl></section>}
     </>}
     {reads.includes('social') && <section className="portal-card space-y-3"><h2 className="font-semibold">Publicações</h2>
-      <dl className="grid sm:grid-cols-3"><Metric title="Publicadas" value={view.published} previous={view.previousPublished} /><Metric title="Programadas ou aprovadas" value={view.scheduled} /><Metric title="Aguardando aprovação" value={view.pending} /></dl>
+      <dl className="grid gap-2 sm:grid-cols-3"><Metric title="Publicadas" value={view.published} previous={view.previousPublished} /><Metric title="Programadas ou aprovadas" value={view.scheduled} /><Metric title="Aguardando aprovação" value={view.pending} /></dl>
     </section>}
     {ads.length > 0 && <section className="portal-card space-y-3"><h2 className="font-semibold">Campanhas de anúncios</h2>
       <ul className="divide-y divide-border">{ads.map(({ provider, accounts }) => <li key={provider} className="flex flex-wrap justify-between gap-2 py-3 text-sm">
@@ -53,7 +53,7 @@ export default async function PortalOverviewPage({ access, period, preview = fal
       {adSummaries.map(account => {
         const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: account.currency });
         return <div className="space-y-2 border-t border-border pt-3" key={account.id}><h3 className="text-sm font-semibold">{portalModules[account.provider]} · {account.label || 'Conta de anúncios'}</h3>
-          <dl className="grid sm:grid-cols-3 lg:grid-cols-4"><Metric title="Investimento" value={money.format(account.spend)} /><Metric title="Impressões" value={account.impressions} />
+          <dl className="portal-metric-grid"><Metric title="Investimento" value={money.format(account.spend)} /><Metric title="Impressões" value={account.impressions} />
             <Metric title="Cliques" value={account.clicks} /><Metric title="Conversões atribuídas" value={account.conversions} />
             <Metric title="Taxa de cliques" value={percentage(account.clicks, account.impressions)} /><Metric title="Custo por clique" value={account.clicks ? money.format(account.spend / account.clicks) : null} />
             <Metric title="Custo por mil impressões" value={account.impressions ? money.format(account.spend * 1000 / account.impressions) : null} />

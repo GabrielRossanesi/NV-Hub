@@ -145,11 +145,30 @@ try {
   await requestScreen('portal-alfa@example.invalid');
   const messages = await mailbox();
   assert.deepEqual(messages.map(message => message.kind), ['invite-blocked', 'recovery']);
-  const resetLink = messages[1].text.match(/http:\/\/127\.0\.0\.1:\d+\/portal\/redefinir#[a-z0-9_-]{20,80}/i)?.[0];
-  assert(resetLink && new URL(resetLink).origin === origin);
+  const resetLinkFrom = message => {
+    const link = message.text.match(/http:\/\/127\.0\.0\.1:\d+\/portal\/redefinir#[a-z0-9_-]{20,80}/i)?.[0];
+    assert(link && new URL(link).origin === origin);
+    return link;
+  };
+  const expiredLink = resetLinkFrom(messages[1]);
   assert(messages[1].text.includes('30 minutos'));
   const verifier = await db.verification.findFirst({ where: { value: 'portal-user-a' } });
   assert(verifier && verifier.expiresAt > new Date() && verifier.expiresAt.getTime() - Date.now() <= 30 * 60_000);
+  await db.verification.update({ where: { id: verifier.id }, data: { expiresAt: new Date(Date.now() - 1_000) } });
+  const expectInvalidLink = async () => {
+    await recovery.getByRole('alert').filter({ hasText: 'Este link é inválido ou expirou.' }).waitFor();
+    assert.equal(await recovery.getByLabel('Nova senha', { exact: true }).count(), 0);
+    assert.equal(await recovery.getByRole('link', { name: 'Solicitar novo link', exact: true }).getAttribute('href'), '/portal/recuperar');
+  };
+  await recovery.goto(`${origin}/portal/redefinir`);
+  await expectInvalidLink();
+  await recovery.goto(expiredLink);
+  await expectInvalidLink();
+
+  await requestScreen('portal-alfa@example.invalid');
+  const renewedMessages = await mailbox();
+  assert.deepEqual(renewedMessages.map(message => message.kind), ['invite-blocked', 'recovery', 'recovery']);
+  const resetLink = resetLinkFrom(renewedMessages[2]);
   await recovery.goto(resetLink);
   const newPasswordField = recovery.getByLabel('Nova senha', { exact: true });
   await recovery.getByText('Mínimo de 12 caracteres.', { exact: true }).waitFor();
@@ -173,12 +192,11 @@ try {
   const updated = await db.account.findFirstOrThrow({ where: { userId: 'portal-user-a', providerId: 'credential' } });
   assert.equal(await verifyPassword({ hash: updated.password, password: originalPassword }), false);
   assert.equal(await verifyPassword({ hash: updated.password, password: newPassword }), true);
-  await recovery.goto(`${origin}/portal/entrar`);
-  await fillReset();
-  await recovery.locator('main [role="alert"]').waitFor();
+  await recovery.goto(resetLink);
+  await expectInvalidLink();
   await login(recovery, 'portal-alfa@example.invalid', newPassword);
   await recovery.waitForURL(`${origin}${area}`);
-  console.log('Recuperação: mensagem capturada localmente, expiração conferida, senha alterada, token de uso único e sessão anterior revogada.');
+  console.log('Recuperação: link ausente, expirado e usado mostram o aviso antes do formulário; novo link, redefinição e login confirmados.');
 } finally {
   await browser?.close();
   await api?.dispose();

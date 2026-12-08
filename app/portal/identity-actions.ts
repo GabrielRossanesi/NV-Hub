@@ -1,5 +1,6 @@
 'use server';
 
+import { isAPIError } from 'better-auth/api';
 import { hashPassword } from 'better-auth/crypto';
 import { actionError, logServerError } from '../../lib/action-errors';
 import { auth, resetPortalCredential } from '../../lib/auth';
@@ -9,10 +10,12 @@ import { portalPasswordLengthHint, validPortalPasswordLength } from '../../lib/p
 import { activePortalClient, getPortalSession, portalFeatures, portalIdentity } from '../../lib/portal-access';
 import { portalMailConfigured } from '../../lib/portal-mail';
 import { portalEmail, portalText } from '../../lib/portal-policy';
+import prisma from '../../lib/prisma';
 import { checkRateLimit, getClientIp } from '../../lib/rate-limit';
 import { serializable } from '../../lib/transaction';
 
 const inviteError = 'O convite está inválido ou expirou. Solicite um novo link à equipe.';
+const resetTokenPattern = /^[a-z0-9_-]{20,80}$/i;
 
 export async function acceptPortalInvite(input: { token: string; name: string; password: string }) {
   try {
@@ -69,16 +72,37 @@ export async function requestPortalPassword(form: FormData) {
   }
 }
 
-export async function resetPortalPassword(token: string, password: string) {
+export async function checkPortalResetLink(token: string) {
+  if (!isDatabaseDataMode || typeof token !== 'string' || !resetTokenPattern.test(token)) return { status: 'invalid' } as const;
   try {
-    if (!isDatabaseDataMode || typeof token !== 'string' || !/^[a-z0-9_-]{20,80}$/i.test(token)) throw new Error('Link de redefinição inválido.');
+    if (!(await checkRateLimit(`portal-reset-check:${await getClientIp()}`, 30, 60_000)).allowed) {
+      return { status: 'unavailable' } as const;
+    }
+    const verification = await prisma.verification.findFirst({ where: { identifier: `reset-password:${token}` },
+      orderBy: { createdAt: 'desc' }, select: { expiresAt: true } });
+    const expiresIn = verification ? verification.expiresAt.getTime() - Date.now() : 0;
+    return expiresIn > 0 ? { status: 'ready', expiresIn } as const : { status: 'invalid' } as const;
+  } catch (error) {
+    logServerError('portal.password.check-link', error);
+    return { status: 'unavailable' } as const;
+  }
+}
+
+export async function resetPortalPassword(token: string, password: string) {
+  if (!isDatabaseDataMode || typeof token !== 'string' || !resetTokenPattern.test(token)) {
+    return { success: false, invalidLink: true } as const;
+  }
+  try {
     if (typeof password !== 'string' || !validPortalPasswordLength(password)) throw new Error(portalPasswordLengthHint);
     if (!(await checkRateLimit(`portal-password-change:${await getClientIp()}`, 10, 900_000)).allowed) throw new Error('Aguarde alguns minutos e tente novamente.');
     await resetPortalCredential(token, password);
     return { success: true as const };
   } catch (error) {
+    if (isAPIError(error) && (error.body?.code === 'INVALID_TOKEN' || error.body?.code === 'USER_NOT_FOUND')) {
+      return { success: false, invalidLink: true } as const;
+    }
     logServerError('portal.password.reset', error);
-    return { success: false as const, error: actionError(error, 'Link expirado ou inválido. Solicite uma nova redefinição.') };
+    return { success: false as const, error: actionError(error, 'Não foi possível redefinir a senha. Tente novamente.') };
   }
 }
 
