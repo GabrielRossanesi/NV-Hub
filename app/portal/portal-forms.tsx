@@ -1,16 +1,17 @@
 'use client';
 
-import { ArrowLeft, CheckCircle2, Eye, EyeOff } from 'lucide-react';
+import { ArrowLeft, CheckCircle2 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import { AuthPasswordInput } from '../../components/ui/auth-password-input';
+import styles from '../../components/ui/auth-page.module.css';
 import Button from '../../components/ui/button';
 import Input from '../../components/ui/input';
 import { authClient, signIn, signOut } from '../../lib/auth-client';
 import { maxPasswordLength, portalMinPasswordLength } from '../../lib/password-policy';
 import { acceptPortalInvite, requestPortalPassword, resetPortalPassword } from './identity-actions';
 import { portalVisit } from './customer-actions';
-import styles from './portal-auth.module.css';
 
 type ActionResult = { success: true } | { success: false; error?: string };
 
@@ -32,25 +33,6 @@ export function PortalForm({ action, children, submit = 'Salvar', onSuccess, cla
   }}><fieldset disabled={busy} className="space-y-4">{children}{submit && <Button type="submit" isLoading={busy}>{submit}</Button>}</fieldset>
     {feedback && <p role={feedback.ok ? 'status' : 'alert'} className={feedback.ok ? 'text-sm text-success' : 'text-sm text-danger'}>{feedback.text}</p>}
   </form>;
-}
-
-function PortalPasswordInput({ label, name, autoComplete, isNew = false }: {
-  label: string; name: string; autoComplete: string; isNew?: boolean;
-}) {
-  const [visible, setVisible] = useState(false);
-  const passwordLabel = name === 'confirm' ? 'confirmação da senha' : label.toLowerCase();
-
-  return (
-    <div className={styles.passwordField}>
-      <Input label={label} name={name} type={visible ? 'text' : 'password'} autoComplete={autoComplete} required
-        minLength={isNew ? portalMinPasswordLength : undefined} maxLength={isNew ? maxPasswordLength : undefined}
-        aria-describedby={isNew ? 'portal-password-hint' : undefined} />
-      <button type="button" className={styles.reveal} aria-label={`${visible ? 'Ocultar' : 'Mostrar'} ${passwordLabel}`}
-        onClick={() => setVisible(value => !value)}>
-        {visible ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
-      </button>
-    </div>
-  );
 }
 
 export function PortalAuthForm({ mode }: { mode: 'login' | 'invite' | 'recovery' | 'reset' }) {
@@ -92,13 +74,14 @@ export function PortalAuthForm({ mode }: { mode: 'login' | 'invite' | 'recovery'
       {(mode === 'login' || mode === 'recovery') && <Input label="E-mail" name="email" type="email" maxLength={254} autoComplete="username" required />}
       {mode === 'invite' && signedIn && <p className="text-sm">Conta atual: {session.data?.user.email}. <PortalSignOut /></p>}
       {mode === 'invite' && !signedIn && <Input label="Nome completo" name="name" maxLength={160} autoComplete="name" required />}
-      {mode === 'login' && <PortalPasswordInput label="Senha" name="password" autoComplete="current-password" />}
+      {mode === 'login' && <AuthPasswordInput label="Senha" name="password" autoComplete="current-password" required />}
       {needsNewPassword && <>
         <div>
-          <PortalPasswordInput label="Nova senha" name="password" autoComplete="new-password" isNew />
+          <AuthPasswordInput label="Nova senha" name="password" autoComplete="new-password" required minLength={portalMinPasswordLength}
+            maxLength={maxPasswordLength} aria-describedby="portal-password-hint" />
           <p id="portal-password-hint" className={styles.hint}>Mínimo de {portalMinPasswordLength} caracteres.</p>
         </div>
-        <PortalPasswordInput label="Confirme a senha" name="confirm" autoComplete="new-password" />
+        <AuthPasswordInput label="Confirme a senha" name="confirm" visibilityLabel="confirmação da senha" autoComplete="new-password" required />
       </>}
     </>}
   </PortalForm>

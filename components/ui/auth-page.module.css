@@ -214,6 +214,42 @@
   outline-offset: 2px;
 }
 
+.textButton:hover {
+  text-decoration: underline;
+}
+
+.footer {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid #ede8f3;
+  color: var(--auth-muted);
+  font-size: 0.875rem;
+  line-height: 1.55;
+}
+
+.demo {
+  margin-top: 1rem;
+  padding: 0.75rem 0.875rem;
+  border-radius: 0.625rem;
+  color: var(--auth-muted);
+  background: var(--auth-field);
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.loading {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  color: var(--auth-muted);
+  font-size: 0.9375rem;
+}
+
+.loading svg {
+  color: var(--auth-accent);
+}
+
 @media (max-width: 43rem) {
   .page {
     padding: clamp(1rem, 4vw, 2rem);
