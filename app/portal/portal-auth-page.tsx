@@ -1,19 +1,35 @@
-import Link from 'next/link';
-import Logo from '../../components/ui/logo';
+import { BrandLogo } from '../../components/ui/logo';
 import { PortalAuthForm } from './portal-forms';
+import styles from './portal-auth.module.css';
 
-const copy = { login: 'Entrar no portal', invite: 'Aceitar convite', recovery: 'Recuperar senha', reset: 'Redefinir senha' };
+const copy = {
+  login: { title: 'Entrar no portal' },
+  invite: { title: 'Aceitar convite' },
+  recovery: { title: 'Recuperar senha', description: 'Informe seu e-mail para receber o link de redefinição.' },
+  reset: { title: 'Redefinir senha', description: 'Crie uma nova senha para acessar sua conta.' },
+};
 
 export default function PortalAuthPage({ mode }: { mode: keyof typeof copy }) {
-  return <main className="customer-portal grid place-items-center px-4 py-10">
-    <section className="portal-card portal-brand-rule w-full max-w-md space-y-6 !p-6 sm:!p-8">
-      <Logo theme="light" />
-      <h1 className="text-3xl font-semibold tracking-tight">{copy[mode]}</h1>
-      <PortalAuthForm mode={mode} />
-      <div className="flex flex-wrap gap-4 border-t border-border pt-4 text-sm font-medium text-primary">
-        {mode !== 'login' && <Link href="/portal/entrar" className="hover:underline">Já tenho conta</Link>}
-        {(mode === 'login' || mode === 'reset') && <Link href="/portal/recuperar" className="hover:underline">Recuperar senha</Link>}
+  const { title, description } = { description: undefined, ...copy[mode] };
+
+  return (
+    <main className={styles.page}>
+      <div className={styles.shell}>
+        <div className={styles.brand}>
+          <div className={styles.brandIdentity}>
+            <BrandLogo theme="mono-white" size={142} />
+            <span>Portal do cliente</span>
+          </div>
+          <BrandLogo className={styles.brandMark} variant="monogram" theme="mono-white" size={414} label="" />
+        </div>
+        <section className={styles.content} aria-labelledby="portal-auth-title">
+          <header className={styles.heading}>
+            <h1 id="portal-auth-title">{title}</h1>
+            {description && <p>{description}</p>}
+          </header>
+          <PortalAuthForm mode={mode} />
+        </section>
       </div>
-    </section>
-  </main>;
+    </main>
+  );
 }

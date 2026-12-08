@@ -10,12 +10,12 @@ const db = { user: { findUnique: async () => ({ disabledAt: state.disabled ? new
   personalEvent: { create: async ({ data }) => state.events.push(data) }, $transaction: async fn => fn(db) };
 globalThis.__accountHookFixture = { APIError, isAPIError, db, state };
 const stubs = {
-  'better-auth': 'export const betterAuth = value => value;',
+  'better-auth': 'export const betterAuth = value => ({ ...value, api: { resetPassword: async () => { globalThis.__accountHookFixture.state.resetMinimum = value.emailAndPassword.minPasswordLength; } } });',
   'better-auth/adapters/prisma': 'export const prismaAdapter = () => ({});',
   'better-auth/plugins': 'export const organization = () => ({}); export const twoFactor = () => ({});',
   'better-auth/api': 'export const createAuthMiddleware = fn => fn; export const {APIError, isAPIError} = globalThis.__accountHookFixture;',
   './prisma': 'export default globalThis.__accountHookFixture.db;',
-  './password-policy': 'export const minPasswordLength=15; export const maxPasswordLength=128;',
+  './password-policy': await readFile(new URL('../lib/password-policy.ts', import.meta.url), 'utf8'),
   './platform-security': await readFile(new URL('../lib/platform-security.ts', import.meta.url), 'utf8'),
   './action-errors': 'export const logServerError = () => {};',
   './rate-limit': 'export const trustedClientIpHeaders = [];',
@@ -27,7 +27,7 @@ for (const [specifier, value] of Object.entries(stubs)) {
   const url = `data:text/javascript;base64,${Buffer.from(stub).toString('base64')}`;
   code = code.replaceAll(`'${specifier}'`, JSON.stringify(url)).replaceAll(`"${specifier}"`, JSON.stringify(url));
 }
-const { auth: config } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
+const { auth: config, resetPortalCredential } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
 const beforeSession = config.databaseHooks.session.create.before;
 state.disabled = true;
 await assert.rejects(() => beforeSession({ userId: 'person' }, { path: '/sign-in/email' }));
@@ -36,6 +36,9 @@ assert.equal((await beforeSession({ userId: 'person', mfaVerified: true }, { pat
 assert.equal((await beforeSession({ userId: 'person' }, { path: '/two-factor/verify-totp' })).data.mfaVerified, true);
 const input = { path: '/two-factor/verify-totp', body: { trustDevice: true } };
 await config.hooks.before(input); assert.equal(input.body.trustDevice, false);
+assert.equal(config.emailAndPassword.minPasswordLength, 15);
+await resetPortalCredential('synthetic-token', 'x'.repeat(12));
+assert.equal(state.resetMinimum, 12);
 const session = { user: { id: 'person' }, session: { id: 'current' } };
 await config.hooks.after({ path: '/two-factor/verify-totp', context: { returned: new APIError('BAD_REQUEST'), session } });
 assert.equal(state.events.length, 0); assert.equal(state.sessions[0].mfaVerified, undefined);

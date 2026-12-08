@@ -1,0 +1,255 @@
+.page {
+  --auth-ink: #18132b;
+  --auth-muted: #5f586f;
+  --auth-accent: #5b32c4;
+  --auth-border: #ded8eb;
+  --auth-field: #faf9fc;
+  display: grid;
+  min-height: 100svh;
+  place-items: center;
+  padding: 3rem 1.5rem;
+  color: var(--auth-ink);
+  color-scheme: light;
+  background: radial-gradient(ellipse at 32% 24%, #ebe3fb 0%, #f6f3fa 62%);
+}
+
+.shell {
+  display: grid;
+  grid-template-columns: minmax(0, 0.78fr) minmax(0, 1fr);
+  width: min(100%, 54rem);
+  overflow: hidden;
+  border: 1px solid #e1daed;
+  border-radius: 1.65rem;
+  background: #fff;
+  box-shadow: 0 1.5rem 4rem -2.5rem #33205875, 0 0.25rem 1.1rem #3320580a;
+}
+
+.brand {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: 2.75rem 2.5rem;
+  color: #fff;
+  background: linear-gradient(150deg, #24163f 12%, #341c68 65%, #4e2a9b 100%);
+}
+
+.brandIdentity {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+  color: #e6dbfc;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.brandMark {
+  position: absolute;
+  right: -4.5rem;
+  bottom: 1rem;
+  z-index: -1;
+  width: 125%;
+  height: auto;
+  opacity: 0.17;
+}
+
+.content {
+  min-width: 0;
+  align-self: center;
+  padding: 3.25rem clamp(1.75rem, 4.5vw, 3.75rem);
+}
+
+.heading {
+  margin-bottom: 1.85rem;
+}
+
+.heading h1 {
+  font-size: clamp(1.875rem, 3.3vw, 2.375rem);
+  font-weight: 650;
+  letter-spacing: -0.052em;
+  line-height: 1.1;
+}
+
+.heading p {
+  margin-top: 0.65rem;
+  color: var(--auth-muted);
+  font-size: 0.9375rem;
+  line-height: 1.55;
+}
+
+.form label {
+  color: var(--auth-ink);
+  font-size: 0.875rem;
+  font-weight: 580;
+  line-height: 1.25rem;
+}
+
+.form input {
+  height: 3rem;
+  padding-inline: 0.875rem;
+  border: 1px solid var(--auth-border);
+  border-radius: 0.625rem;
+  color: var(--auth-ink);
+  background: var(--auth-field);
+  font-size: 1rem;
+}
+
+.form input:focus {
+  border-color: var(--auth-accent);
+  outline: 2px solid #b398f2;
+  outline-offset: 1px;
+}
+
+.passwordField {
+  position: relative;
+}
+
+.passwordField input {
+  padding-inline-end: 3rem;
+}
+
+.passwordField input::-ms-reveal {
+  display: none;
+}
+
+.reveal {
+  position: absolute;
+  inset-inline-end: 2px;
+  bottom: 2px;
+  display: grid;
+  width: 2.75rem;
+  height: 2.75rem;
+  place-items: center;
+  border-radius: 0.5rem;
+  color: var(--auth-muted);
+  cursor: pointer;
+}
+
+.reveal:hover {
+  color: var(--auth-accent);
+  background: #f0e9fd;
+}
+
+.hint {
+  margin-top: 0.42rem;
+  color: var(--auth-muted);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.form button[type='submit'], .continue {
+  display: inline-flex;
+  width: 100%;
+  min-height: 3rem;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 1rem;
+  border-radius: 0.625rem;
+  color: #fff;
+  background: var(--auth-accent);
+  font-size: 0.9375rem;
+  font-weight: 620;
+}
+
+.form button[type='submit']:hover, .continue:hover {
+  background: #4926a6;
+}
+
+.form p[role='alert'], .success {
+  padding: 0.75rem 0.875rem;
+  border-radius: 0.625rem;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.form p[role='alert'] {
+  color: #92243e;
+  background: #fff0f3;
+}
+
+.result {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.success {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  color: #145742;
+  background: #ecf8f2;
+}
+
+.success svg {
+  flex: none;
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1rem 1rem;
+  justify-content: space-between;
+  margin-top: 1.25rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid #ede8f3;
+}
+
+.links a, .form button[type='button']:not(.reveal) {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  gap: 0.42rem;
+  color: var(--auth-accent);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-underline-offset: 0.2em;
+}
+
+.links a:hover {
+  text-decoration: underline;
+}
+
+.page :is(button, a):focus-visible {
+  outline: 2px solid var(--auth-accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 43rem) {
+  .page {
+    padding: clamp(1rem, 4vw, 2rem);
+  }
+
+  .shell {
+    grid-template-columns: minmax(0, 1fr);
+    width: min(100%, 29rem);
+    border-radius: 1.25rem;
+  }
+
+  .brand {
+    padding: 1.35rem clamp(1.125rem, 5vw, 2rem);
+  }
+
+  .brandIdentity {
+    gap: 0.4rem;
+  }
+
+  .brandIdentity svg {
+    width: 7.5rem;
+    height: auto;
+  }
+
+  .brandMark {
+    top: -0.35rem;
+    right: -1.5rem;
+    bottom: auto;
+    width: 11rem;
+  }
+
+  .content {
+    padding: 1.85rem clamp(1.125rem, 5vw, 2rem) 1.3rem;
+  }
+
+  .heading {
+    margin-bottom: 1.4rem;
+  }
+}

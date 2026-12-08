@@ -1,22 +1,24 @@
 'use client';
 
+import { ArrowLeft, CheckCircle2, Eye, EyeOff } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import Button from '../../components/ui/button';
 import Input from '../../components/ui/input';
 import { authClient, signIn, signOut } from '../../lib/auth-client';
-import { passwordLengthHint } from '../../lib/password-policy';
+import { maxPasswordLength, portalMinPasswordLength } from '../../lib/password-policy';
 import { acceptPortalInvite, requestPortalPassword, resetPortalPassword } from './identity-actions';
 import { portalVisit } from './customer-actions';
+import styles from './portal-auth.module.css';
 
 type ActionResult = { success: true } | { success: false; error?: string };
 
-export function PortalForm({ action, children, submit = 'Salvar', onSuccess }: { action: (form: FormData) => Promise<ActionResult>; children: React.ReactNode; submit?: string; onSuccess?: string }) {
+export function PortalForm({ action, children, submit = 'Salvar', onSuccess, className = '' }: { action: (form: FormData) => Promise<ActionResult>; children: React.ReactNode; submit?: string; onSuccess?: string; className?: string }) {
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string }>();
   const router = useRouter();
-  return <form className="space-y-4" onSubmit={async event => {
+  return <form className={`space-y-4 ${className}`} onSubmit={async event => {
     event.preventDefault();
     if (busy) return;
     const form = new FormData(event.currentTarget, (event.nativeEvent as SubmitEvent).submitter);
@@ -32,24 +34,49 @@ export function PortalForm({ action, children, submit = 'Salvar', onSuccess }: {
   </form>;
 }
 
+function PortalPasswordInput({ label, name, autoComplete, isNew = false }: {
+  label: string; name: string; autoComplete: string; isNew?: boolean;
+}) {
+  const [visible, setVisible] = useState(false);
+  const passwordLabel = name === 'confirm' ? 'confirmação da senha' : label.toLowerCase();
+
+  return (
+    <div className={styles.passwordField}>
+      <Input label={label} name={name} type={visible ? 'text' : 'password'} autoComplete={autoComplete} required
+        minLength={isNew ? portalMinPasswordLength : undefined} maxLength={isNew ? maxPasswordLength : undefined}
+        aria-describedby={isNew ? 'portal-password-hint' : undefined} />
+      <button type="button" className={styles.reveal} aria-label={`${visible ? 'Ocultar' : 'Mostrar'} ${passwordLabel}`}
+        onClick={() => setVisible(value => !value)}>
+        {visible ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+      </button>
+    </div>
+  );
+}
+
 export function PortalAuthForm({ mode }: { mode: 'login' | 'invite' | 'recovery' | 'reset' }) {
   const router = useRouter();
   const [done, setDone] = useState(false);
   const [mfa, setMfa] = useState(false);
   const session = authClient.useSession();
   const signedIn = !!session.data;
-  if (done) return <div className="space-y-4">
-    <p role="status">{mode === 'recovery' ? 'Se houver uma conta do portal com esse e-mail, você receberá o link.' : mode === 'invite' ? 'Convite aceito.' : 'Senha redefinida.'}</p>
-    <Link href={mode === 'invite' && signedIn ? '/portal/area' : '/portal/entrar'} className="font-semibold text-primary underline">Continuar</Link>
+  const needsNewPassword = mode === 'reset' || mode === 'invite' && !signedIn;
+  if (done) return <div className={styles.result}>
+    <div role="status" className={styles.success}>
+      <CheckCircle2 size={20} aria-hidden="true" />
+      <p>{mode === 'recovery' ? 'Se houver uma conta do portal com esse e-mail, você receberá o link.' : mode === 'invite' ? 'Convite aceito.' : 'Senha redefinida.'}</p>
+    </div>
+    <Link href={mode === 'invite' && signedIn ? '/portal/area' : '/portal/entrar'} className={styles.continue}>
+      {mode === 'invite' && signedIn ? 'Abrir portal' : 'Entrar no portal'}
+    </Link>
   </div>;
-  return <PortalForm submit={mfa ? 'Verificar código' : { login: 'Entrar', invite: signedIn ? 'Aceitar convite' : 'Criar conta', recovery: 'Enviar link', reset: 'Salvar senha' }[mode]}
+  return <><PortalForm className={styles.form} submit={mfa ? 'Verificar código' : { login: 'Entrar', invite: signedIn ? 'Aceitar convite' : 'Criar conta', recovery: 'Enviar link', reset: 'Salvar senha' }[mode]}
     action={async form => {
       if (mode === 'recovery') { const result = await requestPortalPassword(form); if (result.success) setDone(true); return result; }
       if (mode === 'invite' || mode === 'reset') {
         const token = window.location.hash.slice(1);
         if (!token) return { success: false, error: 'Abra o link completo recebido da equipe ou por e-mail.' };
         const name = String(form.get('name') ?? ''), password = String(form.get('password') ?? '');
-        if (!signedIn && password !== form.get('confirm') || mode === 'reset' && password !== form.get('confirm')) return { success: false, error: 'As senhas precisam ser iguais.' };
+        if (needsNewPassword && password !== form.get('confirm')) return { success: false, error: 'As senhas precisam ser iguais.' };
         const result = mode === 'invite' ? await acceptPortalInvite({ token, name, password }) : await resetPortalPassword(token, password);
         if (result.success) { history.replaceState(null, '', location.pathname); setDone(true); }
         return result;
@@ -65,10 +92,20 @@ export function PortalAuthForm({ mode }: { mode: 'login' | 'invite' | 'recovery'
       {(mode === 'login' || mode === 'recovery') && <Input label="E-mail" name="email" type="email" maxLength={254} autoComplete="username" required />}
       {mode === 'invite' && signedIn && <p className="text-sm">Conta atual: {session.data?.user.email}. <PortalSignOut /></p>}
       {mode === 'invite' && !signedIn && <Input label="Nome completo" name="name" maxLength={160} autoComplete="name" required />}
-      {(mode === 'login' || mode === 'reset' || mode === 'invite' && !signedIn) && <Input label={mode === 'login' ? 'Senha' : 'Nova senha'} name="password" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} required />}
-      {(mode === 'reset' || mode === 'invite' && !signedIn) && <><Input label="Confirme a senha" name="confirm" type="password" autoComplete="new-password" required /><p className="text-sm text-foreground-muted">{passwordLengthHint}</p></>}
+      {mode === 'login' && <PortalPasswordInput label="Senha" name="password" autoComplete="current-password" />}
+      {needsNewPassword && <>
+        <div>
+          <PortalPasswordInput label="Nova senha" name="password" autoComplete="new-password" isNew />
+          <p id="portal-password-hint" className={styles.hint}>Mínimo de {portalMinPasswordLength} caracteres.</p>
+        </div>
+        <PortalPasswordInput label="Confirme a senha" name="confirm" autoComplete="new-password" />
+      </>}
     </>}
-  </PortalForm>;
+  </PortalForm>
+  <nav className={styles.links} aria-label="Acesso ao portal">
+    {mode !== 'login' && <Link href="/portal/entrar"><ArrowLeft size={16} aria-hidden="true" /> Voltar ao login</Link>}
+    {(mode === 'login' || mode === 'reset') && <Link href="/portal/recuperar">{mode === 'reset' ? 'Solicitar novo link' : 'Esqueci minha senha'}</Link>}
+  </nav></>;
 }
 
 export function PortalSignOut() {

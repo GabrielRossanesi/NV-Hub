@@ -2,10 +2,10 @@
 
 import { hashPassword } from 'better-auth/crypto';
 import { actionError, logServerError } from '../../lib/action-errors';
-import { auth } from '../../lib/auth';
+import { auth, resetPortalCredential } from '../../lib/auth';
 import { portalHash } from '../../lib/client-portal';
 import { isDatabaseDataMode } from '../../lib/data-mode';
-import { assertPasswordLength } from '../../lib/password-policy';
+import { portalPasswordLengthHint, validPortalPasswordLength } from '../../lib/password-policy';
 import { activePortalClient, getPortalSession, portalFeatures, portalIdentity } from '../../lib/portal-access';
 import { portalMailConfigured } from '../../lib/portal-mail';
 import { portalEmail, portalText } from '../../lib/portal-policy';
@@ -22,7 +22,10 @@ export async function acceptPortalInvite(input: { token: string; name: string; p
     const name = portalText(input.name, 160);
     const password = input.password || '';
     let hashed: string | undefined;
-    if (password) { assertPasswordLength(password); hashed = await hashPassword(password); }
+    if (password) {
+      if (typeof password !== 'string' || !validPortalPasswordLength(password)) throw new Error(portalPasswordLengthHint);
+      hashed = await hashPassword(password);
+    }
     await serializable(async tx => {
       const invite = await tx.clientPortalAccess.findFirst({
         where: { inviteHash: portalHash(input.token), status: 'pending', inviteExpiresAt: { gt: new Date() }, client: activePortalClient },
@@ -69,9 +72,9 @@ export async function requestPortalPassword(form: FormData) {
 export async function resetPortalPassword(token: string, password: string) {
   try {
     if (!isDatabaseDataMode || typeof token !== 'string' || !/^[a-z0-9_-]{20,80}$/i.test(token)) throw new Error('Link de redefinição inválido.');
-    assertPasswordLength(password);
+    if (typeof password !== 'string' || !validPortalPasswordLength(password)) throw new Error(portalPasswordLengthHint);
     if (!(await checkRateLimit(`portal-password-change:${await getClientIp()}`, 10, 900_000)).allowed) throw new Error('Aguarde alguns minutos e tente novamente.');
-    await auth.api.resetPassword({ body: { token, newPassword: password } });
+    await resetPortalCredential(token, password);
     return { success: true as const };
   } catch (error) {
     logServerError('portal.password.reset', error);

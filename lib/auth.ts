@@ -1,10 +1,10 @@
-import { betterAuth } from 'better-auth';
+import { betterAuth, type BetterAuthOptions } from 'better-auth';
 import { prismaAdapter } from 'better-auth/adapters/prisma';
 import { organization, twoFactor } from 'better-auth/plugins';
 import { APIError, createAuthMiddleware, isAPIError } from 'better-auth/api';
 import { logServerError } from './action-errors';
 import prisma from './prisma';
-import { maxPasswordLength, minPasswordLength } from './password-policy';
+import { maxPasswordLength, minPasswordLength, portalMinPasswordLength } from './password-policy';
 import { mfaVerificationPaths } from './platform-security';
 import { trustedClientIpHeaders } from './rate-limit';
 import { portalMailConfigured, portalMailLink, sendPortalEmail } from './portal-mail';
@@ -25,7 +25,7 @@ if (!process.env.NEXT_PUBLIC_APP_URL) {
   console.warn("WARNING: NEXT_PUBLIC_APP_URL não está definida.");
 }
 
-export const auth = betterAuth({
+const authOptions = {
   database: prismaAdapter(prisma, {
     provider: 'postgresql',
   }),
@@ -96,4 +96,16 @@ export const auth = betterAuth({
       allowUserToCreateOrganization: false,
     }),
   ],
+} satisfies BetterAuthOptions;
+
+export const auth = betterAuth(authOptions);
+
+// Only the portal server action uses this instance, with the same database and reset tokens.
+const portalResetAuth = betterAuth({
+  ...authOptions,
+  emailAndPassword: { ...authOptions.emailAndPassword, minPasswordLength: portalMinPasswordLength },
 });
+
+export async function resetPortalCredential(token: string, newPassword: string) {
+  await portalResetAuth.api.resetPassword({ body: { token, newPassword } });
+}
