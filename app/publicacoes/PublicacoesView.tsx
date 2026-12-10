@@ -325,7 +325,7 @@ export default function PublicacoesView({ savedViews, defaultView, initialPublic
     </section>
     {canWrite && selectable.length > 0 && <div className="flex flex-wrap items-center gap-2" aria-label="Ações em massa">
       {!selecting ? <Button type="button" variant="outline" size="sm" disabled={!!pending} onClick={() => setSelecting(true)}>Selecionar publicações</Button> : <>
-        <span role="status" className="mr-auto text-sm tabular-nums text-foreground-secondary">{selected.length} selecionadas</span>
+        <span role="status" className="mr-auto text-sm tabular-nums text-foreground-secondary">{selected.length} {selected.length === 1 ? 'selecionada' : 'selecionadas'}</span>
         <Button type="button" variant="ghost" size="sm" disabled={!!pending} onClick={() => setSelectedIds(selectable.slice(0, 200).map(item => item.id))}>
           {selectable.length > 200 ? 'Selecionar primeiras 200' : `Selecionar resultados (${selectable.length})`}
         </Button>
