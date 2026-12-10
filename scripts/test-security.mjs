@@ -222,6 +222,17 @@ await test('sessão anônima retorna null sem registrar erro', async () => {
   assert.equal(state.sessionCalls, 1);
   assert.equal(serverLogs.length, before);
 });
+await test('página interna sem sessão redireciona para o login', async () => {
+  state.sessionUser = null;
+  await assert.rejects(() => tenant.requireInternalPageSession(), /^Error: redirect:\/login$/);
+});
+await test('sessão do portal redireciona páginas sem autorizar ações internas', async () => {
+  user('uA').portalOnly = true;
+  assert.equal(await tenant.getSession(), null);
+  await assert.rejects(() => tenant.validateTenantAccess('A'), /Unauthorized: Session not found/);
+  await assert.rejects(() => tenant.requireInternalPageSession(), /^Error: redirect:\/portal\/area$/);
+  await assert.rejects(() => tenant.redirectPortalAccount(), /^Error: redirect:\/portal\/area$/);
+});
 await test('falha real de autenticação continua bloqueando e sendo registrada sem segredos', async () => {
   state.authError = Object.assign(new Error('SECRET_AUTH_DATABASE_URL'), { code: 'P1001' });
   const before = serverLogs.length;

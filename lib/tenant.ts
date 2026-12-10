@@ -3,6 +3,7 @@ import { tenantRoles } from './organization-policy';
 import { logServerError } from './action-errors';
 import { cache } from 'react';
 import { headers } from 'next/headers';
+import { redirect } from 'next/navigation';
 import prisma from './prisma';
 import { auth } from './auth';
 import { isDatabaseDataMode } from './data-mode';
@@ -50,6 +51,28 @@ export const getPlatformAccount = cache((userId: string) => prisma.user.findUniq
   select: { platformRole: true, mustChangePassword: true, twoFactorEnabled: true, disabledAt: true },
 }));
 
+const getAuthenticatedSession = cache(async () => {
+  // Let the Next.js prerendering signal from headers() reach the framework.
+  const requestHeaders = await headers();
+  try {
+    return await measureServerTiming('auth/session', () => auth.api.getSession({ headers: requestHeaders }));
+  } catch (error) {
+    logServerError('session.load', error);
+    throw new Error('Não foi possível verificar sua sessão. Tente novamente.');
+  }
+});
+
+export async function redirectPortalAccount() {
+  if (isDatabaseMode && (await getAuthenticatedSession())?.user.portalOnly) redirect('/portal/area');
+}
+
+export async function requireInternalPageSession() {
+  const session = await getSession();
+  if (session) return session;
+  await redirectPortalAccount();
+  redirect('/login');
+}
+
 /**
  * Gets the active session from Better Auth (or a mock session in sandbox mode).
  */
@@ -72,49 +95,35 @@ export const getSession = cache(async (): Promise<TenantSession | null> => {
     };
   }
 
-  // Next.js uses headers() to opt out of prerendering. Let that framework
-  // signal reach the caller instead of reporting it as an authentication error.
-  const requestHeaders = await headers();
+  const sessionData = await getAuthenticatedSession();
+  if (!sessionData || sessionData.user.portalOnly) return null;
+
+  const tenantSession: TenantSession = {
+    user: {
+      id: sessionData.user.id,
+      name: sessionData.user.name,
+      email: sessionData.user.email,
+      image: sessionData.user.image,
+      platformRole: (sessionData.user as Record<string, unknown>).platformRole as string | null,
+    },
+    session: {
+      id: sessionData.session.id,
+      userId: sessionData.session.userId,
+      expiresAt: sessionData.session.expiresAt,
+      activeOrganizationId: (sessionData.session as Record<string, unknown>).activeOrganizationId as string | null,
+      mfaVerified: sessionData.session.mfaVerified === true,
+      supportOrganizationId: sessionData.session.supportOrganizationId,
+      supportPreviousOrganizationId: sessionData.session.supportPreviousOrganizationId,
+    },
+  };
 
   try {
-    const sessionData = await measureServerTiming('auth/session', async () =>
-      auth.api.getSession({
-        headers: requestHeaders,
-      }),
-    );
-
-    if (!sessionData || sessionData.user.portalOnly) return null;
-
-    const tenantSession: TenantSession = {
-      user: {
-        id: sessionData.user.id,
-        name: sessionData.user.name,
-        email: sessionData.user.email,
-        image: sessionData.user.image,
-        platformRole: (sessionData.user as Record<string, unknown>).platformRole as string | null,
-      },
-      session: {
-        id: sessionData.session.id,
-        userId: sessionData.session.userId,
-        expiresAt: sessionData.session.expiresAt,
-        activeOrganizationId: (sessionData.session as Record<string, unknown>).activeOrganizationId as string | null,
-        mfaVerified: sessionData.session.mfaVerified === true,
-        supportOrganizationId: sessionData.session.supportOrganizationId,
-        supportPreviousOrganizationId: sessionData.session.supportPreviousOrganizationId,
-      },
-    };
-
-    try {
-      await getOrResolveActiveOrganizationId(tenantSession);
-    } catch (err) {
-      logServerError('session.organization', err);
-    }
-
-    return tenantSession;
-  } catch (error) {
-    logServerError('session.load', error);
-    throw new Error('Não foi possível verificar sua sessão. Tente novamente.');
+    await getOrResolveActiveOrganizationId(tenantSession);
+  } catch (err) {
+    logServerError('session.organization', err);
   }
+
+  return tenantSession;
 });
 
 /**

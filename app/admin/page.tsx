@@ -1,10 +1,12 @@
 import Link from 'next/link';
 import { getSaasOverview } from './actions';
 import { isDatabaseDataMode } from '../../lib/data-mode';
+import { guardPlatformPage } from '../../lib/platform-page';
 import PageHeader from '../../components/ui/page-header';
 import { AdminRefresh } from '../../components/admin/refresh';
 export default async function SaasOverview() {
   if (!isDatabaseDataMode) return <p className="text-sm text-foreground-muted">A Visão SaaS exige uma conexão autenticada ao banco. O sandbox não contém métricas de assinantes.</p>;
+  await guardPlatformPage('overview');
   const data = await getSaasOverview();
   const active = data.organizations.filter(org => !org.archivedAt && org.isActive);
   const attention = data.organizations.filter(org => !org.isActive || !org._count.members);

@@ -1,13 +1,12 @@
 import { notFound, redirect } from 'next/navigation';
 import { isDatabaseDataMode } from '../../lib/data-mode';
 import { isPrivilegedRole, platformMfaVerified } from '../../lib/platform-security';
-import { getPlatformAccount, getSession } from '../../lib/tenant';
+import { getPlatformAccount, requireInternalPageSession } from '../../lib/tenant';
 import SecurityEnrollment from './SecurityEnrollment';
 
 export default async function SecurityPage() {
   if (!isDatabaseDataMode) notFound();
-  const session = await getSession();
-  if (!session) redirect('/login');
+  const session = await requireInternalPageSession();
 
   const account = await getPlatformAccount(session.user.id);
   if (account?.mustChangePassword) redirect('/primeiro-acesso');

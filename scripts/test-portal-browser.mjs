@@ -20,9 +20,14 @@ async function context(viewport = { width: 1440, height: 940 }, storageState) {
 
 async function login(page, email, path = '/portal/entrar') {
   await page.goto(`${origin}${path}`);
+  await page.waitForLoadState('networkidle');
   await page.getByLabel('E-mail', { exact: true }).fill(email);
   await page.getByLabel('Senha', { exact: true }).fill(password);
-  await page.getByRole('button', { name: /^Entrar/ }).click();
+  const [response] = await Promise.all([
+    page.waitForResponse(`${origin}/api/auth/sign-in/email`),
+    page.getByRole('button', { name: /^Entrar/ }).click(),
+  ]);
+  assert.equal(response.status(), 200, `Login do laboratório em ${path}`);
   await page.waitForURL(url => url.pathname !== path, { timeout: 60_000 });
 }
 
@@ -30,9 +35,16 @@ try {
   const customer = await context();
   const page = await customer.newPage();
   page.setDefaultTimeout(45_000);
-  await login(page, 'portal-alfa@example.invalid');
+  await login(page, 'portal-alfa@example.invalid', '/login');
   await page.waitForURL(`${origin}${clientPath}`);
   await page.getByRole('heading', { name: 'Visão geral' }).waitFor();
+  const internalPaths = ['/login', '/inicio', '/dashboard', '/clientes', '/admin', '/admin/usuarios', '/empresas', '/perfil', '/seguranca'];
+  for (const path of internalPaths) {
+    await page.goto(`${origin}${path}`, { waitUntil: 'domcontentloaded' });
+    await page.waitForURL(`${origin}${clientPath}`, { timeout: 10_000 });
+    await page.getByRole('heading', { name: 'Visão geral' }).waitFor();
+  }
+  console.log('Portal-only sessions reached their Portal from the platform login and protected internal pages.');
   assert.equal(await page.getByRole('link', { name: 'Meta Ads', exact: true }).count(), 0);
   await page.goto(`${origin}${clientPath}/meta`);
   await page.getByText('404', { exact: true }).waitFor();

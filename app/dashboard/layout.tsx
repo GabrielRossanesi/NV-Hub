@@ -1,7 +1,7 @@
 import { getShellAccount } from '../../lib/shell-account';
 import type { ReactNode } from 'react';
 import { redirect } from 'next/navigation';
-import { getPlatformAccount, getSession } from '../../lib/tenant';
+import { getPlatformAccount, requireInternalPageSession } from '../../lib/tenant';
 import { isPrivilegedRole, platformMfaVerified } from '../../lib/platform-security';
 import { isDatabaseDataMode } from '../../lib/data-mode';
 import { getCurrentDatabaseTenantContext, type DatabaseTenantContext } from '../../lib/tenant-context-actions';
@@ -18,25 +18,17 @@ export default async function ServerDashboardLayout({
   let tenantContext: DatabaseTenantContext | null = null;
 
   if (isDatabaseDataMode) {
-    const result = await measureServerTiming('app/layout-auth-context', async () => {
-      const session = await getSession();
-      const account = session ? await getPlatformAccount(session.user.id) : null;
+    tenantContext = await measureServerTiming('app/layout-auth-context', async () => {
+      const session = await requireInternalPageSession();
+      const account = await getPlatformAccount(session.user.id);
       if (account?.mustChangePassword) redirect('/primeiro-acesso');
-      if (session && account && isPrivilegedRole(account.platformRole) && !platformMfaVerified(account, session.session)) redirect('/seguranca');
-      const context = session ? await getCurrentDatabaseTenantContext() : null;
-      return { session, context };
+      if (account && isPrivilegedRole(account.platformRole) && !platformMfaVerified(account, session.session)) redirect('/seguranca');
+      return getCurrentDatabaseTenantContext();
     });
 
-    const { session, context } = result;
-    if (!session) {
-      redirect('/login');
-    }
-
-    if (context?.mustChangePassword) {
+    if (tenantContext?.mustChangePassword) {
       redirect('/primeiro-acesso');
     }
-
-    tenantContext = context;
   }
 
   const account = await getShellAccount();
