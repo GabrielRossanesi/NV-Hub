@@ -83,7 +83,9 @@ export default function PublicacoesSandboxClient({ plannerIntent }: { plannerInt
       status: 'pending_approval',
       archivedAt: undefined,
       archivedBy: undefined,
+      clientComments: undefined,
     });
+    regeneratePublicationApprovalLink(id);
     return { success: true };
   };
 
@@ -109,6 +111,13 @@ export default function PublicacoesSandboxClient({ plannerIntent }: { plannerInt
         return { success: true, archivedIds: ids };
       }}
       onRestore={onRestore}
+      onRestoreMany={async ids => {
+        for (const id of ids) {
+          const item = useStore.getState().publications.find((p: Publication) => p.id === id);
+          if (item && (item.status === 'archived' || item.archivedAt)) await onRestore(id);
+        }
+        return { success: true, data: useStore.getState().publications.filter((p: Publication) => ids.includes(p.id)) };
+      }}
       onRegenerateLink={onRegenerateLink}
     />
   );

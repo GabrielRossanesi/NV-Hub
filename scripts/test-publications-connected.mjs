@@ -162,8 +162,40 @@ try {
   await panel.getByRole('button', { name: /^Arquivadas/ }).click();
   await panel.getByRole('searchbox', { name: 'Buscar publicações' }).fill(caption);
   assert.equal(await panel.getByRole('button', { name: 'Restaurar', exact: true }).count(), 2);
+  const beforeRestore = await db.publication.findMany({ where: { id: { in: [saved.id, second.id] } }, include: { creatives: true } });
+  const oldTokens = beforeRestore.map(row => row.approvalToken);
+  await panel.getByRole('button', { name: 'Selecionar publicações', exact: true }).click();
+  await panel.getByRole('checkbox').first().check();
+  assert.equal(await panel.getByRole('checkbox', { checked: true }).count(), 1);
+  await panel.getByRole('button', { name: 'Selecionar resultados (2)', exact: true }).click();
+  await panel.getByRole('button', { name: 'Restaurar selecionadas', exact: true }).click();
+  const restoreConfirmation = panel.getByRole('dialog', { name: 'Restaurar publicações', exact: true });
+  await restoreConfirmation.getByRole('button', { name: 'Cancelar', exact: true }).click();
+  assert.equal(await db.publication.count({ where: { id: { in: [saved.id, second.id] }, status: 'archived' } }), 2);
+  for (const width of [390, 1366]) {
+    await panel.setViewportSize({ width, height: 844 });
+    assert(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    if (evidence) await panel.screenshot({ path: join(evidence, `restauracao-massa-${width}.png`), animations: 'disabled' });
+  }
+  await panel.getByRole('button', { name: 'Restaurar selecionadas', exact: true }).click();
+  await restoreConfirmation.getByRole('button', { name: 'Restaurar 2 publicações', exact: true }).click();
+  await restoreConfirmation.waitFor({ state: 'hidden' });
+  const restoredRows = await db.publication.findMany({ where: { id: { in: [saved.id, second.id] } }, include: { creatives: true } });
+  assert(restoredRows.every(row => row.status === 'pending_approval' && !row.archivedAt && !row.archivedBy && !oldTokens.includes(row.approvalToken)));
+  assert.equal(new Set(restoredRows.map(row => row.approvalToken)).size, 2);
+  for (const row of restoredRows) {
+    const previous = beforeRestore.find(item => item.id === row.id);
+    assert.deepEqual(row.creatives, previous.creatives);
+    assert.equal(row.caption, previous.caption);
+  }
+  await panel.reload();
+  await panel.getByRole('searchbox', { name: 'Buscar publicações' }).fill(caption);
+  assert.equal(await panel.locator('article').count(), 2);
+  await mediaResponse(agency, panelMedia);
+  await approval.goto(origin + '/a#' + oldTokens[0]);
+  await approval.getByRole('heading', { name: 'Publicação não encontrada', exact: true }).waitFor();
   assert.equal((await db.publication.findUniqueOrThrow({ where: { id: 'pub-private-b' } })).archivedAt, null);
-  console.log('Fluxo de mídia, aprovação, seleção filtrada, cancelamento, arquivamento em massa, persistência e isolamento passaram no laboratório.');
+  console.log('Fluxo de mídia, aprovação, seleção, cancelamento, arquivamento e restauração em massa, tokens, persistência e isolamento passaram no laboratório.');
 } finally {
   await browser?.close();
   await db.$disconnect();

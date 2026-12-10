@@ -541,6 +541,67 @@ await test('falha de auditoria reverte todo o arquivamento em massa', async () =
   assert(state.publications.every(row => row.status === 'pending_approval' && row.archivedAt === null));
   assert.equal(state.auditLogs.length, 0);
 });
+await test('restauração em massa exige sessão, escrita e módulo habilitado', async () => {
+  state.publications[0].status = 'archived'; state.publications[0].archivedAt = date;
+  state.members[0].role = 'viewer'; await denyResult(() => publications.restorePublications(['pA']));
+  state.members[0].role = 'member'; org('A').features.publications = false;
+  await denyResult(() => publications.restorePublications(['pA']));
+  org('A').features.publications = true; state.sessionUser = null;
+  await denyResult(() => publications.restorePublications(['pA']));
+  assert.equal(state.publications[0].status, 'archived'); assert.equal(state.auditLogs.length, 0);
+});
+await test('restauração em massa recusa seleção alheia ou ausente sem gravação parcial', async () => {
+  state.publications[0].status = 'archived'; state.publications[0].archivedAt = date;
+  state.publications.push({ ...state.publications[0], id: 'pB', organizationId: 'B' });
+  for (const id of ['pB', 'ausente']) await denyResult(() => publications.restorePublications(['pA', id]));
+  assert(state.publications.every(row => row.status === 'archived'));
+  assert.equal(state.auditLogs.length, 0);
+});
+await test('restauração em massa recusa IDs inválidos e mais de 200 registros', async () => {
+  for (const ids of [null, [], [''], [1], ['a'.repeat(129)], Array(201).fill('pA')]) await denyResult(() => publications.restorePublications(ids));
+  assert.equal(state.auditLogs.length, 0);
+});
+await test('restauração em massa renova tokens distintos e preserva conteúdo e mídia', async () => {
+  Object.assign(state.publications[0], { status: 'archived', archivedAt: null, archivedBy: 'uA', clientComments: 'Ajuste anterior',
+    imageUrl: 'https://example.invalid/original.png', images: ['https://example.invalid/original.png'], channels: ['instagram'] });
+  state.publications.push({ ...state.publications[0], id: 'pA2', status: 'approved', archivedAt: date });
+  const originals = structuredClone(state.publications);
+  const result = await publications.restorePublications(['pA', 'pA2', 'pA']);
+  assert.equal(result.success, true); assert.equal(result.data.length, 2);
+  assert.equal(state.auditLogs.length, 2);
+  assert.notEqual(state.publications[0].approvalToken, state.publications[1].approvalToken);
+  for (const [index, pub] of state.publications.entries()) {
+    assert.equal(pub.status, 'pending_approval'); assert.equal(pub.archivedAt, null); assert.equal(pub.archivedBy, null); assert.equal(pub.clientComments, null);
+    assert.notEqual(pub.approvalToken, originals[index].approvalToken);
+    for (const key of ['caption', 'clientId', 'imageUrl', 'images', 'channels', 'scheduledDate', 'responsibleUser']) assert.deepEqual(pub[key], originals[index][key]);
+    assert.equal(await publications.getPublicationByApprovalToken(originals[index].approvalToken), null);
+  }
+});
+await test('restauração em massa concorrente é idempotente e preserva publicação já aprovada', async () => {
+  state.publications.push({ ...state.publications[0], id: 'pApproved', status: 'approved' });
+  state.publications[0].status = 'archived'; state.publications[0].archivedAt = date;
+  const approved = structuredClone(state.publications[1]);
+  const results = await Promise.all([publications.restorePublications(['pA', 'pApproved']), publications.restorePublications(['pA'])]);
+  assert(results.every(result => result.success)); assert.equal(state.auditLogs.length, 1);
+  assert.deepEqual(state.publications[1], approved);
+  const restoredToken = state.publications[0].approvalToken;
+  assert.equal((await publications.restorePublications(['pA'])).success, true);
+  assert.equal(state.publications[0].approvalToken, restoredToken); assert.equal(state.auditLogs.length, 1);
+});
+await test('falha de auditoria reverte restauração em massa e mantém tokens anteriores', async () => {
+  Object.assign(state.publications[0], { status: 'archived', archivedAt: date });
+  state.publications.push({ ...state.publications[0], id: 'pA2' });
+  const before = structuredClone(state.publications); state.failAudit = true;
+  await denyResult(() => publications.restorePublications(['pA', 'pA2']));
+  assert.deepEqual(state.publications, before); assert.equal(state.auditLogs.length, 0);
+});
+await test('restauração aceita o limite de 200 publicações com auditorias e tokens distintos', async () => {
+  const template = state.publications[0];
+  state.publications = Array.from({ length: 200 }, (_, index) => ({ ...template, id: `batch-${index}`, status: 'archived', archivedAt: date }));
+  const result = await publications.restorePublications(state.publications.map(row => row.id));
+  assert.equal(result.success, true); assert.equal(result.data.length, 200); assert.equal(state.auditLogs.length, 200);
+  assert.equal(new Set(state.publications.map(row => row.approvalToken)).size, 200);
+});
 await test('restaurar cliente respeita limite existente', async () => {
   org('A').planId = 'starter'; state.clients[0].status = 'archived'; state.clients[0].archivedAt = date;
   state.clients.push(...[1, 2, 3].map(n => ({ id: `limit${n}`, organizationId: 'A', status: 'active' })));

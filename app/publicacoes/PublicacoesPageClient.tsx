@@ -12,6 +12,7 @@ import {
   archivePublication,
   archivePublications,
   restorePublication,
+  restorePublications,
   regeneratePublicationApprovalLinkAction,
 } from './actions';
 import type { Client, Publication } from '../../types';
@@ -53,6 +54,7 @@ export default function PublicacoesPageClient({
       onArchive={(id: string) => archivePublication(id)}
       onArchiveMany={archivePublications}
       onRestore={(id: string) => restorePublication(id)}
+      onRestoreMany={restorePublications}
       onRegenerateLink={(id: string) => regeneratePublicationApprovalLinkAction(id)}
     />
   );

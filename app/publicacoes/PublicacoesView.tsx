@@ -60,6 +60,7 @@ interface PublicacoesViewProps {
   onArchive: (id: string) => Promise<PublicationActionResult>;
   onArchiveMany: (ids: string[]) => Promise<{ success: boolean; archivedIds?: string[]; error?: string }>;
   onRestore: (id: string) => Promise<PublicationActionResult>;
+  onRestoreMany: (ids: string[]) => Promise<{ success: boolean; data?: Publication[]; error?: string }>;
   onRegenerateLink: (id: string) => Promise<PublicationActionResult>;
 }
 
@@ -129,7 +130,7 @@ function PublicationCard({ item, client, layout, canWrite, priority, now, pendin
   };
 
   return <article className={`pub-card relative min-w-0 rounded-lg border border-border bg-surface ${selected ? 'pub-card-selected' : ''} ${layout === 'list' ? 'pub-card-list' : ''}`}>
-    {selecting && !archived && <label className="absolute left-2 top-2 z-10 grid size-10 cursor-pointer place-items-center rounded-md border border-border bg-surface">
+    {selecting && <label className="absolute left-2 top-2 z-10 grid size-10 cursor-pointer place-items-center rounded-md border border-border bg-surface">
       <input type="checkbox" checked={selected} disabled={selectionDisabled} onChange={onSelect}
         className="size-5 accent-primary" />
       <span className="sr-only">Selecionar publicação de {title}: {item.caption || 'Sem legenda'}</span>
@@ -197,7 +198,7 @@ function PublicationCard({ item, client, layout, canWrite, priority, now, pendin
 }
 
 export default function PublicacoesView({ savedViews, defaultView, initialPublications, clients, members, prepare,
-  onCreate, onUpdate, onArchive, onArchiveMany, onRestore, onRegenerateLink, plannerIntent, plannerEnabled }: PublicacoesViewProps) {
+  onCreate, onUpdate, onArchive, onArchiveMany, onRestore, onRestoreMany, onRegenerateLink, plannerIntent, plannerEnabled }: PublicacoesViewProps) {
   const [publications, setPublications] = useState(initialPublications);
   const [previousInitial, setPreviousInitial] = useState(initialPublications);
   if (previousInitial !== initialPublications) {
@@ -228,7 +229,8 @@ export default function PublicacoesView({ savedViews, defaultView, initialPublic
     && (filters.person === 'all' || item.responsibleUser === filters.person)
     && [item.companyName, item.clientName, item.caption].some(value => value.toLocaleLowerCase('pt-BR').includes(filters.search.trim().toLocaleLowerCase('pt-BR'))));
   const filtered = matching.filter(item => focused || matchesStatus(item, filters.status));
-  const selectable = filtered.filter(item => !isArchived(item));
+  const restoring = filters.status === 'archived' && !focused;
+  const selectable = filtered.filter(item => isArchived(item) === restoring);
   const selected = selectable.filter(item => selectedIds.includes(item.id));
   const clearSelection = () => { setSelectedIds([]); setSelecting(false); };
   const applyFilters = (next: ViewFilters) => { setFilters(next); setLimit(batchSize); setFocused(''); clearSelection(); };
@@ -270,12 +272,22 @@ export default function PublicacoesView({ savedViews, defaultView, initialPublic
     return result;
   };
 
-  const archiveMany = async () => {
+  const runBulk = async () => {
     if (pending || !selected.length) return;
     setPending('bulk');
     const ids = selected.map(item => item.id);
     const finish = notify.saving();
     try {
+      if (restoring) {
+        const result = await onRestoreMany(ids);
+        if (!result.success || !result.data) { notify.error(result.error || 'Não foi possível restaurar as publicações.'); return; }
+        const restored = new Map(result.data.map(item => [item.id, item]));
+        setPublications(items => items.map(item => restored.get(item.id) || item));
+        setConfirmBulk(false);
+        clearSelection();
+        notify.success(`${result.data.length} ${result.data.length === 1 ? 'publicação restaurada' : 'publicações restauradas'}.`);
+        return;
+      }
       const result = await onArchiveMany(ids);
       if (!result.success) { notify.error(result.error || 'Não foi possível arquivar as publicações.'); return; }
       const archivedIds = result.archivedIds || ids;
@@ -284,7 +296,7 @@ export default function PublicacoesView({ savedViews, defaultView, initialPublic
       setConfirmBulk(false);
       clearSelection();
       notify.success(`${archivedIds.length} ${archivedIds.length === 1 ? 'publicação arquivada' : 'publicações arquivadas'}.`);
-    } catch { notify.error('Não foi possível arquivar as publicações. Tente novamente.'); }
+    } catch { notify.error(restoring ? 'Não foi possível restaurar as publicações. Tente novamente.' : 'Não foi possível arquivar as publicações. Tente novamente.'); }
     finally { finish(); setPending(null); }
   };
 
@@ -330,14 +342,14 @@ export default function PublicacoesView({ savedViews, defaultView, initialPublic
           {selectable.length > 200 ? 'Selecionar primeiras 200' : `Selecionar resultados (${selectable.length})`}
         </Button>
         <Button type="button" variant="ghost" size="sm" disabled={!!pending} onClick={clearSelection}>Cancelar seleção</Button>
-        <Button type="button" variant="danger" size="sm" disabled={!selected.length || !!pending} onClick={() => setConfirmBulk(true)}>Arquivar selecionadas</Button>
+        <Button type="button" variant={restoring ? 'primary' : 'danger'} size="sm" disabled={!selected.length || !!pending} onClick={() => setConfirmBulk(true)}>{restoring ? 'Restaurar selecionadas' : 'Arquivar selecionadas'}</Button>
       </>}
     </div>}
     {filtered.length ? <>
       <div className={layout === 'grid' ? 'pub-grid grid gap-4' : 'grid gap-2'}>
         {filtered.slice(0, limit).map((item, index) => <PublicationCard key={`${item.id}:${item.updatedAt || ''}:${item.imageUrl}`} item={item}
           client={clients.find(client => client.id === item.clientId)} layout={layout} canWrite={canWrite} priority={index < 2} now={now} pending={pending === item.id}
-          selecting={selecting && canWrite} selected={selectedIds.includes(item.id)} selectionDisabled={!!pending || (!selectedIds.includes(item.id) && selected.length >= 200)}
+          selecting={selecting && canWrite && isArchived(item) === restoring} selected={selectedIds.includes(item.id)} selectionDisabled={!!pending || (!selectedIds.includes(item.id) && selected.length >= 200)}
           onSelect={() => setSelectedIds(ids => ids.includes(item.id) ? ids.filter(id => id !== item.id) : [...ids, item.id])}
           onOpen={() => setViewer({ item, index: 0 })} onEdit={recoverIndex => setEditor({ item, recoverIndex })}
           onArchive={() => setArchive(item)} onRestore={() => void run(item, 'restore')} onLink={() => void run(item, 'link')} />)}
@@ -358,10 +370,12 @@ export default function PublicacoesView({ savedViews, defaultView, initialPublic
         <Button type="button" variant="danger" isLoading={pending === archive.id} onClick={() => void run(archive, 'archive')}>Arquivar</Button></>}>
       <p className="text-sm text-foreground-secondary">A publicação de {archive.companyName || archive.clientName} vai para a aba Arquivadas e o link de aprovação fica indisponível.</p>
     </Modal>}
-    {confirmBulk && <Modal isOpen title="Arquivar publicações" onClose={() => { if (!pending) setConfirmBulk(false); }}
+    {confirmBulk && <Modal isOpen title={restoring ? 'Restaurar publicações' : 'Arquivar publicações'} onClose={() => { if (!pending) setConfirmBulk(false); }}
       footer={<><Button type="button" variant="ghost" disabled={!!pending} onClick={() => setConfirmBulk(false)}>Cancelar</Button>
-        <Button type="button" variant="danger" isLoading={pending === 'bulk'} disabled={!selected.length} onClick={() => void archiveMany()}>Arquivar {selected.length} {selected.length === 1 ? 'publicação' : 'publicações'}</Button></>}>
-      <p className="text-sm text-foreground-secondary">{selected.length} {selected.length === 1 ? 'publicação vai' : 'publicações vão'} para a aba Arquivadas. Os links de aprovação ficarão indisponíveis. Você pode restaurar as publicações depois.</p>
+        <Button type="button" variant={restoring ? 'primary' : 'danger'} isLoading={pending === 'bulk'} disabled={!selected.length} onClick={() => void runBulk()}>{restoring ? 'Restaurar' : 'Arquivar'} {selected.length} {selected.length === 1 ? 'publicação' : 'publicações'}</Button></>}>
+      <p className="text-sm text-foreground-secondary">{restoring
+        ? `${selected.length} ${selected.length === 1 ? 'publicação voltará' : 'publicações voltarão'} para Aguardando aprovação, com novos links. Os links antigos continuarão inválidos e os comentários de ajustes serão apagados.`
+        : `${selected.length} ${selected.length === 1 ? 'publicação vai' : 'publicações vão'} para a aba Arquivadas. Os links de aprovação ficarão indisponíveis. Você pode restaurar as publicações depois.`}</p>
       <ul className="mt-4 max-h-56 space-y-2 overflow-y-auto text-sm text-foreground-secondary" aria-label="Publicações selecionadas">
         {selected.map(item => <li key={item.id}><span className="font-medium">{item.companyName || item.clientName}</span><span className="ml-2">{item.caption.slice(0, 100) || 'Sem legenda'}</span></li>)}
       </ul>

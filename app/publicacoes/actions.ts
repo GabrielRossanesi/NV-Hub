@@ -453,6 +453,40 @@ export async function archivePublications(publicationIds: string[]): Promise<{ s
   }
 }
 
+export async function restorePublications(publicationIds: string[]): Promise<{ success: boolean; data?: Publication[]; error?: string }> {
+  if (!isDatabaseDataMode) return { success: false, error: 'Database mode not active.' };
+  try {
+    const session = await getSession();
+    if (!session) return { success: false, error: 'Não autorizado: Sessão não encontrada.' };
+    const organizationId = await getActiveOrganizationId(session);
+    const membership = await requireTenantFeature(organizationId, 'publications', true);
+    if (!Array.isArray(publicationIds) || !publicationIds.length || publicationIds.length > 200
+      || publicationIds.some(id => typeof id !== 'string' || !id || id.length > 128)) {
+      return { success: false, error: 'Selecione de 1 a 200 publicações.' };
+    }
+    const ids = [...new Set(publicationIds)];
+    const restored = await serializable(async tx => {
+      const rows = await tx.publication.findMany({ where: { organizationId, id: { in: ids } },
+        select: { id: true, companyName: true, status: true, archivedAt: true } });
+      if (rows.length !== ids.length) throw new Error('A seleção mudou ou contém publicações indisponíveis. Recarregue a página.');
+      const archived = rows.filter(row => row.status === 'archived' || !!row.archivedAt);
+      for (const row of archived) {
+        const result = await tx.publication.updateMany({ where: { organizationId, id: row.id,
+          OR: [{ status: 'archived' }, { archivedAt: { not: null } }] },
+          data: { status: 'pending_approval', approvalToken: generateShortToken(), clientComments: null, archivedAt: null, archivedBy: null } });
+        if (result.count !== 1) throw new Error('A seleção mudou. Recarregue a página.');
+      }
+      if (archived.length) await tx.auditLog.createMany({ data: archived.map(row => ({ organizationId, userId: session.user.id,
+        action: auditAction(`PUBLICATION_RESTORED: ${row.companyName}`, membership), target: row.id })) });
+      return tx.publication.findMany({ where: { organizationId, id: { in: ids } }, include: { creatives: { select: publicationCreativeSelect } } });
+    }, { timeout: 30_000 });
+    return { success: true, data: restored.map(row => mapDbPubToPub(row)) };
+  } catch (error) {
+    logServerError('publications.restoreMany', error);
+    return { success: false, error: actionError(error, 'Erro ao restaurar publicações.') };
+  }
+}
+
 export async function restorePublication(publicationId: string): Promise<{ success: boolean; data?: Publication; error?: string }> {
   if (!isDatabaseDataMode) {
     return { success: false, error: 'Database mode not active.' };
