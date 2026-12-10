@@ -7,6 +7,7 @@ import { checkRateLimit, getClientIp } from '../../../lib/rate-limit';
 import { operationalToday, taskDay } from '../../../lib/task-template-plan';
 import { logServerError } from '../../../lib/action-errors';
 import type { PlanType } from '../../../types';
+import { publicationImageResponse } from '../../../lib/publication-media-store';
 
 export const runtime = 'nodejs';
 const headers = { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow' };
@@ -36,7 +37,9 @@ export async function POST(request: Request) {
       if (!feature.clients || !feature.publications) return null;
       const where = { organizationId: client.organizationId, clientId: client.id, archivedAt: null, status: { in: sharedPublicationStatuses }, scheduledDate: { startsWith: month + '-' } };
       if (preview) {
-        const row = await tx.publication.findFirst({ where: { ...where, id: preview }, select: { imageUrl: true, images: true } });
+        const row = await tx.publication.findFirst({ where: { ...where, id: preview }, select: { imageUrl: true, images: true,
+          creatives: { where: { position: 0 }, select: { asset: { select: { content: true } } } } } });
+        if (row?.creatives[0]) return publicationImageResponse(request, row.creatives[0].asset.content, 'image/webp', true);
         const image = row && publicationPortalImage(row);
         const match = image && /^data:(image\/(?:jpeg|png|webp));base64,([a-z0-9+/=]+)$/i.exec(image);
         return match ? new Response(new Uint8Array(Buffer.from(match[2], 'base64')), { headers: { ...headers, 'Content-Type': match[1] } }) : null;
@@ -44,11 +47,12 @@ export async function POST(request: Request) {
       const rows = await tx.publication.findMany({
         where,
         orderBy: [{ scheduledDate: 'asc' }, { id: 'asc' }], take: 101,
-        select: { id: true, caption: true, imageUrl: true, images: true, clientComments: true, scheduledDate: true, status: true, approvalToken: true, createdAt: true },
+        select: { id: true, caption: true, imageUrl: true, images: true, clientComments: true, scheduledDate: true, status: true, approvalToken: true, createdAt: true,
+          creatives: { where: { position: 0 }, select: { position: true } } },
       });
       return { name: client.companyName, month, truncated: rows.length > 100, publications: rows.slice(0, 100).map(row => {
         const image = publicationPortalImage(row);
-        const embeddedImage = image?.startsWith('data:') ?? false;
+        const embeddedImage = !!row.creatives[0] || (image?.startsWith('data:') ?? false);
         return { id: row.id, caption: row.caption, image: embeddedImage ? null : image, embeddedImage,
           date: row.scheduledDate, status: row.status, comment: row.status === 'changes_requested' ? row.clientComments : null,
           approval: row.status === 'pending_approval' && Date.parse(approvalExpiry(row)) > now.getTime() ? approvalUrl(row.approvalToken) : null };

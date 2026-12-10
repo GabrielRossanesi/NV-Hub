@@ -16,7 +16,7 @@ import { isDatabaseDataMode } from './lib/data-mode';
 
 // Rotas públicas por prefixo (aprovação pública por token, proposta pública,
 // login e endpoints do Better Auth).
-const PUBLIC_PREFIXES = ['/a/', '/publicacao/', '/proposta/', '/api/auth/', '/api/portal/'];
+const PUBLIC_PREFIXES = ['/a/', '/publicacao/', '/proposta/', '/api/auth/', '/api/portal/', '/api/publication-preview/'];
 // Rotas públicas exatas (landing e as bases das rotas públicas acima).
 // Capture authenticates with its own per-client API key, without a session cookie.
 // The task scheduler authenticates with CRON_SECRET in its route handler.
@@ -45,7 +45,7 @@ export function proxy(request: NextRequest) {
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${development ? " 'unsafe-eval'" : ''}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' https: data: blob:",
-    ...(pathname.startsWith('/portal/') ? ["media-src 'self' https:"] : []),
+    ...(/^\/(?:portal|publicacoes|publicacao|a)(?:\/|$)/.test(pathname) ? ["media-src 'self' https:"] : []),
     "font-src 'self'",
     "object-src 'none'",
     "frame-src 'none'",

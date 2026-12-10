@@ -15,6 +15,7 @@ import {
 } from './actions';
 import type { Client, Publication } from '../../types';
 import type { SavedView, ViewFilters } from '../../lib/workspace-views';
+import { preparePublicationCreative } from './media-actions';
 
 interface PublicacoesPageClientProps {
   plannerEnabled?: boolean;
@@ -45,6 +46,7 @@ export default function PublicacoesPageClient({
       members={initialMembers}
       savedViews={savedViews}
       defaultView={defaultView}
+      prepare={preparePublicationCreative}
       onCreate={(payload: PublicationFormPayload) => createRealPublication(payload)}
       onUpdate={(id: string, payload: PublicationFormPayload) => updatePublicationAction(id, payload)}
       onArchive={(id: string) => archivePublication(id)}

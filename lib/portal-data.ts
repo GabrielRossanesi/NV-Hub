@@ -5,6 +5,7 @@ import { civilDate } from './civil-date';
 import { portalImage, sharedPublicationStatuses } from './client-portal';
 import { portalInstants, type portalPeriod } from './portal-period';
 import prisma from './prisma';
+import { isPublicationVideo, publicationSources } from './publication-media';
 
 type ClientScope = Pick<PortalAccess, 'organizationId' | 'clientId'>;
 export const portalScope = ({ organizationId, clientId }: ClientScope) => ({ organizationId, clientId });
@@ -13,12 +14,13 @@ export const portalPublications = (access: ClientScope) => ({ ...portalScope(acc
 export const portalReports = (access: ClientScope, allowed: string[]) => ({ ...portalScope(access), archivedAt: null,
   NOT: { modules: { hasSome: portalModuleKeys.filter(module => !allowed.includes(module)) } } }) satisfies Prisma.ClientPortalReportWhereInput;
 
-export function publicationMedia(row: { imageUrl: string | null; images: unknown }) {
-  const originals = Array.isArray(row.images) && row.images.length ? row.images : [row.imageUrl];
+export function publicationMedia(row: { imageUrl: string | null; images: unknown; creatives?: { position: number }[] }) {
+  const originals = publicationSources(row);
   return originals.slice(0, 12).flatMap((value, index) => {
     const url = portalImage(value);
-    if (!url) return [];
-    return [{ index, url, type: /^https:\/\/[^?#]+\.(mp4|webm)([?#]|$)/i.test(url) ? 'video' as const : 'image' as const }];
+    const stored = row.creatives?.some(item => item.position === index) ?? false;
+    if (!url && !stored) return [];
+    return [{ index, url: url ?? '', type: url && !stored && isPublicationVideo(url) ? 'video' as const : 'image' as const, stored }];
   });
 }
 

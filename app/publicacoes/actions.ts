@@ -15,6 +15,9 @@ import type { Publication, PublicApprovalPublication } from '../../types';
 import { Publication as PrismaPublication } from '@prisma/client';
 import { measureServerTiming } from '../../lib/performance';
 import { getCurrentDatabaseTenantContext } from '../../lib/tenant-context-actions';
+import { browserPublicationUrl, imageDataPattern, publicationChannels, publicationImageLimits, publicationSources, type PublicationCreativeInput } from '../../lib/publication-media';
+import { approvalCreativeSignature, mapPublicationCreatives, publicationCreativeSelect, resolveCreativeInputs, saveCreativeInputs } from '../../lib/publication-media-store';
+import { validatePublicationImage } from '../../lib/publication-image-server';
 
 // Colunas seguras para servir na rota pública de aprovação (sem login).
 // Mantém a lista explícita para nunca vazar organizationId, clientId,
@@ -30,6 +33,7 @@ const PUBLIC_APPROVAL_SELECT = {
   platform: true,
   postType: true,
   images: true,
+  creatives: { select: { position: true } },
   imageUrl: true,
   channels: true,
   archivedAt: true,
@@ -42,7 +46,7 @@ type PublicApprovalRow = Pick<
   'id' | 'companyName' | 'caption' | 'scheduledDate' | 'status' | 'approvalToken'
   | 'clientComments' | 'platform' | 'postType' | 'images' | 'imageUrl' | 'channels'
   | 'archivedAt' | 'createdAt'
->;
+> & { creatives?: { position: number }[] };
 
 function parseJsonStringArray(value: PrismaPublication['images']): string[] {
   if (!value) return [];
@@ -61,10 +65,10 @@ const computeApprovalExpiry = approvalExpiry;
 // já foi selecionado com PUBLIC_APPROVAL_SELECT, então não há risco de vazar
 // campos internos por engano.
 function mapRowToPublicApproval(dbPub: PublicApprovalRow): PublicApprovalPublication {
-  let imagesArr = parseJsonStringArray(dbPub.images);
-  if (imagesArr.length === 0 && dbPub.imageUrl) {
-    imagesArr = [dbPub.imageUrl];
-  }
+  const imagesArr = publicationSources(dbPub).map((value, position) =>
+    dbPub.creatives?.some(item => item.position === position)
+      ? `/api/publication-preview/${encodeURIComponent(dbPub.id)}/${position}/${approvalCreativeSignature(dbPub, position)}`
+      : browserPublicationUrl(value));
 
   let channelsArr = parseJsonStringArray(dbPub.channels);
   if (channelsArr.length === 0 && dbPub.platform) {
@@ -87,7 +91,7 @@ function mapRowToPublicApproval(dbPub: PublicApprovalRow): PublicApprovalPublica
     platform: (dbPub.platform || 'instagram') as PublicApprovalPublication['platform'],
     postType: (dbPub.postType || 'single_image') as 'single_image' | 'carousel',
     images: imagesArr,
-    imageUrl: dbPub.imageUrl || '',
+    imageUrl: imagesArr[0] || '',
     channels: channelsArr,
     archivedAt: dbPub.archivedAt ? dbPub.archivedAt.toISOString() : undefined,
   };
@@ -105,22 +109,9 @@ function generateShortToken(): string {
 }
 
 // Helper to map DB Publication to frontend Publication shape
-function mapDbPubToPub(dbPub: PrismaPublication, includeApprovalLink = true): Publication {
-  let imagesArr: string[] = [];
-  if (dbPub.images) {
-    try {
-      if (typeof dbPub.images === 'string') {
-        imagesArr = JSON.parse(dbPub.images);
-      } else if (Array.isArray(dbPub.images)) {
-        imagesArr = dbPub.images as string[];
-      }
-    } catch (e) {
-      logServerError('Error parsing images JSON:', e);
-    }
-  }
-  if (imagesArr.length === 0 && dbPub.imageUrl) {
-    imagesArr = [dbPub.imageUrl];
-  }
+function mapDbPubToPub(dbPub: Parameters<typeof mapPublicationCreatives>[0] & PrismaPublication, includeApprovalLink = true): Publication {
+  const creatives = mapPublicationCreatives(dbPub);
+  const imagesArr = creatives.map(item => item.url);
 
   let channelsArr: string[] = [];
   if (dbPub.channels) {
@@ -150,8 +141,10 @@ function mapDbPubToPub(dbPub: PrismaPublication, includeApprovalLink = true): Pu
     clientId: dbPub.clientId || '',
     clientName: dbPub.clientName || '',
     companyName: dbPub.companyName || '',
-    imageUrl: dbPub.imageUrl || '',
+    imageUrl: imagesArr[0] || '',
     images: imagesArr,
+    creatives,
+    updatedAt: dbPub.updatedAt?.toISOString(),
     postType: (dbPub.postType || 'single_image') as 'single_image' | 'carousel',
     caption: dbPub.caption || '',
     scheduledDate: dbPub.scheduledDate || '',
@@ -162,7 +155,7 @@ function mapDbPubToPub(dbPub: PrismaPublication, includeApprovalLink = true): Pu
     approvalLinkExpiresAt: expiresAt,
     clientComments: dbPub.clientComments || undefined,
     responsibleUser: dbPub.responsibleUser || '',
-    platform: (dbPub.platform || 'instagram') as 'instagram' | 'facebook' | 'linkedin' | 'tiktok' | 'google_business' | 'other',
+    platform: (dbPub.platform || 'instagram') as Publication['platform'],
     imageSource: (dbPub.imageSource || 'external_url') as 'upload' | 'external_url',
     imageFileName: dbPub.imageFileName || undefined,
     imageSize: dbPub.imageSize || undefined,
@@ -195,6 +188,7 @@ async function listPublications(allowApprovalLinks: boolean): Promise<Publicatio
         orderBy: {
           createdAt: 'desc',
         },
+        include: { creatives: { select: publicationCreativeSelect } },
       }),
     );
 
@@ -222,7 +216,7 @@ export async function getPlannerPublications(): Promise<{ publications: Publicat
   }
 }
 
-export async function createRealPublication(data: {
+type PublicationMutation = {
   clientId: string;
   clientName: string;
   companyName: string;
@@ -238,7 +232,35 @@ export async function createRealPublication(data: {
   imageFileName?: string;
   imageSize?: number;
   imageMimeType?: string;
-}): Promise<{ success: boolean; data?: Publication; error?: string }> {
+  creativeInputs?: PublicationCreativeInput[];
+  expectedVersion?: string;
+};
+
+async function validatePublicationMutation(data: PublicationMutation, previous?: PrismaPublication) {
+  if (typeof data.caption !== 'string' || !data.caption.trim() || data.caption.length > 10000) throw new Error('Informe uma legenda de até 10.000 caracteres.');
+  civilDate(data.scheduledDate);
+  if (!['single_image', 'carousel'].includes(data.postType)) throw new Error('Tipo de publicação inválido.');
+  if (!Array.isArray(data.channels) || data.channels.length > Object.keys(publicationChannels).length
+    || [data.platform, ...data.channels].some(channel => channel && !Object.hasOwn(publicationChannels, channel))) throw new Error('Canais inválidos.');
+  if (data.creativeInputs !== undefined) return;
+  if (!Array.isArray(data.images)) throw new Error('Mídia inválida.');
+  const media = [...new Set([data.imageUrl, ...data.images])].filter(Boolean);
+  const previousSources = previous ? publicationSources(previous) : [];
+  if (!media.length || media.length > 11 || media.some(value => typeof value !== 'string' || (!previousSources.includes(value) && !browserPublicationUrl(value)))) {
+    throw new Error('Informe uma imagem válida ou uma URL HTTPS.');
+  }
+  if (media.reduce((total, value) => total + value.length, 0) > 900000) throw new Error('As mídias excedem o limite total de envio.');
+  for (const value of media) {
+    const match = imageDataPattern.exec(value);
+    if (!match || previousSources.includes(value)) continue;
+    const buffer = Buffer.from(match[2], 'base64');
+    if (buffer.length > publicationImageLimits.optimized) throw new Error('A imagem deve ter até 500 KB.');
+    const metadata = await validatePublicationImage(buffer);
+    if (`image/${metadata.format}` !== match[1].toLowerCase()) throw new Error('Formato de imagem inválido.');
+  }
+}
+
+export async function createRealPublication(data: PublicationMutation): Promise<{ success: boolean; data?: Publication; error?: string }> {
   if (!isDatabaseDataMode) {
     return { success: false, error: 'Database mode not active.' };
   }
@@ -248,29 +270,23 @@ export async function createRealPublication(data: {
     const membership = await requireTenantFeature(activeOrgId, 'publications', true);
     const canonicalClient = await requireClientRelation(activeOrgId, data.clientId);
     const responsible = await resolveResponsible(activeOrgId, data.responsibleUser);
-    if (typeof data.caption !== 'string' || !data.caption.trim() || data.caption.length > 10000) throw new Error('Legenda obrigatória, com até 10000 caracteres.');
-    civilDate(data.scheduledDate);
-    if (!['single_image', 'carousel'].includes(data.postType)) throw new Error('Tipo de publicação inválido.');
-    if (!Array.isArray(data.channels) || data.channels.length > 6 || data.channels.some(channel => !['instagram', 'facebook', 'linkedin', 'tiktok', 'google_business', 'other'].includes(channel))) throw new Error('Canais inválidos.');
-    const media = [...new Set([data.imageUrl, ...(data.images || [])])].filter(Boolean);
-    if (media.length === 0 || media.length > 11 || media.some(value => typeof value !== 'string' || value.length > 683000 || (!/^https?:\/\//i.test(value) && !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(value)))) throw new Error('Imagem inválida ou muito grande. Use PNG, JPG ou WEBP até 500 KB, ou uma URL HTTPS.');
-    if (media.reduce((total, value) => total + value.length, 0) > 900000) throw new Error('As imagens excedem o limite total de envio. Use URLs externas.');
-
-
+    await validatePublicationMutation(data);
     const token = generateShortToken();
 
     const firstPlatform = data.platform || (data.channels && data.channels.length > 0 ? data.channels[0] : 'instagram');
     const finalChannels = data.channels && data.channels.length > 0 ? data.channels : [firstPlatform];
 
     const dbPub = await prisma.$transaction(async (tx) => {
+      const owner = { organizationId: activeOrgId, userId: membership.userId };
+      const resolved = data.creativeInputs !== undefined ? await resolveCreativeInputs(tx, owner, data.creativeInputs, null, data.postType) : null;
       const record = await tx.publication.create({
         data: {
           organizationId: activeOrgId,
           clientId: data.clientId,
           clientName: canonicalClient.contactName || '',
           companyName: canonicalClient.companyName,
-          imageUrl: data.imageUrl,
-          images: data.images, // JSON array
+          imageUrl: resolved ? resolved.images[0] : data.imageUrl,
+          images: resolved?.images ?? data.images,
           postType: data.postType,
           caption: data.caption,
           scheduledDate: data.scheduledDate,
@@ -285,9 +301,10 @@ export async function createRealPublication(data: {
           imageMimeType: data.imageMimeType,
         },
       });
+      if (resolved) await saveCreativeInputs(tx, owner, record.id, resolved);
 
       await tx.auditLog.create({ data: { organizationId: activeOrgId, action: auditAction('PUBLICATION_CREATED', membership), userId: membership.userId, target: record.id } });
-      return record;
+      return resolved ? await tx.publication.findUniqueOrThrow({ where: { id: record.id }, include: { creatives: { select: publicationCreativeSelect } } }) : record;
     });
 
     return { success: true, data: mapDbPubToPub(dbPub) };
@@ -403,7 +420,7 @@ export async function archivePublication(publicationId: string): Promise<{ succe
   }
 }
 
-export async function restorePublication(publicationId: string): Promise<{ success: boolean; error?: string }> {
+export async function restorePublication(publicationId: string): Promise<{ success: boolean; data?: Publication; error?: string }> {
   if (!isDatabaseDataMode) {
     return { success: false, error: 'Database mode not active.' };
   }
@@ -427,8 +444,8 @@ export async function restorePublication(publicationId: string): Promise<{ succe
       return { success: false, error: 'Publicação não encontrada.' };
     }
 
-    await prisma.$transaction(async (tx) => {
-      await tx.publication.update({
+    const restored = await prisma.$transaction(async (tx) => {
+      const record = await tx.publication.update({
         where: { id: publicationId, organizationId: activeOrgId },
         data: {
           status: 'pending_approval',
@@ -436,7 +453,8 @@ export async function restorePublication(publicationId: string): Promise<{ succe
           clientComments: null,
           archivedAt: null,
           archivedBy: null
-        }
+        },
+        include: { creatives: { select: publicationCreativeSelect } },
       });
 
       // Write audit log
@@ -448,9 +466,10 @@ export async function restorePublication(publicationId: string): Promise<{ succe
           target: dbPub.id
         }
       });
+      return record;
     });
 
-    return { success: true };
+    return { success: true, data: mapDbPubToPub(restored) };
   } catch (err: unknown) {
     logServerError('Error restoring publication:', err);
     const errMsg = actionError(err, 'Erro ao restaurar publicação.');
@@ -460,23 +479,7 @@ export async function restorePublication(publicationId: string): Promise<{ succe
 
 export async function updatePublicationAction(
   publicationId: string,
-  data: {
-    clientId: string;
-    clientName: string;
-    companyName: string;
-    imageUrl: string;
-    images: string[];
-    postType: string;
-    caption: string;
-    scheduledDate: string;
-    responsibleUser: string;
-    platform: string;
-    channels: string[];
-    imageSource?: string;
-    imageFileName?: string;
-    imageSize?: number;
-    imageMimeType?: string;
-  }
+  data: PublicationMutation,
 ): Promise<{ success: boolean; data?: Publication; error?: string }> {
   if (!isDatabaseDataMode) {
     return { success: false, error: 'Database mode not active.' };
@@ -492,32 +495,20 @@ export async function updatePublicationAction(
     const membership = await requireTenantFeature(activeOrgId, 'publications', true);
     const canonicalClient = await requireClientRelation(activeOrgId, data.clientId);
     const responsible = await resolveResponsible(activeOrgId, data.responsibleUser);
-    if (typeof data.caption !== 'string' || !data.caption.trim() || data.caption.length > 10000) throw new Error('Legenda obrigatória, com até 10000 caracteres.');
-    civilDate(data.scheduledDate);
-    if (!['single_image', 'carousel'].includes(data.postType)) throw new Error('Tipo de publicação inválido.');
-    if (!Array.isArray(data.channels) || data.channels.length > 6 || data.channels.some(channel => !['instagram', 'facebook', 'linkedin', 'tiktok', 'google_business', 'other'].includes(channel))) throw new Error('Canais inválidos.');
-    const media = [...new Set([data.imageUrl, ...(data.images || [])])].filter(Boolean);
-    if (media.length === 0 || media.length > 11 || media.some(value => typeof value !== 'string' || value.length > 683000 || (!/^https?:\/\//i.test(value) && !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(value)))) throw new Error('Imagem inválida ou muito grande. Use PNG, JPG ou WEBP até 500 KB, ou uma URL HTTPS.');
-    if (media.reduce((total, value) => total + value.length, 0) > 900000) throw new Error('As imagens excedem o limite total de envio. Use URLs externas.');
-
-
     if (typeof publicationId !== 'string' || !publicationId) return { success: false, error: 'Publicação não encontrada.' };
 
     const dbPub = await prisma.publication.findUnique({
-      where: { id: publicationId, organizationId: activeOrgId }
+      where: { id: publicationId, organizationId: activeOrgId },
+      include: { creatives: { select: { position: true } } },
     });
 
     if (!dbPub) {
       return { success: false, error: 'Publicação não encontrada.' };
     }
-
-    // Validate that the clientId (if changed) belongs to the organization
-    const client = await prisma.client.findFirst({
-      where: { id: data.clientId, organizationId: activeOrgId }
-    });
-    if (!client) {
-      return { success: false, error: 'Não autorizado: Cliente não pertence a este inquilino.' };
-    }
+    if (dbPub.archivedAt) throw new Error('Restaure a publicação antes de editá-la.');
+    if (data.creativeInputs !== undefined && data.expectedVersion !== dbPub.updatedAt?.toISOString()) throw new Error('A publicação mudou. Reabra o editor.');
+    if (data.creativeInputs === undefined && dbPub.creatives?.length) throw new Error('Abra a publicação no editor para alterar o criativo.');
+    await validatePublicationMutation(data, dbPub);
 
     const firstPlatform = data.platform || (data.channels && data.channels.length > 0 ? data.channels[0] : 'instagram');
     const finalChannels = data.channels && data.channels.length > 0 ? data.channels : [firstPlatform];
@@ -532,14 +523,16 @@ export async function updatePublicationAction(
     }
 
     const updatedDbPub = await prisma.$transaction(async (tx) => {
+      const owner = { organizationId: activeOrgId, userId: membership.userId };
+      const resolved = data.creativeInputs !== undefined ? await resolveCreativeInputs(tx, owner, data.creativeInputs, dbPub, data.postType) : null;
       const record = await tx.publication.update({
-        where: { id: publicationId, organizationId: activeOrgId },
+        where: { id: publicationId, organizationId: activeOrgId, updatedAt: dbPub.updatedAt },
         data: {
           clientId: data.clientId,
           clientName: canonicalClient.contactName || '',
           companyName: canonicalClient.companyName,
-          imageUrl: data.imageUrl,
-          images: data.images,
+          imageUrl: resolved ? resolved.images[0] : data.imageUrl,
+          images: resolved?.images ?? data.images,
           postType: data.postType,
           caption: data.caption,
           scheduledDate: data.scheduledDate,
@@ -555,17 +548,18 @@ export async function updatePublicationAction(
           imageMimeType: data.imageMimeType,
         }
       });
+      if (resolved) await saveCreativeInputs(tx, owner, publicationId, resolved);
 
       // Write audit log
       await tx.auditLog.create({
         data: {
           organizationId: activeOrgId,
-          action: auditAction(`PUBLICATION_UPDATED: ${data.companyName}`, membership),
+          action: auditAction(`PUBLICATION_UPDATED: ${canonicalClient.companyName}`, membership),
           userId: session.user.id,
           target: record.id
         }
       });
-      return record;
+      return resolved ? await tx.publication.findUniqueOrThrow({ where: { id: record.id }, include: { creatives: { select: publicationCreativeSelect } } }) : record;
     });
 
     return { success: true, data: mapDbPubToPub(updatedDbPub) };
@@ -612,7 +606,8 @@ export async function regeneratePublicationApprovalLinkAction(
           approvalToken: token,
           status: 'pending_approval',
           clientComments: null,
-        }
+        },
+        include: { creatives: { select: publicationCreativeSelect } },
       });
 
       // Write audit log

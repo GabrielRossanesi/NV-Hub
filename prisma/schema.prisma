@@ -145,6 +145,8 @@ model Organization {
   tasks       Task[]
   taskNotes   TaskNote[]
   publications Publication[]
+  publicationAssets PublicationAsset[]
+  publicationDrafts PublicationMediaDraft[]
   taskTemplates TaskTemplate[]
   financialTitles FinancialTitle[]
   services    CompanyService[]
@@ -701,11 +703,65 @@ model Publication {
 
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
+  creatives       PublicationMedia[]
 
+  @@unique([id, organizationId])
   @@index([organizationId])
   @@index([organizationId, status])
   @@index([approvalToken])
   @@index([organizationId, clientId, scheduledDate])
   @@map("publication")
+}
+
+model PublicationAsset {
+  organizationId String
+  hash           String
+  content        Bytes
+  bytes          Int
+  width          Int
+  height         Int
+  createdAt      DateTime @default(now())
+  touchedAt      DateTime @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  media          PublicationMedia[]
+  drafts         PublicationMediaDraft[]
+
+  @@id([organizationId, hash])
+  @@index([organizationId, touchedAt])
+  @@map("publication_asset")
+}
+
+model PublicationMedia {
+  publicationId  String
+  organizationId String
+  position       Int
+  assetHash      String
+  source         String
+  name           String?
+  originalBytes  Int?
+  publication    Publication @relation(fields: [publicationId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  asset          PublicationAsset @relation(fields: [organizationId, assetHash], references: [organizationId, hash], onDelete: NoAction)
+
+  @@id([publicationId, position])
+  @@index([organizationId, assetHash])
+  @@map("publication_media")
+}
+
+model PublicationMediaDraft {
+  id             String @id @default(uuid())
+  organizationId String
+  userId         String
+  assetHash      String
+  source         String
+  originalUrl    String?
+  name           String?
+  originalBytes  Int?
+  expiresAt      DateTime
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  asset          PublicationAsset @relation(fields: [organizationId, assetHash], references: [organizationId, hash], onDelete: NoAction)
+
+  @@index([organizationId, assetHash])
+  @@index([organizationId, expiresAt])
+  @@map("publication_media_draft")
 }
 

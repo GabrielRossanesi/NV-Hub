@@ -14,6 +14,7 @@ const { PGLiteSocketServer } = requireFromLab('@electric-sql/pglite-socket');
 const { PrismaClient } = await import('@prisma/client');
 const { hashPassword } = await import('better-auth/crypto');
 const db = new PGlite();
+const publications = process.argv.includes('--publications');
 let prisma, socket;
 
 try {
@@ -28,9 +29,10 @@ try {
   const privileges = await db.query("SELECT has_table_privilege('anon', 'client_portal_access', 'SELECT') AS anon, has_table_privilege('authenticated', 'client_portal_report', 'SELECT') AS external, has_table_privilege('nvhub_runtime', 'client_portal_access', 'UPDATE') AS runtime");
   assert.deepEqual(privileges.rows[0], { anon: false, external: false, runtime: true });
 
-  socket = new PGLiteSocketServer({ db, host: '127.0.0.1', port: 0, maxConnections: 10 });
+  socket = new PGLiteSocketServer({ db, host: '127.0.0.1', port: publications ? 3212 : 0, maxConnections: 10 });
   await socket.start();
-  const databaseUrl = `postgresql://postgres:synthetic@${socket.getServerConn()}/postgres?schema=public&pgbouncer=true&statement_cache_size=0&connection_limit=1`;
+  const connectionOptions = publications ? 'sslmode=disable' : 'pgbouncer=true&statement_cache_size=0';
+  const databaseUrl = `postgresql://postgres:synthetic@${socket.getServerConn()}/postgres?schema=public&${connectionOptions}&connection_limit=1`;
   prisma = new PrismaClient({ datasourceUrl: databaseUrl });
   await prisma.organization.createMany({ data: [{ id: 'portal-org-a', name: 'Agência Sintética', slug: 'portal-qa-a', planId: 'pro' }, { id: 'portal-org-b', name: 'Outra Agência Sintética', slug: 'portal-qa-b', planId: 'pro' }] });
   await prisma.client.createMany({ data: [
@@ -76,7 +78,10 @@ try {
   assert.equal((await prisma.capturedLead.findMany({ where: { organizationId: 'portal-org-a', clientId: 'portal-client-a' }, select: { id: true } })).map(row => row.id).join(), 'portal-lead-a');
   console.log('All migrations, portal foreign keys, Data API grants and synthetic tenant fixtures verified in disposable PGlite.');
 
-  if (process.argv.includes('--serve')) {
+  if (publications) {
+    const { testConnectedPublications } = await import('./test-publications-lab.mjs');
+    await testConnectedPublications(prisma, databaseUrl, credential);
+  } else if (process.argv.includes('--serve')) {
     const locator = process.env.NVHUB_PORTAL_TEST_LOCATOR;
     if (!locator) throw new Error('Defina o caminho temporário em NVHUB_PORTAL_TEST_LOCATOR.');
     const { writeFile } = await import('node:fs/promises');

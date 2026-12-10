@@ -1,14 +1,17 @@
 import { loadPortalAccess } from '../../../../../../../lib/portal-access';
 import { portalPublications, publicationMedia } from '../../../../../../../lib/portal-data';
 import prisma from '../../../../../../../lib/prisma';
+import { publicationImageResponse } from '../../../../../../../lib/publication-media-store';
 
 const headers = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' };
 
-export async function GET(_request: Request, { params }: { params: Promise<{ accessId: string; publicationId: string; index: string }> }) {
+export async function GET(request: Request, { params }: { params: Promise<{ accessId: string; publicationId: string; index: string }> }) {
   const { accessId, publicationId, index } = await params;
   const result = await loadPortalAccess(accessId, 'social');
   if (result.kind !== 'allowed' || !/^\d{1,2}$/.test(index)) return new Response(null, { status: 404, headers });
-  const row = await prisma.publication.findFirst({ where: { ...portalPublications(result.access), id: publicationId }, select: { imageUrl: true, images: true } });
+  const row = await prisma.publication.findFirst({ where: { ...portalPublications(result.access), id: publicationId }, select: { imageUrl: true, images: true,
+    creatives: { where: { position: Number(index) }, select: { position: true, asset: { select: { content: true } } } } } });
+  if (row?.creatives[0]) return publicationImageResponse(request, row.creatives[0].asset.content, 'image/webp', true);
   const url = row && publicationMedia(row).find(item => item.index === Number(index))?.url;
   const media = url && /^data:(image\/(?:jpeg|png|webp));base64,([a-z0-9+/=]+)$/i.exec(url);
   if (!media) return new Response(null, { status: 404, headers });

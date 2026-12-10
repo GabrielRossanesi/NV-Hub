@@ -169,7 +169,7 @@ async function moduleUrl(path) {
     const specifier = match[1];
     if (specifier === 'crypto' || specifier.startsWith('node:')) continue;
     const dependency = specifier.startsWith('.') ? resolve(dirname(path), `${specifier}.ts`) : specifier;
-    const url = await moduleUrl(dependency);
+    const url = !specifier.startsWith('.') && !mocks.has(dependency) ? import.meta.resolve(specifier) : await moduleUrl(dependency);
     outputText = outputText.replaceAll(`'${specifier}'`, JSON.stringify(url)).replaceAll(`"${specifier}"`, JSON.stringify(url));
   }
   const url = asUrl(outputText);

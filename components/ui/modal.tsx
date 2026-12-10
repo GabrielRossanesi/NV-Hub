@@ -15,7 +15,7 @@ interface ModalProps {
   description?: string;
   children: React.ReactNode;
   footer?: React.ReactNode;
-  size?: 'sm' | 'md' | 'lg' | 'xl';
+  size?: 'sm' | 'md' | 'lg' | 'xl' | 'wide';
 }
 
 export function Modal({ isOpen, onClose, title, description, children, footer, size = 'md' }: ModalProps) {
@@ -87,6 +87,7 @@ export function Modal({ isOpen, onClose, title, description, children, footer, s
     md: 'max-w-lg',
     lg: 'max-w-2xl',
     xl: 'max-w-4xl',
+    wide: 'max-w-[72rem]',
   };
 
   return createPortal(
@@ -125,7 +126,7 @@ export function Modal({ isOpen, onClose, title, description, children, footer, s
         </div>
 
         {/* Content */}
-        <div className="nv-modal-content min-h-0 max-h-[70vh] overflow-y-auto pr-1 modal-scrollbar">
+        <div className={`nv-modal-content min-h-0 overflow-y-auto pr-1 modal-scrollbar ${size !== 'wide' ? 'max-h-[70vh]' : ''}`}>
           {children}
         </div>
         {footer && <div className="mt-3 flex shrink-0 flex-wrap justify-end gap-2 border-t border-border pt-3">{footer}</div>}

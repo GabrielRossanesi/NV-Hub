@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import Button from '../../components/ui/button';
 import Input from '../../components/ui/input';
 import Textarea from '../../components/ui/textarea';
+import PublicationCreative from '../../components/ui/publication-creative';
 import { civilDate } from '../../lib/civil-date';
 import { formatDateBR } from '../../lib/date';
 import type { PortalAccess } from '../../lib/portal-access';
@@ -16,7 +17,8 @@ import { PortalForm } from './portal-forms';
 import { PortalEmpty, PortalPager, PortalTitle } from './portal-ui';
 
 const labels: Record<string, string> = { pending_approval: 'Aguardando aprovação', approved: 'Aprovada', changes_requested: 'Ajustes solicitados', scheduled: 'Programada', in_production: 'Em produção', posted: 'Publicada', published: 'Publicada' };
-const networks: Record<string, string> = { instagram: 'Instagram', facebook: 'Facebook', linkedin: 'LinkedIn', tiktok: 'TikTok', google_business: 'Perfil da Empresa no Google', other: 'Outra rede' };
+import { publicationChannels } from '../../lib/publication-media';
+const networks: Record<string, string> = publicationChannels;
 type Query = Record<string, string | string[] | undefined>;
 const pageSize = 28;
 
@@ -71,19 +73,18 @@ export async function PortalSocialList({ access, query }: { access: PortalAccess
 
 export async function PortalPublicationDetail({ access, id }: { access: PortalAccess; id: string }) {
   const row = await prisma.publication.findFirst({ where: { ...portalPublications(access), id }, select: { id: true, caption: true, scheduledDate: true, status: true,
-    platform: true, imageUrl: true, images: true, clientComments: true } });
+    platform: true, imageUrl: true, images: true, clientComments: true, creatives: { select: { position: true } } } });
   if (!row) notFound();
   const history = await prisma.auditLog.findMany({ where: { organizationId: access.organizationId, target: id, OR: [
     { action: { startsWith: 'PUBLIC_APPROVAL_' } }, { action: { startsWith: 'CLIENT_PORTAL_PUBLICATION_' }, details: { path: ['clientId'], equals: access.clientId } },
   ] }, orderBy: { createdAt: 'desc' }, take: 30, select: { id: true, action: true, createdAt: true, details: true } });
   return <><PortalTitle title="Detalhes da publicação"><Link className="text-sm font-semibold text-primary hover:underline" href={portalPath(access.id, 'social')}>Voltar às publicações</Link></PortalTitle>
     <section className="portal-card space-y-4"><p className="text-sm text-foreground-muted">{formatDateBR(row.scheduledDate)} · {networks[row.platform] || row.platform} · {labels[row.status]}</p>
-      <div className="grid gap-3 sm:grid-cols-2">{publicationMedia(row).map((media, index) => media.type === 'video' ?
-        // Captions belong to the source asset. The publication legend remains available below.
-        <video key={media.index} controls preload="none" className="max-h-80 w-full rounded bg-surface-subtle" src={media.url} /> :
-        // eslint-disable-next-line @next/next/no-img-element
-        <img key={media.index} className="max-h-80 w-full rounded bg-surface-subtle object-contain" loading="lazy" alt={`Mídia ${index + 1} da publicação`} referrerPolicy="no-referrer"
-          src={media.url.startsWith('data:') ? `/api/portal/${encodeURIComponent(access.id)}/media/${encodeURIComponent(id)}/${media.index}` : media.url} />)}</div>
+      <div className="grid gap-3 sm:grid-cols-2">{publicationMedia(row).map(media => <div key={media.index} className="h-56 rounded bg-surface-subtle sm:h-80">
+        <PublicationCreative play alt={`Mídia ${media.index + 1} da publicação`}
+          src={media.stored || media.url.startsWith('data:') ? `/api/portal/${encodeURIComponent(access.id)}/media/${encodeURIComponent(id)}/${media.index}` : media.url}
+          fallback={media.stored ? media.url : undefined} />
+      </div>)}</div>
       <p className="whitespace-pre-wrap break-words text-sm">{row.caption}</p>
       {row.clientComments && <blockquote className="rounded bg-surface-subtle p-3 text-sm">{row.clientComments}</blockquote>}
     </section>

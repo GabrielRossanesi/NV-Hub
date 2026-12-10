@@ -1,0 +1,138 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { join, resolve } from 'node:path';
+import { mkdir } from 'node:fs/promises';
+import { PrismaClient } from '@prisma/client';
+import sharp from 'sharp';
+
+// Connect only to the disposable portal fixtures and their local HTTP server.
+const origin = process.env.NVHUB_PUBLICATIONS_TEST_ORIGIN;
+const database = process.env.NVHUB_PUBLICATIONS_TEST_DATABASE_URL;
+const libraries = process.env.NVHUB_PUBLICATIONS_TEST_LIBS;
+const executablePath = process.env.NVHUB_PUBLICATIONS_TEST_BROWSER;
+const evidence = process.env.NVHUB_PUBLICATIONS_TEST_EVIDENCE;
+if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin || '') || !database || new URL(database).hostname !== '127.0.0.1' || !libraries || !executablePath) {
+  throw new Error('Informe o servidor, o banco de testes em loopback e os caminhos do Playwright e do navegador.');
+}
+
+const db = globalThis.prisma ?? new PrismaClient({ datasourceUrl: database });
+const { chromium } = createRequire(resolve(libraries, '..', 'package.json'))('playwright-core');
+const password = 'Local-Portal-Synthetic-Only-2026';
+const originalUrl = 'https://www.gstatic.com/webp/gallery/1.jpg';
+const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+const caption = `Publicação conectada QA ${Date.now()}`;
+let browser;
+
+async function context() {
+  const result = await browser.newContext({ viewport: { width: 1366, height: 768 } });
+  result.setDefaultTimeout(45_000);
+  // The browser cannot fetch any external asset. A working remote preview
+  // therefore proves that the app is delivering its own stored file.
+  await result.route('**/*', route => route.request().url().startsWith(`${origin}/`) ? route.continue() : route.abort());
+  return result;
+}
+
+async function login(current, email, path = '/login') {
+  const page = await current.newPage();
+  await page.goto(origin + path);
+  await page.getByLabel('E-mail', { exact: true }).fill(email);
+  await page.getByLabel('Senha', { exact: true }).fill(password);
+  await page.getByRole('button', { name: /^Entrar/ }).click();
+  await page.waitForURL(url => url.pathname !== path);
+  return page;
+}
+
+async function mediaResponse(current, path) {
+  const response = await current.request.get(new URL(path, origin).href, { maxRedirects: 0 });
+  assert.equal(response.status(), 200);
+  assert.equal(response.headers()['content-type'], 'image/webp');
+  return response;
+}
+
+try {
+  assert.equal(await db.organization.count({ where: { id: { in: ['portal-org-a', 'portal-org-b'] } } }), 2);
+  browser = await chromium.launch({ executablePath, headless: true });
+  const agency = await context();
+  const panel = await login(agency, 'portal-agencia@example.invalid');
+  await panel.goto(`${origin}/publicacoes?nova=1&data=${today}`);
+  const dialog = panel.getByRole('dialog');
+  await dialog.getByLabel('Cliente', { exact: true }).selectOption('portal-client-a');
+  await dialog.getByLabel('Tipo de publicação').selectOption('carousel');
+  await dialog.getByLabel('Legenda', { exact: true }).fill(caption);
+  await dialog.getByRole('button', { name: 'YouTube Shorts', exact: true }).click();
+  await dialog.getByRole('button', { name: 'URL externa', exact: true }).click();
+  await dialog.getByLabel('URL da mídia', { exact: true }).fill(originalUrl);
+  await dialog.getByRole('button', { name: 'Adicionar URL', exact: true }).click();
+  await dialog.getByText('1. Imagem externa', { exact: true }).waitFor();
+  const bytes = await sharp({ create: { width: 600, height: 800, channels: 4, background: '#875719ab' } }).png().toBuffer();
+  await dialog.getByRole('button', { name: 'Upload local', exact: true }).click();
+  await dialog.locator('input[type=file]').setInputFiles({ name: 'transparencia.png', mimeType: 'image/png', buffer: bytes });
+  await dialog.getByText('2. transparencia.webp', { exact: true }).waitFor();
+  await dialog.getByRole('button', { name: 'Cadastrar publicação', exact: true }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  const saved = await db.publication.findFirstOrThrow({ where: { organizationId: 'portal-org-a', caption },
+    include: { creatives: { orderBy: { position: 'asc' } } } });
+  assert.deepEqual(saved.images, [originalUrl, '']);
+  assert.deepEqual(saved.creatives.map(item => item.source), ['external_url', 'upload']);
+  const recovered = await db.publicationMedia.findFirst({ where: { publicationId: 'pub-capture-legacy', organizationId: 'portal-org-a' } });
+  if (recovered) assert.equal(recovered.assetHash, saved.creatives[0].assetHash);
+  const panelMedia = `/api/publications/media/${saved.id}/0`;
+  const optimized = await mediaResponse(agency, panelMedia);
+  const cached = await agency.request.get(origin + panelMedia, { headers: { 'If-None-Match': optimized.headers().etag } });
+  assert.equal(cached.status(), 304);
+  const card = panel.locator('article').filter({ hasText: caption });
+  await card.locator(`img[src="${panelMedia}"]`).waitFor({ state: 'visible' });
+  if (evidence) {
+    await mkdir(evidence, { recursive: true });
+    await panel.addStyleTag({ content: 'nextjs-portal {display:none!important}' });
+    await panel.screenshot({ path: join(evidence, 'depois-painel-captura-externa.png'), animations: 'disabled' });
+  }
+
+  const other = await context();
+  await login(other, 'publicacoes-b@example.invalid');
+  assert.equal((await other.request.get(origin + panelMedia)).status(), 404);
+  await other.close();
+
+  await card.locator('summary').click();
+  const approvalLink = await card.getByRole('link', { name: 'Abrir link', exact: true }).getAttribute('href');
+  const publicContext = await context();
+  const approval = await publicContext.newPage();
+  await approval.goto(new URL(approvalLink, origin).href);
+  await approval.getByRole('button', { name: 'Solicitar Ajustes', exact: true }).click();
+  const signed = await approval.locator('img[src^="/api/publication-preview/"]').first().getAttribute('src');
+  await mediaResponse(publicContext, signed);
+  await approval.getByLabel('Quais alterações são necessárias?').fill('Revisão sintética.');
+  await approval.getByRole('button', { name: 'Enviar Solicitação', exact: true }).click();
+  await approval.getByRole('heading', { name: 'Ajustes Solicitados', exact: true }).waitFor();
+
+  const portal = await context();
+  const customer = await login(portal, 'portal-alfa@example.invalid', '/portal/entrar');
+  await customer.goto(`${origin}/portal/area/portal-access-a/social/${saved.id}`);
+  await customer.getByRole('heading', { name: 'Detalhes da publicação', exact: true }).waitFor();
+  await mediaResponse(portal, `/api/portal/portal-access-a/media/${saved.id}/0`);
+  assert.equal((await portal.request.get(`${origin}/api/portal/portal-access-b/media/${saved.id}/0`)).status(), 404);
+
+  await panel.goto(`${origin}/publicacoes?publicacao=${saved.id}`);
+  await card.getByRole('button', { name: 'Editar', exact: true }).click();
+  await dialog.getByLabel('Legenda', { exact: true }).fill(caption + ' editada');
+  await dialog.getByRole('button', { name: 'Salvar alterações', exact: true }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  assert.equal((await publicContext.request.get(new URL(signed, origin).href)).status(), 404);
+  const edited = await db.publication.findUniqueOrThrow({ where: { id: saved.id }, include: { creatives: true } });
+  assert.equal(edited.status, 'pending_approval');
+  assert.equal(edited.creatives.length, 2);
+  assert.equal(await db.publicationMediaDraft.count({ where: { organizationId: 'portal-org-a', userId: 'portal-admin' } }), 0);
+  await customer.reload();
+  await customer.getByRole('button', { name: 'Aprovar', exact: true }).click();
+  await customer.getByText('Aprovação registrada', { exact: true }).waitFor();
+  assert.equal((await db.publication.findUniqueOrThrow({ where: { id: saved.id } })).status, 'approved');
+  await panel.goto(origin + '/tarefas');
+  await panel.getByRole('button', { name: new RegExp(caption) }).first().click();
+  const planner = panel.getByRole('dialog', { name: 'Detalhes da publicação' });
+  await planner.getByRole('link', { name: 'Gerenciar publicação', exact: true }).waitFor();
+  await planner.locator(`img[src="${panelMedia}"]`).waitFor({ state: 'visible' });
+  console.log('Autenticação, captura externa, mídia persistida, isolamento, cache, ajuste público, revogação, portal e planner passaram no laboratório.');
+} finally {
+  await browser?.close();
+  await db.$disconnect();
+}

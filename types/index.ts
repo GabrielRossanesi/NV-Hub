@@ -26,6 +26,7 @@ export interface Client {
   organizationId: string; // SaaS Tenant Isolation
   name: string;
   companyName: string;
+  logoUrl?: string;
   cnpj: string;
   phone: string;
   email: string;
@@ -158,6 +159,8 @@ export type PublicationStatus =
   | 'archived';
 
 export interface Publication {
+  creatives?: import('../lib/publication-media').PublicationCreative[];
+  updatedAt?: string;
   id: string;
   organizationId: string; // SaaS Tenant Isolation
   clientId: string;
@@ -184,7 +187,7 @@ export interface Publication {
   imageFileName?: string;
   imageMimeType?: string;
   imageSize?: number;
-  platform?: 'instagram' | 'facebook' | 'linkedin' | 'tiktok' | 'google_business' | 'other';
+  platform?: import('../lib/publication-media').PublicationChannel;
   postType?: 'single_image' | 'carousel';
   images?: string[];
   archivedAt?: string;
@@ -215,7 +218,7 @@ export interface PublicApprovalPublication {
   clientFeedback?: string;
   approvedAt?: string;
   changesRequestedAt?: string;
-  platform?: 'instagram' | 'facebook' | 'linkedin' | 'tiktok' | 'google_business' | 'other';
+  platform?: import('../lib/publication-media').PublicationChannel;
   postType?: 'single_image' | 'carousel';
   images?: string[];
   imageUrl?: string;

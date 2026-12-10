@@ -13,6 +13,8 @@ import Select from './select';
 import StatusBadge from './status-badge';
 import EmptyState from './empty-state';
 import Modal from './modal';
+import PublicationCreative from './publication-creative';
+import { browserPublicationUrl, publicationChannels } from '../../lib/publication-media';
 
 type Period = 'day' | 'week' | 'month';
 type Scope = 'day' | 'overdue' | 'undated';
@@ -27,7 +29,7 @@ interface PlannerProps {
 }
 
 const focusStyle = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/50';
-const channelNames: Record<string, string> = { instagram: 'Instagram', facebook: 'Facebook', linkedin: 'LinkedIn', tiktok: 'TikTok', google_business: 'Google Business', other: 'Outro' };
+const channelNames: Record<string, string> = publicationChannels;
 const friendlyDate = (key: string, options: Intl.DateTimeFormatOptions) => dateFromKey(key).toLocaleDateString('pt-BR', options);
 
 export default function OperationalPlanner({ tasks, publications, publicationsEnabled, clients, members, onOpenTask, onCreateTask }: PlannerProps) {
@@ -42,7 +44,6 @@ export default function OperationalPlanner({ tasks, publications, publicationsEn
   const [showDone, setShowDone] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [selectedPublicationId, setSelectedPublicationId] = useState<string | null>(null);
-  const [brokenPreviewId, setBrokenPreviewId] = useState<string | null>(null);
   const today = dateKey(new Date());
   const items = useMemo(() => plannerItems(tasks, publicationsEnabled ? publications : []), [tasks, publications, publicationsEnabled]);
   const filtersActive = !!search || kind !== 'all' || client !== 'all' || responsible !== 'all' || showDone;
@@ -183,11 +184,10 @@ export default function OperationalPlanner({ tasks, publications, publicationsEn
       <Modal isOpen={!!selectedPub} onClose={() => setSelectedPublicationId(null)} title="Detalhes da publicação" description={selectedPub?.companyName || selectedPub?.clientName} size="lg">
         {selectedPub && <div className="space-y-4">
           <div className="flex flex-wrap items-center gap-2"><StatusBadge type="publication" status={selectedPub.status} /><span className="text-caption text-foreground-muted">{plannerDate(selectedPub.scheduledDate) ? friendlyDate(plannerDate(selectedPub.scheduledDate), { day: 'numeric', month: 'long', year: 'numeric' }) : 'Sem data'} · {selectedPub.responsibleUser || 'Sem responsável'}</span></div>
-          {selectedPub.imageUrl && brokenPreviewId !== selectedPub.id && <div className="flex max-h-72 justify-center overflow-hidden rounded-md bg-surface-subtle">
-            {/* Publications can contain user uploads and external URLs outside the Next image allowlist. */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={selectedPub.images?.[0] || selectedPub.imageUrl} alt={`Prévia da publicação de ${selectedPub.companyName || selectedPub.clientName}`} onError={() => setBrokenPreviewId(selectedPub.id)} className="max-h-72 max-w-full object-contain" />
-          </div>}
+          <div className="h-64 overflow-hidden rounded-md bg-surface-subtle">
+            <PublicationCreative src={selectedPub.images?.[0] || selectedPub.imageUrl} fallback={browserPublicationUrl(selectedPub.creatives?.[0]?.originalUrl)}
+              alt={`Prévia da publicação de ${selectedPub.companyName || selectedPub.clientName}`} />
+          </div>
           <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground-secondary">{selectedPub.caption || 'Nenhuma legenda adicionada.'}</p>
           {selectedPub.clientFeedback && <div className="rounded-md bg-warning-subtle p-3"><p className="mb-1 text-label font-medium text-warning">Ajustes solicitados pelo cliente</p><p className="whitespace-pre-wrap text-body-small text-foreground-secondary">{selectedPub.clientFeedback}</p></div>}
           <div className="flex flex-wrap items-center justify-end gap-3 border-t border-border pt-4"><Button variant="ghost" onClick={() => setSelectedPublicationId(null)}>Fechar</Button><Link href={`/publicacoes?publicacao=${encodeURIComponent(selectedPub.id)}`} className={`inline-flex min-h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-hover ${focusStyle}`}>Gerenciar publicação<ArrowUpRight className="h-4 w-4" aria-hidden="true" /></Link></div>

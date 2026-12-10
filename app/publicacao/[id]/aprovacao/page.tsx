@@ -29,6 +29,8 @@ import {
 } from '../../../publicacoes/actions';
 import type { PublicApprovalPublication } from '../../../../types';
 import { formatDateBR } from '../../../../lib/date';
+import { isPublicationVideo, publicationChannels, type PublicationChannel } from '../../../../lib/publication-media';
+import PublicationCreative from '../../../../components/ui/publication-creative';
 
 // Custom Brand Icons to avoid missing lucide-react exports
 function InstagramIcon({ className }: { className?: string }) {
@@ -452,7 +454,7 @@ function ApprovalContent() {
     if (!images || images.length === 0) return;
 
     const preloadImage = (url: string) => {
-      if (!url || loadedImagesRef.current[url]) return;
+      if (!url || isPublicationVideo(url) || loadedImagesRef.current[url]) return;
       
       const img = new Image();
       img.src = url;
@@ -480,20 +482,6 @@ function ApprovalContent() {
       preloadImage(images[carouselIndex - 1]);
     }
 
-    // 4. Preload remaining images asynchronously (non-blocking)
-    const remainingUrls = images.filter((url, index) => 
-      index !== carouselIndex && 
-      index !== carouselIndex + 1 && 
-      index !== carouselIndex - 1
-    );
-
-    if (remainingUrls.length > 0) {
-      const timer = setTimeout(() => {
-        remainingUrls.forEach(url => preloadImage(url));
-      }, 300);
-
-      return () => clearTimeout(timer);
-    }
   }, [images, carouselIndex]);
 
   useEffect(() => {
@@ -760,7 +748,7 @@ function ApprovalContent() {
                   {channels.map((chan) => (
                     <div key={chan} className="flex items-center gap-1 bg-background border border-border/40 px-2 py-0.5 rounded-full text-[10px] font-semibold text-foreground uppercase shrink-0">
                       <PlatformIcon platform={chan} />
-                      <span>{chan === 'google_business' ? 'Google' : chan}</span>
+                      <span>{publicationChannels[chan as PublicationChannel] || chan}</span>
                     </div>
                   ))}
                 </div>
@@ -784,10 +772,14 @@ function ApprovalContent() {
                     >
                       {images.map((imgUrl, idx) => (
                         <div 
-                          key={imgUrl} 
+                          key={idx}
                           className="relative h-full min-w-full shrink-0 basis-full flex items-center justify-center bg-zinc-50"
                         >
-                          {brokenImages[imgUrl] ? (
+                          {isPublicationVideo(imgUrl) ? (
+                            <PublicationCreative src={imgUrl} alt={`Vídeo ${idx + 1} da publicação`} />
+                          ) : !imgUrl ? (
+                            <PublicationCreative />
+                          ) : brokenImages[imgUrl] ? (
                             <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-card text-muted-foreground gap-2 select-none animate-in fade-in duration-200">
                               <AlertCircle className="h-8 w-8 text-warning shrink-0" />
                               <span className="text-sm font-bold text-foreground">Imagem não carregada</span>
@@ -801,7 +793,7 @@ function ApprovalContent() {
                                 className="text-xs text-primary font-bold hover:underline mt-1 cursor-pointer flex items-center gap-0.5"
                                 onClick={(e) => e.stopPropagation()}
                               >
-                                Abrir link original <ExternalLink className="h-3 w-3" />
+                                Abrir mídia <ExternalLink className="h-3 w-3" />
                               </a>
                             </div>
                           ) : (
@@ -817,7 +809,8 @@ function ApprovalContent() {
                               {/* eslint-disable-next-line @next/next/no-img-element */}
                               <img 
                                 src={imgUrl} 
-                                alt={`Post preview creative ${idx + 1}`} 
+                                alt={`Criativo ${idx + 1} da publicação`}
+                                loading={idx === carouselIndex ? 'eager' : 'lazy'}
                                 className={`object-contain w-full h-full max-h-full max-w-full select-none transition-opacity duration-300 ${
                                   loadedImages[imgUrl] ? 'opacity-100' : 'opacity-0'
                                 }`}
@@ -1067,10 +1060,16 @@ function ApprovalContent() {
               >
                 {images.map((imgUrl, idx) => (
                   <div 
-                    key={imgUrl} 
+                    key={idx}
                     className="relative h-full min-w-full shrink-0 basis-full flex items-center justify-center bg-black/0"
                   >
-                    {brokenImages[imgUrl] ? (
+                    {isPublicationVideo(imgUrl) ? (
+                      <div onClick={event => event.stopPropagation()} className="h-full w-full">
+                        <PublicationCreative src={imgUrl} play={idx === modalIndex} alt={`Vídeo ${idx + 1} da publicação`} />
+                      </div>
+                    ) : !imgUrl ? (
+                      <PublicationCreative />
+                    ) : brokenImages[imgUrl] ? (
                       <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-card text-muted-foreground gap-2 select-none animate-in fade-in duration-200 max-w-md mx-auto rounded-xl border border-border/40">
                         <AlertCircle className="h-8 w-8 text-warning shrink-0" />
                         <span className="text-sm font-bold text-foreground">Imagem não carregada</span>
@@ -1092,7 +1091,8 @@ function ApprovalContent() {
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img 
                           src={imgUrl} 
-                          alt={`Post full preview ${idx + 1}`}
+                          alt={`Criativo ${idx + 1} em tamanho ampliado`}
+                          loading={idx === modalIndex ? 'eager' : 'lazy'}
                           className={`max-w-full max-h-full object-contain rounded-xs select-none transition-opacity duration-300 shadow-2xl ${
                             loadedImages[imgUrl] ? 'opacity-100' : 'opacity-0'
                           }`}
