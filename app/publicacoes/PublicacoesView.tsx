@@ -58,6 +58,7 @@ interface PublicacoesViewProps {
   onCreate: (payload: PublicationFormPayload) => Promise<PublicationActionResult>;
   onUpdate: (id: string, payload: PublicationFormPayload) => Promise<PublicationActionResult>;
   onArchive: (id: string) => Promise<PublicationActionResult>;
+  onArchiveMany: (ids: string[]) => Promise<{ success: boolean; archivedIds?: string[]; error?: string }>;
   onRestore: (id: string) => Promise<PublicationActionResult>;
   onRegenerateLink: (id: string) => Promise<PublicationActionResult>;
 }
@@ -90,8 +91,9 @@ function publicationMedia(item: Publication, index = 0) {
   return { src: source?.url || (item.images?.length ? item.images[index] : item.imageUrl), fallback: browserPublicationUrl(source?.originalUrl) };
 }
 
-function PublicationCard({ item, client, layout, canWrite, priority, now, pending, onOpen, onEdit, onArchive, onRestore, onLink }: {
+function PublicationCard({ item, client, layout, canWrite, priority, now, pending, selecting, selected, selectionDisabled, onSelect, onOpen, onEdit, onArchive, onRestore, onLink }: {
   item: Publication; client?: Client; layout: string; canWrite: boolean; priority: boolean; now: number; pending: boolean;
+  selecting: boolean; selected: boolean; selectionDisabled: boolean; onSelect: () => void;
   onOpen: () => void; onEdit: (index?: number) => void; onArchive: () => void; onRestore: () => void; onLink: () => void;
 }) {
   const archived = isArchived(item);
@@ -126,7 +128,12 @@ function PublicationCard({ item, client, layout, canWrite, priority, now, pendin
     } catch { notify.error('Não foi possível copiar o link. Use Abrir link.'); }
   };
 
-  return <article className={`pub-card relative min-w-0 rounded-lg border border-border bg-surface ${layout === 'list' ? 'pub-card-list' : ''}`}>
+  return <article className={`pub-card relative min-w-0 rounded-lg border border-border bg-surface ${selected ? 'pub-card-selected' : ''} ${layout === 'list' ? 'pub-card-list' : ''}`}>
+    {selecting && !archived && <label className="absolute left-2 top-2 z-10 grid size-10 cursor-pointer place-items-center rounded-md border border-border bg-surface">
+      <input type="checkbox" checked={selected} disabled={selectionDisabled} onChange={onSelect}
+        className="size-5 accent-primary" />
+      <span className="sr-only">Selecionar publicação de {title}: {item.caption || 'Sem legenda'}</span>
+    </label>}
     <div className="pub-cover relative isolate overflow-hidden bg-surface-subtle">
       <button type="button" aria-label={`Ampliar criativo de ${title}`} onClick={onOpen}
         className="pub-cover-button block h-full w-full overflow-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary">
@@ -190,7 +197,7 @@ function PublicationCard({ item, client, layout, canWrite, priority, now, pendin
 }
 
 export default function PublicacoesView({ savedViews, defaultView, initialPublications, clients, members, prepare,
-  onCreate, onUpdate, onArchive, onRestore, onRegenerateLink, plannerIntent, plannerEnabled }: PublicacoesViewProps) {
+  onCreate, onUpdate, onArchive, onArchiveMany, onRestore, onRegenerateLink, plannerIntent, plannerEnabled }: PublicacoesViewProps) {
   const [publications, setPublications] = useState(initialPublications);
   const [previousInitial, setPreviousInitial] = useState(initialPublications);
   if (previousInitial !== initialPublications) {
@@ -203,6 +210,9 @@ export default function PublicacoesView({ savedViews, defaultView, initialPublic
   const [limit, setLimit] = useState(batchSize);
   const [editor, setEditor] = useState<{ item?: Publication; recoverIndex?: number } | null>(plannerIntent?.create ? {} : null);
   const [archive, setArchive] = useState<Publication | null>(null);
+  const [selecting, setSelecting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [confirmBulk, setConfirmBulk] = useState(false);
   const [viewer, setViewer] = useState<{ item: Publication; index: number } | null>(null);
   const [pending, setPending] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -218,7 +228,10 @@ export default function PublicacoesView({ savedViews, defaultView, initialPublic
     && (filters.person === 'all' || item.responsibleUser === filters.person)
     && [item.companyName, item.clientName, item.caption].some(value => value.toLocaleLowerCase('pt-BR').includes(filters.search.trim().toLocaleLowerCase('pt-BR'))));
   const filtered = matching.filter(item => focused || matchesStatus(item, filters.status));
-  const applyFilters = (next: ViewFilters) => { setFilters(next); setLimit(batchSize); setFocused(''); };
+  const selectable = filtered.filter(item => !isArchived(item));
+  const selected = selectable.filter(item => selectedIds.includes(item.id));
+  const clearSelection = () => { setSelectedIds([]); setSelecting(false); };
+  const applyFilters = (next: ViewFilters) => { setFilters(next); setLimit(batchSize); setFocused(''); clearSelection(); };
   const update = (result: Publication) => setPublications(items => items.map(item => item.id === result.id ? result : item));
   const closeEditor = () => {
     setEditor(null);
@@ -257,6 +270,24 @@ export default function PublicacoesView({ savedViews, defaultView, initialPublic
     return result;
   };
 
+  const archiveMany = async () => {
+    if (pending || !selected.length) return;
+    setPending('bulk');
+    const ids = selected.map(item => item.id);
+    const finish = notify.saving();
+    try {
+      const result = await onArchiveMany(ids);
+      if (!result.success) { notify.error(result.error || 'Não foi possível arquivar as publicações.'); return; }
+      const archivedIds = result.archivedIds || ids;
+      setPublications(items => items.map(item => archivedIds.includes(item.id)
+        ? { ...item, status: 'archived', archivedAt: item.archivedAt || new Date().toISOString() } : item));
+      setConfirmBulk(false);
+      clearSelection();
+      notify.success(`${archivedIds.length} ${archivedIds.length === 1 ? 'publicação arquivada' : 'publicações arquivadas'}.`);
+    } catch { notify.error('Não foi possível arquivar as publicações. Tente novamente.'); }
+    finally { finish(); setPending(null); }
+  };
+
   const viewerTotal = viewer ? viewer.item.creatives?.length || viewer.item.images?.length || Number(!!viewer.item.imageUrl) : 0;
   return <div className="pub-page min-w-0 space-y-4">
     <PageHeader variant="operational" title="Controle de Publicações" description="Acompanhe criativos, aprovações e datas de postagem."
@@ -264,7 +295,7 @@ export default function PublicacoesView({ savedViews, defaultView, initialPublic
         {canWrite && <Button type="button" className="gap-2" onClick={() => setEditor({})}><Plus className="size-4" aria-hidden="true" />Nova publicação</Button>}</>} />
     {focused && <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-surface px-3 py-2">
       <p className="text-sm text-foreground-secondary">Publicação selecionada no planner</p>
-      <Button type="button" variant="ghost" size="sm" onClick={() => setFocused('')}>Ver todas</Button>
+      <Button type="button" variant="ghost" size="sm" onClick={() => { setFocused(''); clearSelection(); }}>Ver todas</Button>
     </div>}
     <section className="min-w-0 rounded-lg border border-border bg-surface" aria-label="Filtros de publicações">
       <div className="pub-toolbar flex min-w-0 flex-wrap items-center gap-2 px-3 py-3">
@@ -292,10 +323,22 @@ export default function PublicacoesView({ savedViews, defaultView, initialPublic
         </button>)}
       </div>
     </section>
+    {canWrite && selectable.length > 0 && <div className="flex flex-wrap items-center gap-2" aria-label="Ações em massa">
+      {!selecting ? <Button type="button" variant="outline" size="sm" disabled={!!pending} onClick={() => setSelecting(true)}>Selecionar publicações</Button> : <>
+        <span role="status" className="mr-auto text-sm tabular-nums text-foreground-secondary">{selected.length} selecionadas</span>
+        <Button type="button" variant="ghost" size="sm" disabled={!!pending} onClick={() => setSelectedIds(selectable.slice(0, 200).map(item => item.id))}>
+          {selectable.length > 200 ? 'Selecionar primeiras 200' : `Selecionar resultados (${selectable.length})`}
+        </Button>
+        <Button type="button" variant="ghost" size="sm" disabled={!!pending} onClick={clearSelection}>Cancelar seleção</Button>
+        <Button type="button" variant="danger" size="sm" disabled={!selected.length || !!pending} onClick={() => setConfirmBulk(true)}>Arquivar selecionadas</Button>
+      </>}
+    </div>}
     {filtered.length ? <>
       <div className={layout === 'grid' ? 'pub-grid grid gap-4' : 'grid gap-2'}>
         {filtered.slice(0, limit).map((item, index) => <PublicationCard key={`${item.id}:${item.updatedAt || ''}:${item.imageUrl}`} item={item}
           client={clients.find(client => client.id === item.clientId)} layout={layout} canWrite={canWrite} priority={index < 2} now={now} pending={pending === item.id}
+          selecting={selecting && canWrite} selected={selectedIds.includes(item.id)} selectionDisabled={!!pending || (!selectedIds.includes(item.id) && selected.length >= 200)}
+          onSelect={() => setSelectedIds(ids => ids.includes(item.id) ? ids.filter(id => id !== item.id) : [...ids, item.id])}
           onOpen={() => setViewer({ item, index: 0 })} onEdit={recoverIndex => setEditor({ item, recoverIndex })}
           onArchive={() => setArchive(item)} onRestore={() => void run(item, 'restore')} onLink={() => void run(item, 'link')} />)}
       </div>
@@ -314,6 +357,14 @@ export default function PublicacoesView({ savedViews, defaultView, initialPublic
       footer={<><Button type="button" variant="ghost" disabled={!!pending} onClick={() => setArchive(null)}>Cancelar</Button>
         <Button type="button" variant="danger" isLoading={pending === archive.id} onClick={() => void run(archive, 'archive')}>Arquivar</Button></>}>
       <p className="text-sm text-foreground-secondary">A publicação de {archive.companyName || archive.clientName} vai para a aba Arquivadas e o link de aprovação fica indisponível.</p>
+    </Modal>}
+    {confirmBulk && <Modal isOpen title="Arquivar publicações" onClose={() => { if (!pending) setConfirmBulk(false); }}
+      footer={<><Button type="button" variant="ghost" disabled={!!pending} onClick={() => setConfirmBulk(false)}>Cancelar</Button>
+        <Button type="button" variant="danger" isLoading={pending === 'bulk'} disabled={!selected.length} onClick={() => void archiveMany()}>Arquivar {selected.length} {selected.length === 1 ? 'publicação' : 'publicações'}</Button></>}>
+      <p className="text-sm text-foreground-secondary">{selected.length} {selected.length === 1 ? 'publicação vai' : 'publicações vão'} para a aba Arquivadas. Os links de aprovação ficarão indisponíveis. Você pode restaurar as publicações depois.</p>
+      <ul className="mt-4 max-h-56 space-y-2 overflow-y-auto text-sm text-foreground-secondary" aria-label="Publicações selecionadas">
+        {selected.map(item => <li key={item.id}><span className="font-medium">{item.companyName || item.clientName}</span><span className="ml-2">{item.caption.slice(0, 100) || 'Sem legenda'}</span></li>)}
+      </ul>
     </Modal>}
     {viewer && <Modal isOpen title={viewer.item.companyName || 'Publicação'} size="xl" onClose={() => setViewer(null)}
       footer={viewerTotal > 1 ? <div className="flex items-center gap-2" aria-label="Navegação do carrossel">

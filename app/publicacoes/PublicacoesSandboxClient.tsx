@@ -104,6 +104,10 @@ export default function PublicacoesSandboxClient({ plannerIntent }: { plannerInt
       onCreate={onCreate}
       onUpdate={onUpdate}
       onArchive={onArchive}
+      onArchiveMany={async ids => {
+        for (const id of ids) await onArchive(id);
+        return { success: true, archivedIds: ids };
+      }}
       onRestore={onRestore}
       onRegenerateLink={onRegenerateLink}
     />

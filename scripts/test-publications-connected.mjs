@@ -131,7 +131,39 @@ try {
   const planner = panel.getByRole('dialog', { name: 'Detalhes da publicação' });
   await planner.getByRole('link', { name: 'Gerenciar publicação', exact: true }).waitFor();
   await planner.locator(`img[src="${panelMedia}"]`).waitFor({ state: 'visible' });
-  console.log('Autenticação, captura externa, mídia persistida, isolamento, cache, ajuste público, revogação, portal e planner passaram no laboratório.');
+  const second = await db.publication.create({ data: { organizationId: 'portal-org-a', clientId: 'portal-client-a',
+    companyName: 'Cliente Alfa', caption: caption + ' segunda', scheduledDate: today, responsibleUser: '', platform: 'instagram' } });
+  await panel.goto(origin + '/publicacoes');
+  const search = panel.getByRole('searchbox', { name: 'Buscar publicações' });
+  await search.fill(caption);
+  await panel.getByRole('button', { name: 'Selecionar publicações', exact: true }).click();
+  await panel.getByRole('button', { name: 'Selecionar resultados (2)', exact: true }).click();
+  assert.equal(await panel.getByRole('checkbox', { checked: true }).count(), 2);
+  await search.fill(caption + ' segunda');
+  assert.equal(await panel.getByRole('checkbox').count(), 0, 'Mudar filtros cancela a seleção');
+  await search.fill(caption);
+  await panel.getByRole('button', { name: 'Selecionar publicações', exact: true }).click();
+  await panel.getByRole('button', { name: 'Selecionar resultados (2)', exact: true }).click();
+  await panel.getByRole('button', { name: 'Arquivar selecionadas', exact: true }).click();
+  const confirmation = panel.getByRole('dialog', { name: 'Arquivar publicações', exact: true });
+  await confirmation.getByRole('button', { name: 'Cancelar', exact: true }).click();
+  assert.equal(await db.publication.count({ where: { id: { in: [saved.id, second.id] }, archivedAt: null } }), 2);
+  for (const width of [390, 1366]) {
+    await panel.setViewportSize({ width, height: 844 });
+    assert(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    if (evidence) await panel.screenshot({ path: join(evidence, `arquivamento-massa-${width}.png`), animations: 'disabled' });
+  }
+  await panel.getByRole('button', { name: 'Arquivar selecionadas', exact: true }).click();
+  await confirmation.getByRole('button', { name: 'Arquivar 2 publicações', exact: true }).click();
+  await confirmation.waitFor({ state: 'hidden' });
+  assert.equal(await db.publication.count({ where: { id: { in: [saved.id, second.id] }, status: 'archived' } }), 2);
+  assert.equal((await publicContext.request.get(new URL(signed, origin).href)).status(), 404);
+  await panel.reload();
+  await panel.getByRole('button', { name: /^Arquivadas/ }).click();
+  await panel.getByRole('searchbox', { name: 'Buscar publicações' }).fill(caption);
+  assert.equal(await panel.getByRole('button', { name: 'Restaurar', exact: true }).count(), 2);
+  assert.equal((await db.publication.findUniqueOrThrow({ where: { id: 'pub-private-b' } })).archivedAt, null);
+  console.log('Fluxo de mídia, aprovação, seleção filtrada, cancelamento, arquivamento em massa, persistência e isolamento passaram no laboratório.');
 } finally {
   await browser?.close();
   await db.$disconnect();

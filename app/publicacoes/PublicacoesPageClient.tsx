@@ -10,6 +10,7 @@ import {
   createRealPublication,
   updatePublicationAction,
   archivePublication,
+  archivePublications,
   restorePublication,
   regeneratePublicationApprovalLinkAction,
 } from './actions';
@@ -50,6 +51,7 @@ export default function PublicacoesPageClient({
       onCreate={(payload: PublicationFormPayload) => createRealPublication(payload)}
       onUpdate={(id: string, payload: PublicationFormPayload) => updatePublicationAction(id, payload)}
       onArchive={(id: string) => archivePublication(id)}
+      onArchiveMany={archivePublications}
       onRestore={(id: string) => restorePublication(id)}
       onRegenerateLink={(id: string) => regeneratePublicationApprovalLinkAction(id)}
     />

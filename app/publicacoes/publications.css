@@ -8,6 +8,7 @@
 }
 
 .pub-card-body { flex: 1; }
+.pub-card-selected { border-color: var(--primary); }
 .pub-cover { aspect-ratio: 16 / 10; border-radius: 0.5rem 0.5rem 0 0; }
 .pub-zoom { opacity: 0; transition: opacity 160ms ease-out; }
 .pub-cover-button:is(:hover, :focus-visible) .pub-zoom { opacity: 1; }

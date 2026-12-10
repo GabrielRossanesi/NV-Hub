@@ -84,6 +84,10 @@ for (const [model, collection] of Object.entries({ organization: 'organizations'
       (state[collection] ||= []).push(row);
       return enrich(row, collection);
     },
+    async createMany({ data }) {
+      for (const row of data) await this.create({ data: row });
+      return { count: data.length };
+    },
     async update({ where, data }) {
       const row = (state[collection] || []).find(row => matches(row, where));
       if (!row) throw new Error('Missing test record');
@@ -500,6 +504,42 @@ await test('primeiro acesso recusa senha curta sem alterar a conta', async () =>
   await assert.rejects(() => passwords.changeFirstPasswordAction('Senha123!', 'Senha123!'), /15/);
   assert.equal(state.accounts[0].password, 'old');
   assert.equal(user('uA').mustChangePassword, true);
+});
+await test('arquivamento em massa valida acesso de escrita, sessão e módulo', async () => {
+  state.members[0].role = 'viewer';
+  await denyResult(() => publications.archivePublications(['pA']));
+  state.members[0].role = 'member'; org('A').features.publications = false;
+  await denyResult(() => publications.archivePublications(['pA']));
+  org('A').features.publications = true; state.sessionUser = null;
+  await denyResult(() => publications.archivePublications(['pA']));
+  assert.equal(state.publications[0].status, 'pending_approval');
+});
+await test('arquivamento em massa recusa seleção de outra empresa sem alteração parcial', async () => {
+  state.publications.push({ ...state.publications[0], id: 'pB', organizationId: 'B' });
+  await denyResult(() => publications.archivePublications(['pA', 'pB']));
+  assert(state.publications.every(row => row.status === 'pending_approval'));
+  assert.equal(state.auditLogs.length, 0);
+});
+await test('arquivamento em massa valida limite e IDs antes de gravar', async () => {
+  for (const ids of [null, [], [''], [1], Array(201).fill('pA'), ['inexistente']]) await denyResult(() => publications.archivePublications(ids));
+  assert.equal(state.publications[0].status, 'pending_approval');
+});
+await test('arquivamento em massa é idempotente e audita cada publicação uma vez', async () => {
+  state.publications.push({ ...state.publications[0], id: 'pA2' });
+  assert.equal((await publications.archivePublications(['pA', 'pA2', 'pA'])).success, true);
+  assert(state.publications.every(row => row.status === 'archived' && row.archivedBy === 'uA'));
+  const archivedAt = state.publications[0].archivedAt;
+  assert.equal(state.auditLogs.length, 2);
+  assert.equal((await publications.archivePublications(['pA', 'pA2'])).success, true);
+  assert.equal(state.auditLogs.length, 2);
+  assert.equal(state.publications[0].archivedAt, archivedAt);
+  assert.equal(await publications.getPublicationByApprovalToken(state.publications[0].approvalToken), null);
+});
+await test('falha de auditoria reverte todo o arquivamento em massa', async () => {
+  state.publications.push({ ...state.publications[0], id: 'pA2' }); state.failAudit = true;
+  await denyResult(() => publications.archivePublications(['pA', 'pA2']));
+  assert(state.publications.every(row => row.status === 'pending_approval' && row.archivedAt === null));
+  assert.equal(state.auditLogs.length, 0);
 });
 await test('restaurar cliente respeita limite existente', async () => {
   org('A').planId = 'starter'; state.clients[0].status = 'archived'; state.clients[0].archivedAt = date;

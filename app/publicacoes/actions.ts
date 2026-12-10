@@ -420,6 +420,39 @@ export async function archivePublication(publicationId: string): Promise<{ succe
   }
 }
 
+export async function archivePublications(publicationIds: string[]): Promise<{ success: boolean; archivedIds?: string[]; error?: string }> {
+  if (!isDatabaseDataMode) return { success: false, error: 'Database mode not active.' };
+  try {
+    const session = await getSession();
+    if (!session) return { success: false, error: 'Não autorizado: Sessão não encontrada.' };
+    const organizationId = await getActiveOrganizationId(session);
+    const membership = await requireTenantFeature(organizationId, 'publications', true);
+    if (!Array.isArray(publicationIds) || !publicationIds.length || publicationIds.length > 200
+      || publicationIds.some(id => typeof id !== 'string' || !id || id.length > 128)) {
+      return { success: false, error: 'Selecione de 1 a 200 publicações.' };
+    }
+    const ids = [...new Set(publicationIds)];
+    await serializable(async tx => {
+      const rows = await tx.publication.findMany({ where: { organizationId, id: { in: ids } },
+        select: { id: true, companyName: true, status: true, archivedAt: true } });
+      if (rows.length !== ids.length) throw new Error('A seleção mudou ou contém publicações indisponíveis. Recarregue a página.');
+      const active = rows.filter(row => row.status !== 'archived' && !row.archivedAt);
+      if (!active.length) return;
+      const result = await tx.publication.updateMany({
+        where: { organizationId, id: { in: active.map(row => row.id) }, archivedAt: null, status: { not: 'archived' } },
+        data: { status: 'archived', archivedAt: new Date(), archivedBy: session.user.id },
+      });
+      if (result.count !== active.length) throw new Error('A seleção mudou. Recarregue a página.');
+      await tx.auditLog.createMany({ data: active.map(row => ({ organizationId, userId: session.user.id,
+        action: auditAction(`PUBLICATION_ARCHIVED: ${row.companyName}`, membership), target: row.id })) });
+    });
+    return { success: true, archivedIds: ids };
+  } catch (error) {
+    logServerError('publications.archiveMany', error);
+    return { success: false, error: actionError(error, 'Erro ao arquivar publicações.') };
+  }
+}
+
 export async function restorePublication(publicationId: string): Promise<{ success: boolean; data?: Publication; error?: string }> {
   if (!isDatabaseDataMode) {
     return { success: false, error: 'Database mode not active.' };
