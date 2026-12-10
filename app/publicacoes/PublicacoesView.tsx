@@ -130,9 +130,9 @@ function PublicationCard({ item, client, layout, canWrite, priority, now, pendin
   };
 
   return <article className={`pub-card relative min-w-0 rounded-lg border border-border bg-surface ${selected ? 'pub-card-selected' : ''} ${layout === 'list' ? 'pub-card-list' : ''}`}>
-    {selecting && <label className="absolute left-2 top-2 z-10 grid size-10 cursor-pointer place-items-center rounded-md border border-border bg-surface has-disabled:cursor-not-allowed">
+    {selecting && <label className="absolute left-2 top-2 z-10 grid size-10 place-items-center rounded-md border border-border bg-surface">
       <input type="checkbox" checked={selected} disabled={selectionDisabled} onChange={onSelect}
-        className="size-5 cursor-[inherit] accent-primary" />
+        className="size-5 accent-primary" />
       <span className="sr-only">Selecionar publicação de {title}: {item.caption || 'Sem legenda'}</span>
     </label>}
     <div className="pub-cover relative isolate overflow-hidden bg-surface-subtle">

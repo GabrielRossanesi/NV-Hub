@@ -68,7 +68,7 @@
   transition: background-color 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out;
 }
 .pub-channel:hover:not(:disabled), .pub-drop:hover:not(:disabled) { background: var(--surface-subtle); border-color: var(--primary); }
-.pub-channel[aria-pressed=true], .pub-drop.is-dragging { background: var(--primary-subtle); border-color: var(--primary); color: var(--foreground); }
+.pub-channel[aria-pressed=true], .pub-drop[data-dragging=true] { background: var(--primary-subtle); border-color: var(--primary); color: var(--foreground); }
 .pub-preview { width: 100%; overflow: hidden; aspect-ratio: 1.75; max-height: 400px; min-height: 112px; }
 .pub-preview > :is(img, video, div) { position: absolute; inset: 0; width: 100%; height: 100%; }
 .pub-viewer { height: min(54dvh, 620px); }

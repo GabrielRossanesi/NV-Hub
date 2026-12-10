@@ -274,6 +274,7 @@ export function Sidebar({ isOpen, onClose, triggerRef, account }: SidebarProps) 
         <div
           className="fixed inset-0 z-40 bg-black/55"
           aria-hidden="true"
+          data-interactive="true"
           onMouseDown={closeMobileNavigation}
         />
       )}

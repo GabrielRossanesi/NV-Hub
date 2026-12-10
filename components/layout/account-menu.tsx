@@ -126,6 +126,7 @@ export function AccountMenu({
               role="menuitem"
               tabIndex={-1}
               aria-disabled={isSigningOut}
+              aria-busy={isSigningOut}
               onClick={handleLogout}
               className="flex min-h-11 w-full items-center gap-2.5 rounded-md px-2.5 text-body-small font-medium text-danger transition-colors hover:bg-danger-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger/30"
             >

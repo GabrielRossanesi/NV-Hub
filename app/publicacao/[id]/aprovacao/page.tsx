@@ -182,6 +182,7 @@ function ApprovalContent() {
 
   // Lightbox / Modal States & Logic
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const modalCloseRef = useRef<HTMLButtonElement>(null);
   const [modalIndex, setModalIndex] = useState(0);
   const [loadedImages, setLoadedImages] = useState<Record<string, boolean>>({});
 
@@ -448,6 +449,15 @@ function ApprovalContent() {
       setModalIndex(prev => prev + 1);
     }
   };
+
+  useEffect(() => {
+    if (!isModalOpen) return;
+    const previousFocus = document.activeElement;
+    modalCloseRef.current?.focus();
+    return () => {
+      if (previousFocus instanceof HTMLElement) previousFocus.focus();
+    };
+  }, [isModalOpen]);
 
   // Image Preloading Logic
   useEffect(() => {
@@ -757,8 +767,18 @@ function ApprovalContent() {
               {/* Image box Outer Container */}
               <div 
                 onClick={openModal}
-                className="aspect-square bg-zinc-50 overflow-hidden relative border-b border-border/20 cursor-pointer group touch-pan-y"
+                data-interactive={images.length > 0 && !brokenImages[images[carouselIndex]]}
+                className="aspect-square bg-zinc-50 overflow-hidden relative border-b border-border/20 group touch-pan-y"
               >
+                {images.length > 0 && !brokenImages[images[carouselIndex]] && (
+                  <button
+                    type="button"
+                    aria-label="Ampliar mídia da publicação"
+                    aria-haspopup="dialog"
+                    onClick={event => { event.stopPropagation(); openModal(); }}
+                    className="pointer-events-none absolute inset-0 z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+                  />
+                )}
                 {images.length > 0 ? (
                   <>
                     {/* Inner Swiper Track */}
@@ -800,7 +820,7 @@ function ApprovalContent() {
                             <>
                               {/* Loader overlay */}
                               {!loadedImages[imgUrl] && (
-                                <div className="absolute inset-0 flex flex-col items-center justify-center bg-zinc-50 text-muted-foreground gap-3 select-none animate-in fade-in duration-200">
+                                <div aria-busy="true" className="absolute inset-0 flex flex-col items-center justify-center bg-zinc-50 text-muted-foreground gap-3 select-none animate-in fade-in duration-200">
                                   <div className="animate-spin h-6 w-6 border-2 border-primary border-t-transparent rounded-full" />
                                   <span className="text-[11px] font-semibold text-zinc-400 tracking-wider uppercase">Carregando arte...</span>
                                 </div>
@@ -1030,12 +1050,14 @@ function ApprovalContent() {
         <div 
           className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/90 backdrop-blur-xs select-none animate-in fade-in duration-200"
           role="dialog"
+          data-interactive="true"
           aria-modal="true"
           aria-label="Visualização da imagem em tamanho cheio"
           onClick={closeModal}
         >
           {/* Close button at the top right */}
           <button
+            ref={modalCloseRef}
             type="button"
             onClick={closeModal}
             className="absolute top-4 right-4 text-white/70 hover:text-white bg-white/10 hover:bg-white/20 p-2 rounded-full transition-colors cursor-pointer z-50 focus:outline-none focus:ring-2 focus:ring-white/40"
@@ -1046,7 +1068,7 @@ function ApprovalContent() {
 
           {/* Modal content container */}
           <div 
-            className="relative flex items-center justify-center w-full h-full max-w-5xl max-h-[80vh] px-4 md:px-12 overflow-hidden touch-pan-y"
+            className="relative flex items-center justify-center w-full h-full max-w-5xl max-h-[80vh] px-4 md:px-12 overflow-hidden touch-pan-y cursor-default"
             onClick={(e) => e.stopPropagation()}
           >
             {images.length > 0 ? (

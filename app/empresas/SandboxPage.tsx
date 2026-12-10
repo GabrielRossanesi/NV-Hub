@@ -1322,7 +1322,7 @@ export default function EmpresasAdminPage() {
                             </div>
                           </div>
                           <div className="flex justify-end pt-2">
-                            <Button type="submit" variant="primary" size="sm" className="font-semibold" disabled={isSubmitting}>
+                            <Button type="submit" variant="primary" size="sm" className="font-semibold" disabled={isSubmitting} aria-busy={isSubmitting}>
                               {isSubmitting ? 'Cadastrando...' : 'Cadastrar Usuário'}
                             </Button>
                           </div>
@@ -2323,7 +2323,7 @@ export default function EmpresasAdminPage() {
                 <Button
                   variant="primary"
                   onClick={handleCreateCompanySubmit}
-                  disabled={isSubmitting}
+                  disabled={isSubmitting} aria-busy={isSubmitting}
                   className="gap-1.5 bg-success hover:bg-success/90 border-success text-success-foreground"
                 >
                   <Check className="h-4 w-4" /> {isSubmitting ? 'Criando...' : 'Criar Empresa'}

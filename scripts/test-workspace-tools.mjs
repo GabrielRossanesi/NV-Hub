@@ -39,7 +39,7 @@ let isRevoked = false;
 let isLimited = false;
 const image = 'data:image/png;base64,eA==';
 const item = { id: 'pub-a', caption: 'Pauta autorizada', status: 'pending_approval', scheduledDate: '2026-12-01',
-  approvalToken: 'approval-fixture', clientComments: null, imageUrl: image };
+  approvalToken: 'approval-fixture', clientComments: null, imageUrl: image, creatives: [] };
 function checkScope(where) {
   assert.equal(where.clientId, 'client-a');
   assert.equal(where.organizationId, 'org-a');
@@ -64,6 +64,7 @@ const portalRoute = load('app/api/client-portal/route.ts', {
     },
   }) },
   '../../../lib/publication-approval': { approvalExpiry: () => new Date(4102444800000).toISOString(), approvalUrl: key => `/a#${key}` },
+  '../../../lib/publication-media-store': { publicationImageResponse: () => assert.fail('The legacy preview must use its inline image.') },
   '../../../lib/rate-limit': { getClientIp: async () => 'fixture', checkRateLimit: async () => ({ allowed: !isLimited, retryAfterSec: 30 }) },
   '../../../lib/task-template-plan': { operationalToday: () => new Date('2026-12-02'), taskDay: date => date.toISOString().slice(0, 10) },
   '../../../lib/action-errors': { logServerError: () => {} },

@@ -128,7 +128,7 @@ export default function AdsConnectWizard<Field extends AdsConnectField>({ fields
           <button type="button" aria-current={index === step ? 'step' : undefined}
             aria-label={`Etapa ${index + 1} · ${item.label}${completed[index] ? ' · concluída' : ''}`}
             disabled={busy || index > reached} onClick={() => goToStep(index)}
-            className={`flex min-h-11 w-full flex-col items-center justify-center gap-1 rounded-md border px-0.5 py-1.5 text-[11px] leading-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-default sm:flex-row sm:gap-1.5 sm:text-xs ${step === index
+            className={`flex min-h-11 w-full flex-col items-center justify-center gap-1 rounded-md border px-0.5 py-1.5 text-[11px] leading-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:flex-row sm:gap-1.5 sm:text-xs ${step === index
               ? 'border-primary/45 bg-primary-subtle font-semibold text-foreground'
               : 'border-transparent text-foreground-muted enabled:hover:bg-surface-subtle disabled:opacity-60'}`}>
             {completed[index] ? <Check className="size-3.5 shrink-0 text-success" aria-hidden="true" /> : <span aria-hidden="true">{index + 1}</span>}

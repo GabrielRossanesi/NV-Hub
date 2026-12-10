@@ -53,7 +53,7 @@ export function TabsTrigger({ value, className = '', children }: { value: string
   return (
     <button
       onClick={() => context.onValueChange(value)}
-      className={`nv-tab-trigger px-4 py-2 text-sm font-medium border-b-2 transition-all duration-200 whitespace-nowrap cursor-pointer ${
+      className={`nv-tab-trigger px-4 py-2 text-sm font-medium border-b-2 transition-all duration-200 whitespace-nowrap ${
         isActive 
           ? 'border-primary text-primary' 
           : 'border-transparent text-muted-foreground hover:text-foreground hover:border-border'

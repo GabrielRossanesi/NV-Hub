@@ -232,6 +232,7 @@ export default function PrimeiroAcessoPage() {
                   variant="primary"
                   className="w-full font-semibold"
                   disabled={isLoading}
+                  aria-busy={isLoading}
                 >
                   {isLoading ? 'Atualizando senha...' : 'Confirmar Alteração'}
                 </Button>

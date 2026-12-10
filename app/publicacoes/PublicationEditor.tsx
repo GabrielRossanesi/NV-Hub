@@ -294,9 +294,10 @@ export default function PublicationEditor({ publication, recoverIndex, date, cli
             void addFiles(Array.from(event.target.files || []), replaceLocal.current);
             event.target.value = '';
           }} />
-        {source === 'upload' ? <button type="button" disabled={!!busy}
-          className={`pub-drop flex min-h-24 w-full flex-col items-center justify-center gap-1 rounded-lg border border-dashed px-3 py-3 ${dragging ? 'is-dragging' : ''}`}
-          onDragOver={event => { event.preventDefault(); if (!busy) setDragging(true); }}
+        {source === 'upload' ? <button type="button" disabled={!!busy} aria-busy={!!busy}
+          data-dragging={dragging}
+          className="pub-drop flex min-h-24 w-full flex-col items-center justify-center gap-1 rounded-lg border border-dashed px-3 py-3"
+          onDragOver={event => { event.preventDefault(); if (!busy && !saving) setDragging(true); }}
           onDragLeave={() => setDragging(false)} onDrop={event => { event.preventDefault(); setDragging(false); void addFiles(Array.from(event.dataTransfer.files)); }}
           onClick={() => { replaceLocal.current = undefined; fileInput.current?.click(); }}>
           <ImagePlus className="size-5 text-foreground-muted" aria-hidden="true" />

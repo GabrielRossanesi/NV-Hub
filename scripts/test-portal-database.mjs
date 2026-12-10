@@ -31,7 +31,7 @@ try {
 
   socket = new PGLiteSocketServer({ db, host: '127.0.0.1', port: publications ? 3212 : 0, maxConnections: 10 });
   await socket.start();
-  const connectionOptions = publications ? 'sslmode=disable' : 'pgbouncer=true&statement_cache_size=0';
+  const connectionOptions = publications ? 'sslmode=disable' : 'sslmode=disable&pgbouncer=true&statement_cache_size=0';
   const databaseUrl = `postgresql://postgres:synthetic@${socket.getServerConn()}/postgres?schema=public&${connectionOptions}&connection_limit=1`;
   prisma = new PrismaClient({ datasourceUrl: databaseUrl });
   await prisma.organization.createMany({ data: [{ id: 'portal-org-a', name: 'Agência Sintética', slug: 'portal-qa-a', planId: 'pro' }, { id: 'portal-org-b', name: 'Outra Agência Sintética', slug: 'portal-qa-b', planId: 'pro' }] });

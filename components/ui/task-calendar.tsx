@@ -390,11 +390,16 @@ export default function TaskCalendar(props: TaskCalendarProps) {
             return (
               <div 
                 key={`${day.dateString}-${idx}`}
-                onClick={(e) => handleOpenDayModal(e, day.dateString)}
-                className={`p-1.5 flex flex-col justify-between transition-colors group relative cursor-pointer hover:bg-muted/5 ${
+                className={`p-1.5 flex flex-col justify-between transition-colors group relative hover:bg-muted/5 ${
                   day.isCurrentMonth ? 'bg-card' : 'bg-muted/10'
                 } ${day.isToday ? 'bg-primary/[0.02]' : ''}`}
               >
+                <button
+                  type="button"
+                  aria-label={`Ver tarefas de ${formatFriendlyDate(day.dateString)}`}
+                  onClick={(e) => handleOpenDayModal(e, day.dateString)}
+                  className="absolute inset-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+                />
                 {/* Day Number Row */}
                 <div className="flex justify-between items-center mb-1">
                   <span 
@@ -423,7 +428,7 @@ export default function TaskCalendar(props: TaskCalendarProps) {
                       <button
                         key={task.id}
                         onClick={(e) => handleOpenTaskDetails(e, task.id)}
-                        className={`w-full text-left p-1 rounded text-[10px] leading-snug font-medium transition-all flex items-center justify-between gap-1 shadow-sm border border-border/30 hover:border-primary/40 cursor-pointer ${getTaskStyle(task)}`}
+                        className={`relative w-full text-left p-1 rounded text-[10px] leading-snug font-medium transition-all flex items-center justify-between gap-1 shadow-sm border border-border/30 hover:border-primary/40 ${getTaskStyle(task)}`}
                       >
                         <span className="truncate flex-1 font-semibold" title={task.title}>
                           {task.title}
@@ -473,9 +478,10 @@ export default function TaskCalendar(props: TaskCalendarProps) {
               return (
                 <div key={group.dateString} className="space-y-2">
                   {/* Sticky/Section Date Header */}
-                  <div 
+                  <button
+                    type="button"
                     onClick={(e) => handleOpenDayModal(e, group.dateString)}
-                    className="flex items-center justify-between border-b border-border/40 pb-1.5 sticky top-0 bg-card z-10 cursor-pointer hover:text-primary transition-colors group/header"
+                    className="flex w-full items-center justify-between border-b border-border/40 pb-1.5 sticky top-0 bg-card z-10 hover:text-primary transition-colors group/header focus-visible:outline-2 focus-visible:outline-primary"
                   >
                     <span className={`text-xs font-bold group-hover/header:underline ${isGroupToday ? 'text-primary' : 'text-foreground'}`}>
                       {formatFriendlyDate(group.dateString)}
@@ -489,7 +495,7 @@ export default function TaskCalendar(props: TaskCalendarProps) {
                         Ver dia
                       </span>
                     )}
-                  </div>
+                  </button>
 
                   {/* Tasks in Date Group */}
                   <div className="space-y-2">
@@ -500,11 +506,16 @@ export default function TaskCalendar(props: TaskCalendarProps) {
                       return (
                         <div
                           key={task.id}
-                          onClick={(e) => handleOpenTaskDetails(e, task.id)}
-                          className={`p-3 rounded-lg border border-border/60 hover:border-primary/40 transition-colors shadow-sm flex flex-col gap-2.5 active:scale-[0.99] cursor-pointer ${
+                          className={`relative p-3 rounded-lg border border-border/60 hover:border-primary/40 transition-colors shadow-sm flex flex-col gap-2.5 active:scale-[0.99] ${
                             isCompleted ? 'bg-success/[0.02]' : isOverdue ? 'bg-danger/[0.02]' : 'bg-muted/10'
                           }`}
                         >
+                          <button
+                            type="button"
+                            aria-label={task.title}
+                            onClick={(e) => handleOpenTaskDetails(e, task.id)}
+                            className="absolute inset-0 rounded-[inherit] focus-visible:outline-2 focus-visible:outline-primary"
+                          />
                           <div className="flex items-start justify-between gap-3">
                             <div>
                               <h4 className={`text-xs font-bold leading-snug text-foreground ${isCompleted ? 'line-through text-muted-foreground' : ''}`}>
@@ -609,12 +620,17 @@ export default function TaskCalendar(props: TaskCalendarProps) {
                   return (
                     <div 
                       key={task.id}
-                      onClick={() => {
-                        setActiveTaskId(task.id);
-                        setModalView('task-detail');
-                      }}
-                      className="p-3 rounded-lg border border-border bg-muted/10 hover:border-primary/40 hover:bg-muted/20 transition-all flex items-center justify-between gap-4 cursor-pointer"
+                      className="relative p-3 rounded-lg border border-border bg-muted/10 hover:border-primary/40 hover:bg-muted/20 transition-all flex items-center justify-between gap-4"
                     >
+                      <button
+                        type="button"
+                        aria-label={task.title}
+                        onClick={() => {
+                          setActiveTaskId(task.id);
+                          setModalView('task-detail');
+                        }}
+                        className="absolute inset-0 rounded-[inherit] focus-visible:outline-2 focus-visible:outline-primary"
+                      />
                       <div className="space-y-1 flex-1 min-w-0">
                         <h4 className={`text-xs font-bold truncate text-foreground ${isCompleted ? 'line-through text-muted-foreground/70' : ''}`}>
                           {task.title}

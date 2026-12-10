@@ -113,7 +113,7 @@ export default function LoginPage() {
           </>
         )}
         {error && <p role="alert">{error}</p>}
-        <Button type="submit" disabled={isLoading}>
+        <Button type="submit" disabled={isLoading} aria-busy={isLoading}>
           {isLoading ? challenge ? 'Verificando…' : 'Entrando…' : challenge ? 'Verificar código' : 'Entrar'}
         </Button>
       </form>

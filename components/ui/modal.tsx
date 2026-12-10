@@ -95,6 +95,8 @@ export function Modal({ isOpen, onClose, title, description, children, footer, s
       {/* Backdrop */}
       <div 
         className="fixed inset-0 bg-black/55"
+        aria-hidden="true"
+        data-interactive="true"
         onClick={onClose}
       />
 

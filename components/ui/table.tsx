@@ -65,7 +65,7 @@ export function TableBody({ className = '', children, ...props }: React.HTMLAttr
 }
 
 export function TableRow({ className = '', children, ...props }: React.HTMLAttributes<HTMLTableRowElement>) {
-  return <tr className={`transition-all duration-150 hover:bg-muted/15 ${className}`} {...props}>{children}</tr>;
+  return <tr className={`transition-all duration-150 hover:bg-muted/15 ${className}`} data-interactive={props.onClick ? true : undefined} {...props}>{children}</tr>;
 }
 
 export function TableHead({ className = '', children, ...props }: React.HTMLAttributes<HTMLTableCellElement>) {

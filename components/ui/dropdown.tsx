@@ -126,7 +126,7 @@ export function Dropdown({ items, trigger, label = 'Abrir menu de ações' }: Dr
             item.onClick();
             setIsOpen(false);
           }}
-          className={`flex h-9 w-full cursor-pointer items-center px-3 text-body-small transition-colors hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/30 ${
+          className={`flex h-9 w-full items-center px-3 text-body-small transition-colors hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/30 ${
             item.variant === 'danger' ? 'text-danger font-medium' : 'text-foreground'
           }`}
         >
@@ -157,7 +157,7 @@ export function Dropdown({ items, trigger, label = 'Abrir menu de ações' }: Dr
 
       {isOpen && (isMobile ? createPortal(
         <div role="dialog" aria-modal="true" aria-label={label} className="nv-mobile-actions fixed inset-0 z-[70]">
-          <div className="absolute inset-0 bg-black/40" aria-hidden="true" onClick={closeAndRestoreFocus} />
+          <div className="absolute inset-0 bg-black/40" aria-hidden="true" data-interactive="true" onClick={closeAndRestoreFocus} />
           {menu}
         </div>,
         document.body,

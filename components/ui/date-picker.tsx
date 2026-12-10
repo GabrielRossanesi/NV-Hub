@@ -20,7 +20,7 @@ export const DatePicker = React.forwardRef<HTMLInputElement, DatePickerProps>(
           ref={ref}
           type="date"
           id={inputId}
-          className={`flex h-10 w-full rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:border-primary disabled:cursor-not-allowed disabled:opacity-50 transition-all ${
+          className={`flex h-10 w-full rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:border-primary disabled:opacity-50 transition-all ${
             error ? 'border-danger focus-visible:ring-danger/50 focus-visible:border-danger' : ''
           } ${className}`}
           {...props}

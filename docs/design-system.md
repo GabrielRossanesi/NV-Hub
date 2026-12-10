@@ -137,6 +137,9 @@ Não usar `shadow-xl`, `shadow-2xl` ou elevação em elementos que não sobrepõ
 - Variantes devem representar intenção (`danger`, `panel`, `compact`), não uma página específica.
 - Dados não devem ser copiados para estado global apenas para alimentar apresentação.
 - Componentes visuais puros devem permanecer compatíveis com Server Components sempre que não precisarem de estado ou browser APIs.
+- Os cursores de links, botões e campos nativos são definidos em `app/globals.css`. Prefira a semântica nativa e use `data-interactive="true"` quando uma área personalizada tiver ação e o cursor precisar cobrir toda a área. Mantenha um controle com nome acessível e acionamento por teclado para a mesma ação.
+- Use `disabled` para bloquear um controle nativo e `aria-busy` para indicar uma operação em andamento. Em controles personalizados, `aria-disabled` comunica o estado e o handler deve impedir a ativação. Use `draggable` para a origem de um arraste nativo e `data-dragging="true"` para sinalizar uma área em arraste ativo.
+- Para validar os estados no navegador, execute `npm run test:interaction-cursors` com `NVHUB_CURSOR_TEST_ORIGIN` apontando para o sandbox local (`http://127.0.0.1:<porta>`). Use `NVHUB_CURSOR_TEST_PLAYWRIGHT` para indicar uma instalação externa de `playwright-core` e `NVHUB_CURSOR_TEST_BROWSER` para selecionar o executável Chromium quando necessário.
 
 ## Patterns
 

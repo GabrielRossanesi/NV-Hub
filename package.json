@@ -19,6 +19,7 @@
     "test:profile-photo": "node scripts/test-profile-photo.mjs",
     "test:account-auth": "node scripts/test-account-auth-hooks.mjs",
     "test:ui-preferences": "node scripts/test-ui-preferences.mjs",
+    "test:interaction-cursors": "node scripts/test-interaction-cursors.mjs",
     "test:planner": "node scripts/test-planner.mjs",
     "test:publication-media": "node scripts/test-publication-media.mjs",
     "test:publication-storage": "node scripts/test-publication-storage.mjs",

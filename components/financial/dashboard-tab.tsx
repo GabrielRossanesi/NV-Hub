@@ -393,7 +393,7 @@ export function DashboardTab({ financialEntries, onReset }: DashboardTabProps) {
                       {/* Entrada Bar */}
                       <div className="group relative w-4 sm:w-5">
                         <div 
-                          className="w-full bg-success/80 rounded-t-[2px] transition-all hover:bg-success hover:scale-x-105 duration-200 cursor-pointer"
+                          className="w-full bg-success/80 rounded-t-[2px] transition-all hover:bg-success hover:scale-x-105 duration-200"
                           style={{ height: `${entryHeight}%` }}
                         />
                         {/* Tooltip */}
@@ -405,7 +405,7 @@ export function DashboardTab({ financialEntries, onReset }: DashboardTabProps) {
                       {/* Saída Bar */}
                       <div className="group relative w-4 sm:w-5">
                         <div 
-                          className="w-full bg-primary/70 rounded-t-[2px] transition-all hover:bg-primary hover:scale-x-105 duration-200 cursor-pointer"
+                          className="w-full bg-primary/70 rounded-t-[2px] transition-all hover:bg-primary hover:scale-x-105 duration-200"
                           style={{ height: `${exitHeight}%` }}
                         />
                         {/* Tooltip */}

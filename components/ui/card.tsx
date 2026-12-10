@@ -16,9 +16,10 @@ export function Card({ className = '', hoverable, variant = 'default', children,
     <div
       className={`${variants[variant]} transition-[border-color,box-shadow,transform] duration-200 ${
         hoverable
-          ? 'hover:shadow-[0_12px_24px_-10px_rgba(0,0,0,0.15)] dark:hover:shadow-[0_12px_24px_-10px_rgba(0,0,0,0.6)] hover:-translate-y-0.5 hover:border-primary/45 cursor-pointer'
+          ? 'hover:shadow-[0_12px_24px_-10px_rgba(0,0,0,0.15)] dark:hover:shadow-[0_12px_24px_-10px_rgba(0,0,0,0.6)] hover:-translate-y-0.5 hover:border-primary/45'
           : ''
       } ${className}`}
+      data-interactive={props.onClick ? true : undefined}
       {...props}
     >
       {children}

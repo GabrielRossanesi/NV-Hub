@@ -122,10 +122,9 @@
   place-items: center;
   border-radius: 0.5rem;
   color: var(--auth-muted);
-  cursor: pointer;
 }
 
-.reveal:hover {
+.reveal:hover:enabled {
   color: var(--auth-accent);
   background: #f0e9fd;
 }
