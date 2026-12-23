@@ -378,6 +378,7 @@ for (const condition of ['expired', 'archived', 'suspended', 'disabled', 'invali
   if (condition === 'suspended') org('A').isActive = false;
   if (condition === 'disabled') org('A').features.publications = false;
   if (condition === 'invalid') pub.approvalToken = 'forged';
+  assert.equal(await publications.readPublicApproval(pub.approvalToken), condition === 'expired' ? 'expired' : null);
   assert.equal(await publications.getPublicationByApprovalToken(pub.approvalToken), null);
   await denyResult(() => publications.approvePublicationByTokenAction(pub.approvalToken)); assert.equal(state.auditLogs.length, 0);
 });

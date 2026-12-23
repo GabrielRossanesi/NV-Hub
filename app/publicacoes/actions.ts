@@ -88,8 +88,8 @@ function mapRowToPublicApproval(dbPub: PublicApprovalRow): PublicApprovalPublica
       : (dbPub.status === 'changes_requested' ? 'changes_requested' : 'active'),
     approvalLinkExpiresAt: computeApprovalExpiry(dbPub),
     clientComments: dbPub.clientComments || undefined,
-    platform: (dbPub.platform || 'instagram') as PublicApprovalPublication['platform'],
-    postType: (dbPub.postType || 'single_image') as 'single_image' | 'carousel',
+    platform: (dbPub.platform || undefined) as PublicApprovalPublication['platform'],
+    postType: dbPub.postType === 'carousel' || dbPub.postType === 'single_image' ? dbPub.postType : undefined,
     images: imagesArr,
     imageUrl: imagesArr[0] || '',
     channels: channelsArr,
@@ -316,12 +316,19 @@ export async function createRealPublication(data: PublicationMutation): Promise<
 }
 
 export async function getPublicationByApprovalToken(token: string): Promise<PublicApprovalPublication | null> {
+  const result = await readPublicApproval(token);
+  return typeof result === 'string' ? null : result;
+}
+
+export async function readPublicApproval(token: string): Promise<PublicApprovalPublication | 'expired' | 'retry' | null> {
   if (!isDatabaseDataMode || !validApprovalToken(token)) return null;
   try {
     const ip = await getClientIp();
-    if (!(await checkRateLimit(`pub_read:${ip}`, 60, 60_000)).allowed) return null;
+    if (!(await checkRateLimit(`pub_read:${ip}`, 60, 60_000)).allowed) return 'retry';
     const row = await prisma.publication.findUnique({ where: { approvalToken: token }, select: PUBLIC_APPROVAL_SELECT });
     if (!row) return null;
+    // A página pode explicar o vencimento sem receber a publicação.
+    if (Date.parse(computeApprovalExpiry(row)) <= Date.now()) return 'expired';
     assertPublicApprovalAvailable(row);
     return mapRowToPublicApproval(row);
   } catch (error) {
@@ -356,7 +363,7 @@ async function decideByToken(token: string, status: 'approved' | 'changes_reques
     return { success: true };
   } catch (error) {
     logServerError('publicApproval.decide', error);
-    return { success: false, error: actionError(error) };
+    return { success: false, error: 'Não foi possível confirmar a resposta.' };
   }
 }
 
