@@ -73,7 +73,8 @@ try {
     { id: 'portal-lead-b', organizationId: 'portal-org-a', clientId: 'portal-client-b', externalId: 'fixture-1', name: 'Contato privado Beta' },
     { id: 'portal-lead-c', organizationId: 'portal-org-b', clientId: 'portal-client-c', externalId: 'fixture-1', name: 'Contato privado Gama' },
   ] });
-  await prisma.publication.create({ data: { id: 'portal-post-a', organizationId: 'portal-org-a', clientId: 'portal-client-a', caption: 'Publicação sintética para aprovação', platform: 'instagram', responsibleUser: 'Agência QA', scheduledDate: new Date().toISOString().slice(0, 10) } });
+  await prisma.publication.create({ data: { id: 'portal-post-a', organizationId: 'portal-org-a', clientId: 'portal-client-a', imageUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    caption: 'Publicação sintética para aprovação', platform: 'instagram', responsibleUser: 'Agência QA', scheduledDate: new Date().toISOString().slice(0, 10) } });
   await prisma.clientPortalReport.create({ data: { id: 'portal-report-view-a', organizationId: 'portal-org-a', clientId: 'portal-client-a', title: 'Acompanhamento sintético', body: 'Resultado de teste.', periodStart: new Date('2026-12-01'), periodEnd: new Date('2026-12-31'), modules: ['leads'] } });
   assert.equal((await prisma.capturedLead.findMany({ where: { organizationId: 'portal-org-a', clientId: 'portal-client-a' }, select: { id: true } })).map(row => row.id).join(), 'portal-lead-a');
   console.log('All migrations, portal foreign keys, Data API grants and synthetic tenant fixtures verified in disposable PGlite.');
@@ -82,6 +83,24 @@ try {
     const { testConnectedPublications } = await import('./test-publications-lab.mjs');
     await testConnectedPublications(prisma, databaseUrl, credential);
   } else if (process.argv.includes('--serve')) {
+    if (process.argv.includes('--integrity')) {
+      await prisma.member.create({ data: { organizationId: 'portal-org-b', userId: 'portal-admin', role: 'admin' } });
+      await prisma.task.create({ data: { id: 'integrity-task', organizationId: 'portal-org-a', clientId: 'portal-client-a',
+        title: 'Tarefa de integridade', description: 'Original', priority: 'medium', dueDate: new Date() } });
+    }
+    const financeUsers = [
+      { id: 'finance-owner-b', email: 'finance-b@example.invalid', name: 'Financeiro Gama', role: 'owner' },
+      { id: 'finance-viewer', email: 'finance-viewer@example.invalid', name: 'Leitor Gama', role: 'viewer' },
+    ];
+    for (const { role, ...user } of financeUsers) {
+      await prisma.user.create({ data: { ...user, emailVerified: true } });
+      await prisma.account.create({ data: { userId: user.id, accountId: user.id, providerId: 'credential', password: credential } });
+      await prisma.member.create({ data: { organizationId: 'portal-org-b', userId: user.id, role } });
+    }
+    const expense = { organizationId: 'portal-org-b', kind: 'payable', title: 'Despesa sintética Gama',
+      category: 'Serviços', amountCents: 12035, dueDate: new Date() };
+    await assert.rejects(prisma.financialTitle.create({ data: { ...expense, clientId: 'portal-client-a' } }), { code: 'P2003' });
+    await prisma.financialTitle.create({ data: { ...expense, clientId: 'portal-client-c' } });
     const locator = process.env.NVHUB_PORTAL_TEST_LOCATOR;
     if (!locator) throw new Error('Defina o caminho temporário em NVHUB_PORTAL_TEST_LOCATOR.');
     const { writeFile } = await import('node:fs/promises');

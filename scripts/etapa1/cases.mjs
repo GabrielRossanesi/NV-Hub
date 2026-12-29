@@ -1,0 +1,410 @@
+import assert from 'node:assert/strict';
+import { actions, backend, barrier, race } from './actions.mjs';
+
+async function fixtures(admin) {
+  assert.equal(await admin.organization.count(), 2);
+  for (const id of ['A', 'B']) {
+    await admin.organization.create({ data: { id, name: 'QA ' + id, slug: 'qa-' + id.toLowerCase(), planId: 'pro' } });
+    await admin.client.create({ data: { id: 'client' + id, companyName: 'QA ' + id, organizationId: id, portalEnabled: true } });
+  }
+  for (const id of ['alpha','bravo','portal','viewer']) {
+    const user = await admin.user.create({ data: { id, name: id, email: id + '@example.invalid', emailVerified: true, portalOnly: id === 'portal' } });
+    await admin.session.create({ data: { id, token: 'session-' + id, userId: user.id,
+      expiresAt: new Date(Date.now() + 3600000), activeOrganizationId: id === 'portal' ? null : 'A' } });
+    if (id !== 'portal') await admin.member.create({ data: { id, userId: id, organizationId: 'A', role: id === 'viewer' ? 'viewer' : 'admin' } });
+  }
+  await admin.client.create({ data: { id: 'neighbor', companyName: 'Vizinho', organizationId: 'A', portalEnabled: true } });
+  await admin.user.create({ data: { id: 'support', name: 'Suporte', email: 'support@example.invalid',
+    emailVerified: true, platformRole: 'platform_admin', twoFactorEnabled: true } });
+  await admin.session.create({ data: { id: 'support', token: 'session-support', userId: 'support',
+    expiresAt: new Date(Date.now() + 3600000), activeOrganizationId: 'A', supportOrganizationId: 'A', mfaVerified: true } });
+  await admin.member.create({ data: { id: 'alphaB', organizationId: 'B', userId: 'alpha', role: 'admin' } });
+  await admin.companyService.create({ data: { id: 'social', organizationId: 'A', name: 'Social', nameKey: 'social' } });
+  await admin.clientService.create({ data: { organizationId: 'A', clientId: 'clientA', serviceId: 'social', portalModule: 'social' } });
+  await admin.clientPortalAccess.create({ data: { id: 'access', organizationId: 'A', clientId: 'clientA',
+    userId: 'portal', status: 'active', email: 'portal@example.invalid', permissions: ['social','approve'] } });
+}
+
+const scope = { organizationId: 'A', clientId: 'clientA' };
+const image = 'https://example.invalid/test.webp';
+const post = { clientId: 'clientA', clientName: '', imageSource: 'external_url', companyName: 'QA A', imageUrl: image, images: [image],
+  postType: 'single_image', platform: 'instagram', channels: ['instagram'], scheduledDate: '2026-12-30',
+  caption: 'Inicial', responsibleUser: '' };
+
+export async function run({ admin, left, right, memory, report }) {
+  await fixtures(admin);
+  const a = actions(left, 'alpha'), b = actions(right, 'bravo');
+  const customer = actions(left, 'portal'), guest = actions(right, null);
+  const publish = (id, data = {}) => admin.publication.create({ data: { id, ...post, ...scope, ...data } });
+  const task = id => admin.task.create({ data: { id, ...scope, title: 'Inicial', description: 'Original' } });
+  const getTask = id => admin.task.findUniqueOrThrow({ where: { id } });
+  const getPost = id => admin.publication.findUniqueOrThrow({ where: { id } });
+  const history = publicationId => admin.publicationDecision.findMany({ where: { publicationId } });
+  const events = target => admin.auditLog.findMany({ where: { target }, orderBy: { createdAt: 'asc' } });
+  const decide = (row, decision = 'approved', comment = '') => {
+    const form = new FormData();
+    form.set('revision', String(row.revision));
+    form.set('decision', decision);
+    form.set('comment', comment);
+    return customer.portal.decidePortalPublication('access', row.id, form);
+  };
+  const approve = (row, lane = guest) => lane.pub.approvePublicationByTokenAction(row.approvalToken, row.revision);
+  const adjust = row => guest.pub.requestPublicationChangesByTokenAction(row.approvalToken, 'Corrigir', row.revision);
+  const renew = row => b.pub.regeneratePublicationApprovalLinkAction(row.id, 'A', row.revision, row.updatedAt.toISOString());
+  const edit = row => b.pub.updatePublicationAction(row.id, { ...post, caption: 'Atualizada', expectedVersion: row.updatedAt.toISOString() }, 'A');
+  const write = (actor, row, data) => actor.tasks.writeTask('A', { kind: 'update', id: row.id, version: row.version, data });
+  const support = actions(left, 'support');
+  const newTask = (title, actor = a, clientId) =>
+    actor.tasks.writeTask('A', { kind: 'create', data: { title, priority: 'medium', clientId } });
+  const ok = result => assert.equal(result.success, true);
+  const denied = result => assert.equal(result.success, false);
+  let failures = 0;
+  async function test(name, operation) {
+    try {
+      await operation();
+      report('OK ' + name);
+    } catch (error) {
+      failures++;
+      report('FALHA ' + name);
+      if (memory) console.error(error.stack?.slice(0, 850));
+    }
+  }
+  async function once(row, decision) {
+    const [saved, records, logs] = await Promise.all([getPost(row.id), history(row.id), events(row.id)]);
+    assert.equal(saved.status, decision);
+    assert.equal(records.length, 1);
+    assert.equal(records[0].decision, decision);
+    assert.equal(records[0].revision, row.revision);
+    assert.equal(logs.length, 1);
+    assert.equal(logs[0].details.revision, row.revision);
+    assert.match(logs[0].action, decision === 'approved' ? /APPROVED/ : /CHANGES/);
+  }
+
+  await test('B01 reenvio após confirmação perdida nos dois canais', async () => {
+    for (const channel of ['portal', 'public']) {
+      const row = await publish('retry-' + channel);
+      const send = channel === 'portal' ? decide : approve;
+      await send(row);
+      assert.equal((await getPost(row.id)).status, 'approved');
+      ok(await send(row));
+      await once(row, 'approved');
+    }
+  });
+  await test('B01 tela antiga após edição apenas da legenda', async () => {
+    const row = await publish('old-screen');
+    ok(await edit(row));
+    denied(await decide(row));
+    denied(await decide(row, 'changes_requested', 'Antigo'));
+    denied(await approve(row));
+    assert.equal((await history(row.id)).length, 0);
+    assert.equal((await events(row.id)).length, 1);
+    assert.equal((await getPost(row.id)).status, 'pending_approval');
+    ok(await decide(await getPost(row.id)));
+    assert.equal((await history(row.id))[0].revision, 2);
+  });
+  await test('B02 texto, autoria, revisão, renovação, arquivo e escopo', async () => {
+    const row = await publish('history');
+    ok(await adjust(row));
+    ok(await renew(await getPost(row.id)));
+    denied(await approve(row));
+    const next = await getPost(row.id);
+    ok(await decide(next, 'comment', 'Comentário'));
+    ok(await decide(next, 'changes_requested', 'Outro ajuste'));
+    ok(await edit(await getPost(row.id)));
+    ok(await a.pub.archivePublication(row.id, 'A'));
+    ok(await a.pub.restorePublication(row.id, 'A'));
+    assert.equal((await getPost(row.id)).revision, 4);
+    const { rows } = await a.pub.getPublicationHistory(row.id, 'A', 0, 'clientA');
+    assert.equal(rows.length, 3);
+    assert(rows.some(r => r.revision === 1 && r.channel === 'public' && !r.authorName && r.comment === 'Corrigir'));
+    for (const text of ['Comentário','Outro ajuste']) {
+      assert(rows.some(r => r.revision === 2 && r.channel === 'portal' && r.authorName === 'portal' && r.comment === text));
+    }
+    const neighbor = await publish('neighbor-post', { clientId: 'neighbor' });
+    denied(await decide(neighbor));
+    assert.deepEqual(await history(neighbor.id), []);
+    ok(await adjust(neighbor));
+    assert.deepEqual((await a.pub.getPublicationHistory(row.id, 'A', 0, 'neighbor')).rows, []);
+    assert.deepEqual((await a.pub.getPublicationHistory(neighbor.id, 'A', 0, 'clientA')).rows, []);
+    assert.equal(await a.pub.getPublicationHistory(row.id, 'B', 0), null);
+    const foreign = await publish('foreign', { organizationId: 'B', clientId: 'clientB' });
+    ok(await adjust(foreign));
+    assert.deepEqual((await a.pub.getPublicationHistory(foreign.id, 'A', 0)).rows, []);
+    denied(await decide(foreign));
+  });
+  await test('B02 revogação permanente pelo arquivo do cliente', async () => {
+    await admin.client.create({ data: { id: 'archivable', companyName: 'QA', organizationId: 'A' } });
+    const row = await publish('client-archive', { clientId: 'archivable' });
+    ok(await a.clients.archiveClient('archivable', 'A'));
+    denied(await approve(row));
+    ok(await a.clients.restoreClient('archivable', 'A'));
+    assert.equal(await guest.pub.readPublicApproval(row.approvalToken), null);
+    denied(await approve(row));
+    const revoked = await getPost(row.id);
+    assert.equal(revoked.revision, 2);
+    assert.match(revoked.approvalToken, /^revoked_/);
+    ok(await renew(revoked));
+    ok(await approve(await getPost(row.id)));
+    assert.equal((await history(row.id)).length, 1);
+  });
+  await test('B02 B03 falha de auditoria reverte estado e histórico', async () => {
+    const row = await publish('rollback-publication'), work = await task('rollback-task');
+    const attempts = async () => (await admin.$queryRaw`SELECT last_value::int AS n, is_called FROM etapa1_lab.attempt`)[0];
+    assert.equal((await attempts()).is_called, false);
+    denied(await adjust(row));
+    assert.deepEqual(await attempts(), { n: 1, is_called: true });
+    denied(await write(a, work, { status: 'completed' }));
+    assert.equal((await attempts()).n, 2);
+    assert.deepEqual(await getPost(row.id), row);
+    assert.deepEqual(await getTask(work.id), work);
+    assert.deepEqual(await history(row.id), []);
+    assert.deepEqual(await events(row.id), []);
+    assert.deepEqual(await events(work.id), []);
+  });
+  await test('B03 versão obsoleta, datas e eventos em sequência', async () => {
+    const old = await task('sequential');
+    ok(await write(a, old, { title: 'Alterada' }));
+    assert((await write(b, old, { description: 'Perdida' })).conflict);
+    ok(await write(a, await getTask(old.id), { status: 'completed' }));
+    const done = await getTask(old.id);
+    assert(done.completedAt);
+    ok(await write(b, done, { status: 'pending' }));
+    const saved = await getTask(old.id);
+    assert.equal(saved.completedAt, null);
+    assert.equal(saved.version, 3);
+    assert.equal(saved.title, 'Alterada');
+    assert.equal(saved.description, 'Original');
+    assert.deepEqual((await events(old.id)).map(e => e.action), ['TASK_UPDATED','TASK_COMPLETED','TASK_REOPENED']);
+  });
+  await test('B04 destino cruzado e papel de leitura', async () => {
+    const before = await admin.auditLog.count();
+    denied(await a.tasks.writeTask('A', { kind: 'create', data: { title: 'Cruzada', priority: 'medium', clientId: 'clientB' } }));
+    denied(await a.pub.createRealPublication({ ...post, clientId: 'clientB' }, 'A'));
+    denied(await actions(left, 'viewer').tasks.writeTask('A', { kind: 'create', data: { title: 'Negada', priority: 'medium' } }));
+    assert.equal(await admin.task.count({ where: { title: { in: ['Cruzada','Negada'] } } }), 0);
+    assert.equal(await admin.publication.count({ where: { organizationId: 'A', clientId: 'clientB' } }), 0);
+    assert.equal(await admin.auditLog.count(), before);
+  });
+
+  // Também roda em sequência, com a sessão alterada entre a autorização inicial e o BEGIN.
+  await test('B04 revalidar sessão e vínculo antes da escrita', async () => {
+    for (const member of [true, false]) {
+      const label = member ? 'Papel revogado' : 'Empresa alterada';
+      const logs = await admin.auditLog.count();
+      let changed = false;
+      a.at('beforeTransaction', async () => {
+        if (member) await admin.member.update({ where: { id: 'alpha' }, data: { role: 'viewer', version: { increment: 1 } } });
+        else await admin.session.update({ where: { id: 'alpha' }, data: { activeOrganizationId: 'B' } });
+        changed = true;
+      });
+      try {
+        denied(await newTask(label));
+        assert(changed);
+        assert.equal(await admin.task.count({ where: { title: label } }), 0);
+        assert.equal(await admin.auditLog.count(), logs);
+      } finally {
+        a.clear();
+        if (member) await admin.member.update({ where: { id: 'alpha' }, data: { role: 'admin', version: { increment: 1 } } });
+        else await admin.session.update({ where: { id: 'alpha' }, data: { activeOrganizationId: 'A' } });
+      }
+    }
+  });
+  await test('B04 suporte ativo e encerrado', async () => {
+    ok(await newTask('Suporte', support));
+    const row = await admin.task.findFirstOrThrow({ where: { title: 'Suporte', organizationId: 'A' } });
+    assert.deepEqual((await events(row.id)).map(e => e.action), ['[SIMULACAO_OPERADOR] TASK_CREATED']);
+    const logs = await admin.auditLog.count();
+    try {
+      await admin.session.update({ where: { id: 'support' }, data: { supportOrganizationId: null } });
+      denied(await newTask('Sem suporte', support));
+      assert.equal(await admin.task.count({ where: { title: 'Sem suporte' } }), 0);
+      assert.equal(await admin.auditLog.count(), logs);
+    } finally {
+      await admin.session.update({ where: { id: 'support' }, data: { supportOrganizationId: 'A' } });
+    }
+  });
+  await test('B01 comportamento vigente para troca de responsável interno', async () => {
+    const row = await publish('administrative');
+    ok(await approve(row));
+    const approved = await getPost(row.id);
+    const saved = await a.pub.updatePublicationAction(row.id,
+      { ...post, responsibleUser: 'bravo', expectedVersion: approved.updatedAt.toISOString() }, 'A');
+    ok(saved);
+    const after = await getPost(row.id);
+    for (const field of Object.keys(post).filter(key => key !== 'responsibleUser')) {
+      assert.deepEqual(after[field], approved[field], field);
+    }
+    assert.equal(after.responsibleUser, 'bravo');
+    assert.equal(after.revision, 2);
+    assert.equal(after.status, 'pending_approval');
+    assert.notEqual(after.approvalToken, approved.approvalToken);
+    assert.equal((await history(row.id))[0].revision, 1);
+  });
+
+  if (memory) await test('B01 B03 ações com papel SQL de runtime em sequência', async () => {
+    const postRow = await publish('runtime-post');
+    const taskRow = await task('runtime-task');
+    await admin.$executeRaw`SET ROLE nvhub_homolog_runtime`;
+    try {
+      const [identity] = await admin.$queryRaw`SELECT current_user AS name`;
+      assert.equal(identity.name, 'nvhub_homolog_runtime');
+      ok(await decide(postRow));
+      ok(await write(a, taskRow, { title: 'Permitida' }));
+      ok(await edit(await getPost(postRow.id)));
+      assert.equal((await a.pub.getPublicationHistory(postRow.id, 'A', 0)).rows.length, 1);
+    } finally { await admin.$executeRaw`RESET ROLE`; }
+  });
+  if (memory) report('PENDENTE disputas entre conexões independentes · PGlite é sequencial');
+  else await concurrent();
+  assert.equal(failures, 0);
+  async function concurrent() {
+    const pending = 'publication.updateMany';
+    const save = 'publication.update';
+    await test('B01 duas aprovações públicas idênticas', async () => {
+      const row = await publish('simultaneous');
+      const results = await race(report, [a, pending, () => approve(row, a)], [guest, pending, () => approve(row)]);
+      results.forEach(ok);
+      await once(row, 'approved');
+    });
+
+    await test('B01 aprovação no portal contra ajuste público', async () => {
+      const row = await publish('opposite');
+      const [approval, changes] = await race(report,
+        [customer, pending, () => decide(row)], [guest, pending, () => adjust(row)]);
+      assert.notEqual(approval.success, changes.success);
+      await once(row, approval.success ? 'approved' : 'changes_requested');
+      const [record] = await history(row.id);
+      assert.equal(record.comment, approval.success ? null : 'Corrigir');
+      assert.equal(record.authorId, approval.success ? 'portal' : null);
+    });
+
+    for (const [name, change] of [['edição', edit], ['renovação', renew]]) {
+      for (const decisionFirst of [false, true]) {
+        const order = decisionFirst ? 'decisão primeiro' : 'mudança primeiro';
+        await test('B01 B02 aprovação contra ' + name + ' · ' + order, async () => {
+          const row = await publish(name + '-' + order);
+          const mutation = [b, save, () => change(row)];
+          const approval = [customer, pending, () => decide(row)];
+          const [winner, stale] = decisionFirst
+            ? await race(report, approval, mutation, true)
+            : await race(report, mutation, approval, true);
+          ok(winner);
+          denied(stale);
+          const saved = await getPost(row.id);
+          assert.deepEqual(saved.images, row.images);
+          assert.equal(saved.imageUrl, row.imageUrl);
+          if (decisionFirst) {
+            await once(row, 'approved');
+            assert.equal(saved.revision, 1);
+            assert.equal(saved.caption, 'Inicial');
+            assert.equal(saved.approvalToken, row.approvalToken);
+          } else {
+            assert.equal(saved.status, 'pending_approval');
+            assert.equal(saved.revision, 2);
+            assert.equal(saved.caption, change === edit ? 'Atualizada' : 'Inicial');
+            assert.notEqual(saved.approvalToken, row.approvalToken);
+            denied(await approve(row));
+            assert.deepEqual(await history(row.id), []);
+            const logs = await events(row.id);
+            assert.equal(logs.length, 1);
+            assert.match(logs[0].action, change === edit ? /^PUBLICATION_UPDATED/ : /^PUBLICATION_APPROVAL_LINK_REGENERATED/);
+          }
+        });
+      }
+    }
+    await test('B02 arquivamento do cliente durante a decisão', async () => {
+      await admin.client.create({ data: { id: 'during', companyName: 'Durante', organizationId: 'A' } });
+      const row = await publish('archive-during', { clientId: 'during' });
+      const [archived, decision] = await race(report, [a, 'client.update', () => a.clients.archiveClient('during', 'A')],
+        [guest, pending, () => adjust(row)], true);
+      ok(archived);
+      denied(decision);
+      assert.equal((await getPost(row.id)).revision, 2);
+      assert.deepEqual(await history(row.id), []);
+      assert.deepEqual(await events(row.id), []);
+      ok(await a.clients.restoreClient('during', 'A'));
+      denied(await approve(row));
+    });
+
+    await test('B03 edições da mesma versão', async () => {
+      const row = await task('edits');
+      const results = await race(report, [a, 'task.updateMany', () => write(a, row, { title: 'Título A' })],
+        [b, 'task.updateMany', () => write(b, row, { title: 'Inicial', description: 'Texto B' })]);
+      assert.equal(results.filter(result => result.success).length, 1);
+      assert.equal(results.filter(result => result.conflict).length, 1);
+      const saved = await getTask(row.id);
+      assert.equal(saved.version, 1);
+      assert.equal(saved.title, results[0].success ? 'Título A' : 'Inicial');
+      assert.equal(saved.description, results[0].success ? 'Original' : 'Texto B');
+      assert.deepEqual((await events(row.id)).map(e => e.action), ['TASK_UPDATED']);
+    });
+    for (const status of ['completed','pending']) {
+      await test('B03 transição simultânea para ' + status, async () => {
+        const initial = await task('status-' + status);
+        if (status === 'pending') ok(await write(a, initial, { status: 'completed' }));
+        const row = await getTask(initial.id);
+        if (status === 'pending') assert(row.completedAt);
+        const results = await race(report, [a, 'task.updateMany', () => write(a, row, { status })],
+          [b, 'task.updateMany', () => write(b, row, { status })]);
+        assert.equal(results.filter(result => result.success).length, 1);
+        assert.equal(results.filter(result => result.conflict).length, 1);
+        const saved = await getTask(row.id);
+        assert.equal(saved.version, row.version + 1);
+        assert.equal(saved.status, status);
+        assert.equal(Boolean(saved.completedAt), status === 'completed');
+        assert.equal(saved.title, row.title);
+        assert.equal(saved.description, row.description);
+        const logs = await events(row.id);
+        assert.deepEqual(logs.map(e => e.action), status === 'completed' ? ['TASK_COMPLETED'] : ['TASK_COMPLETED','TASK_REOPENED']);
+        assert.deepEqual(logs.map(e => e.details.version), status === 'completed' ? [1] : [1,2]);
+      });
+    }
+
+    // Política estrita: uma revogação confirmada antes do INSERT deve interromper a escrita.
+    // SERIALIZABLE por si só pode aceitar a ordem lógica inversa. Nesse caso o teste fica vermelho.
+    for (const kind of ['troca de empresa', 'revogação do papel', 'fim do suporte', 'arquivamento do cliente']) {
+      const member = kind === 'revogação do papel';
+      const isSupport = kind === 'fim do suporte';
+      const archive = kind === 'arquivamento do cliente';
+      for (const point of ['beforeTransaction','task.create']) {
+        const label = kind + ' · ' + point;
+        await test('B04 ' + label, async () => {
+          const count = await admin.auditLog.count();
+          const [connection] = await left.$queryRaw`SELECT pg_backend_pid() AS pid`;
+          const actor = isSupport ? support : a;
+          const gate = barrier(actor, point);
+          const writing = newTask(label, actor, archive ? 'neighbor' : undefined);
+          try {
+            const writer = await gate.arrived;
+            await admin.$transaction(async tx => {
+              const revoker = await backend(tx);
+              assert.notEqual(revoker.pid, writer?.pid ?? connection.pid);
+              if (writer) assert.notEqual(revoker.xid, writer.xid);
+              report('OK barreira de contexto · PIDs ' + (writer?.pid ?? connection.pid) + ' / ' + revoker.pid);
+              if (archive) await tx.client.update({ where: { id: 'neighbor' }, data: { status: 'archived', archivedAt: new Date() } });
+              else if (isSupport) await tx.session.update({ where: { id: 'support' }, data: { supportOrganizationId: null } });
+              else if (member) await tx.member.update({ where: { id: 'alpha' }, data: { role: 'viewer', version: { increment: 1 } } });
+              else await tx.session.update({ where: { id: 'alpha' }, data: { activeOrganizationId: 'B' } });
+            }, { isolationLevel: 'Serializable' });
+            gate.open();
+            const result = await writing;
+            const rows = await admin.task.findMany({ where: { title: label }, select: { organizationId: true } });
+            const delta = await admin.auditLog.count() - count;
+            if (rows.length || delta) report('FALHA B04 · registros A=' + rows.filter(r => r.organizationId === 'A').length +
+              ' B=' + rows.filter(r => r.organizationId === 'B').length + ' eventos=' + delta);
+            denied(result);
+            assert.equal(rows.length, 0);
+            assert.equal(delta, 0);
+          } finally {
+            gate.open();
+            await Promise.allSettled([writing]);
+            if (archive) await admin.client.update({ where: { id: 'neighbor' }, data: { status: 'active', archivedAt: null } });
+            else if (isSupport) await admin.session.update({ where: { id: 'support' }, data: { supportOrganizationId: 'A' } });
+            else if (member) await admin.member.update({ where: { id: 'alpha' }, data: { role: 'admin', version: { increment: 1 } } });
+            else await admin.session.update({ where: { id: 'alpha' }, data: { activeOrganizationId: 'A' } });
+          }
+        });
+      }
+    }
+  }
+}

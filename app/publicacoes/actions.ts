@@ -1,13 +1,15 @@
 'use server';
 
 import { requireTenantFeature, resolveResponsible, requireClientRelation } from '../../lib/authorization';
-import { applyPublicationDecision, approvalUrl, validApprovalToken, approvalExpiry, assertPublicApprovalAvailable } from '../../lib/publication-approval';
+import { decisionHistory } from '../../lib/publication-history';
+import { checkWriteSession, expectedCompany } from '../../lib/write-context';
+import { applyPublicationDecision, reviewSelect, changedReview, missingMedia, approvalUrl, validApprovalToken, approvalExpiry, assertPublicApprovalAvailable } from '../../lib/publication-approval';
 import { permissionDecision } from '../../lib/access-policy';
 import { serializable } from '../../lib/transaction';
 import { civilDate } from '../../lib/civil-date';
 import { logServerError, actionError } from '../../lib/action-errors';
 import prisma from '../../lib/prisma';
-import { getActiveOrganizationId, getSession } from '../../lib/tenant';
+import { getSession } from '../../lib/tenant';
 import { isDatabaseDataMode } from '../../lib/data-mode';
 import { checkRateLimit, getClientIp } from '../../lib/rate-limit';
 import crypto from 'crypto';
@@ -23,7 +25,7 @@ import { validatePublicationImage } from '../../lib/publication-image-server';
 // Mantém a lista explícita para nunca vazar organizationId, clientId,
 // clientName, responsibleUser, metadados de arquivo, archivedBy, etc.
 const PUBLIC_APPROVAL_SELECT = {
-  id: true,
+  id: true, revision: true, clientId: true, client: { select: { archivedAt: true, status: true } },
   companyName: true,
   caption: true,
   scheduledDate: true,
@@ -43,7 +45,7 @@ const PUBLIC_APPROVAL_SELECT = {
 
 type PublicApprovalRow = Pick<
   PrismaPublication,
-  'id' | 'companyName' | 'caption' | 'scheduledDate' | 'status' | 'approvalToken'
+  'id' | 'revision' | 'companyName' | 'caption' | 'scheduledDate' | 'status' | 'approvalToken'
   | 'clientComments' | 'platform' | 'postType' | 'images' | 'imageUrl' | 'channels'
   | 'archivedAt' | 'createdAt'
 > & { creatives?: { position: number }[] };
@@ -77,6 +79,7 @@ function mapRowToPublicApproval(dbPub: PublicApprovalRow): PublicApprovalPublica
 
   return {
     id: dbPub.id,
+    revision: dbPub.revision,
     companyName: dbPub.companyName || '',
     caption: dbPub.caption || '',
     scheduledDate: dbPub.scheduledDate || '',
@@ -137,6 +140,7 @@ function mapDbPubToPub(dbPub: Parameters<typeof mapPublicationCreatives>[0] & Pr
 
   return {
     id: dbPub.id,
+    revision: dbPub.revision,
     organizationId: dbPub.organizationId,
     clientId: dbPub.clientId || '',
     clientName: dbPub.clientName || '',
@@ -151,7 +155,8 @@ function mapDbPubToPub(dbPub: Parameters<typeof mapPublicationCreatives>[0] & Pr
     status: (dbPub.status || 'pending_approval') as 'pending_approval' | 'approved' | 'changes_requested' | 'archived',
     approvalToken,
     approvalLink: approvalToken ? approvalUrl(approvalToken) : '',
-    approvalLinkStatus: dbPub.status === 'approved' ? 'approved' : (dbPub.status === 'changes_requested' ? 'changes_requested' : 'active'),
+    approvalLinkStatus: dbPub.approvalToken.startsWith('revoked_') ? 'not_created'
+      : dbPub.status === 'approved' ? 'approved' : (dbPub.status === 'changes_requested' ? 'changes_requested' : 'active'),
     approvalLinkExpiresAt: expiresAt,
     clientComments: dbPub.clientComments || undefined,
     responsibleUser: dbPub.responsibleUser || '',
@@ -260,23 +265,26 @@ async function validatePublicationMutation(data: PublicationMutation, previous?:
   }
 }
 
-export async function createRealPublication(data: PublicationMutation): Promise<{ success: boolean; data?: Publication; error?: string }> {
+export async function createRealPublication(data: PublicationMutation, expectedOrg: string): Promise<{ success: boolean; data?: Publication; error?: string }> {
   if (!isDatabaseDataMode) {
     return { success: false, error: 'Database mode not active.' };
   }
 
   try {
-    const activeOrgId = await getActiveOrganizationId();
+    const session = await getSession();
+    if (!session) return { success: false, error: 'Entre novamente.' };
+    const activeOrgId = expectedCompany(session, expectedOrg);
     const membership = await requireTenantFeature(activeOrgId, 'publications', true);
-    const canonicalClient = await requireClientRelation(activeOrgId, data.clientId);
-    const responsible = await resolveResponsible(activeOrgId, data.responsibleUser);
     await validatePublicationMutation(data);
     const token = generateShortToken();
 
     const firstPlatform = data.platform || (data.channels && data.channels.length > 0 ? data.channels[0] : 'instagram');
     const finalChannels = data.channels && data.channels.length > 0 ? data.channels : [firstPlatform];
 
-    const dbPub = await prisma.$transaction(async (tx) => {
+    const dbPub = await serializable(async (tx) => {
+      await checkWriteSession(tx, session, expectedOrg, membership);
+      const canonicalClient = await requireClientRelation(activeOrgId, data.clientId, tx);
+      const responsible = await resolveResponsible(activeOrgId, data.responsibleUser, tx);
       const owner = { organizationId: activeOrgId, userId: membership.userId };
       const resolved = data.creativeInputs !== undefined ? await resolveCreativeInputs(tx, owner, data.creativeInputs, null, data.postType) : null;
       const record = await tx.publication.create({
@@ -338,7 +346,7 @@ export async function readPublicApproval(token: string): Promise<PublicApprovalP
   }
 }
 
-async function decideByToken(token: string, status: 'approved' | 'changes_requested', feedback?: string): Promise<{ success: boolean; error?: string }> {
+async function decideByToken(token: string, revision: number, status: 'approved' | 'changes_requested', feedback?: string): Promise<{ success: boolean; error?: string }> {
   if (!isDatabaseDataMode || !validApprovalToken(token)) return { success: false, error: 'Link inválido.' };
   if (status === 'changes_requested' && (typeof feedback !== 'string' || !feedback.trim() || feedback.trim().length > 2000)) return { success: false, error: 'Informe uma solicitação entre 1 e 2000 caracteres.' };
   const comments = status === 'changes_requested' ? feedback!.trim() : null;
@@ -347,34 +355,36 @@ async function decideByToken(token: string, status: 'approved' | 'changes_reques
     const limit = await checkRateLimit(`pub_mutate:${ip}`, 10, 60_000);
     if (!limit.allowed) return { success: false, error: `Muitas tentativas. Aguarde ${limit.retryAfterSec}s.` };
     await serializable(async (tx) => {
-        const row = await tx.publication.findUnique({ where: { approvalToken: token }, include: { organization: { include: { features: true } } } });
-        if (!row) throw new Error('Link revogado ou publicação não encontrada.');
-        assertPublicApprovalAvailable(row);
-        // Reenvio idêntico é idempotente: não atualiza nem duplica o log.
-        if (row.status === status && (status === 'approved' || row.clientComments === comments)) return;
-        if (row.status !== 'pending_approval') throw new Error('Uma decisão já foi registrada. Solicite um novo link.');
-        const result = await applyPublicationDecision(tx, { id: row.id, approvalToken: token,
-          organization: { isActive: true, archivedAt: null } }, status, comments);
-        if (result.count !== 1) throw new Error('A publicação mudou. Recarregue o link.');
-        // userId nulo identifica autor externo; depende da migration preparada.
-        await tx.auditLog.create({ data: { organizationId: row.organizationId, userId: null,
-          action: status === 'approved' ? 'PUBLIC_APPROVAL_APPROVED_EXTERNAL' : 'PUBLIC_APPROVAL_CHANGES_REQUESTED_EXTERNAL', target: row.id } });
+        const row = await tx.publication.findUnique({ where: { approvalToken: token }, select: {
+        ...reviewSelect, approvalToken: true, createdAt: true, client: { select: { status: true, archivedAt: true } },
+        organization: { include: { features: true } },
+      } });
+      if (!row) throw new Error(changedReview);
+      assertPublicApprovalAvailable(row);
+      const recorded = await applyPublicationDecision(tx, row, { approvalToken: token,
+        organization: { isActive: true, archivedAt: null } }, { revision, decision: status, comment: comments });
+      if (!recorded) return;
+      await tx.auditLog.create({ data: { organizationId: row.organizationId, userId: null,
+          action: status === 'approved' ? 'PUBLIC_APPROVAL_APPROVED_EXTERNAL' : 'PUBLIC_APPROVAL_CHANGES_REQUESTED_EXTERNAL', target: row.id, details: { revision } } });
     });
     return { success: true };
   } catch (error) {
+    if (error instanceof Error && (error.message === changedReview || error.message === missingMedia || error.message.startsWith('Uma decisão já'))) {
+      return { success: false, error: error.message };
+    }
     logServerError('publicApproval.decide', error);
     return { success: false, error: 'Não foi possível confirmar a resposta.' };
   }
 }
 
-export async function approvePublicationByTokenAction(token: string): Promise<{ success: boolean; error?: string }> {
-  return decideByToken(token, 'approved');
+export async function approvePublicationByTokenAction(token: string, revision: number): Promise<{ success: boolean; error?: string }> {
+  return decideByToken(token, revision, 'approved');
 }
-export async function requestPublicationChangesByTokenAction(token: string, feedback: string): Promise<{ success: boolean; error?: string }> {
-  return decideByToken(token, 'changes_requested', feedback);
+export async function requestPublicationChangesByTokenAction(token: string, feedback: string, revision: number): Promise<{ success: boolean; error?: string }> {
+  return decideByToken(token, revision, 'changes_requested', feedback);
 }
 
-export async function archivePublication(publicationId: string): Promise<{ success: boolean; error?: string }> {
+export async function archivePublication(publicationId: string, expectedOrg: string): Promise<{ success: boolean; error?: string }> {
   if (!isDatabaseDataMode) {
     return { success: false, error: 'Database mode not active.' };
   }
@@ -385,7 +395,7 @@ export async function archivePublication(publicationId: string): Promise<{ succe
       return { success: false, error: 'Não autorizado: Sessão não encontrada.' };
     }
 
-    const activeOrgId = await getActiveOrganizationId(session);
+    const activeOrgId = expectedCompany(session, expectedOrg);
     const membership = await requireTenantFeature(activeOrgId, 'publications', true);
 
     if (typeof publicationId !== 'string' || !publicationId) return { success: false, error: 'Publicação não encontrada.' };
@@ -398,9 +408,10 @@ export async function archivePublication(publicationId: string): Promise<{ succe
       return { success: false, error: 'Publicação não encontrada.' };
     }
 
-    await prisma.$transaction(async (tx) => {
+    await serializable(async (tx) => {
+      await checkWriteSession(tx, session, expectedOrg, membership);
       await tx.publication.update({
-        where: { id: publicationId, organizationId: activeOrgId },
+        where: { id: publicationId, organizationId: activeOrgId, archivedAt: null, revision: dbPub.revision },
         data: {
           status: 'archived',
           archivedAt: new Date(),
@@ -427,12 +438,12 @@ export async function archivePublication(publicationId: string): Promise<{ succe
   }
 }
 
-export async function archivePublications(publicationIds: string[]): Promise<{ success: boolean; archivedIds?: string[]; error?: string }> {
+export async function archivePublications(publicationIds: string[], expectedOrg: string): Promise<{ success: boolean; archivedIds?: string[]; error?: string }> {
   if (!isDatabaseDataMode) return { success: false, error: 'Database mode not active.' };
   try {
     const session = await getSession();
     if (!session) return { success: false, error: 'Não autorizado: Sessão não encontrada.' };
-    const organizationId = await getActiveOrganizationId(session);
+    const organizationId = expectedCompany(session, expectedOrg);
     const membership = await requireTenantFeature(organizationId, 'publications', true);
     if (!Array.isArray(publicationIds) || !publicationIds.length || publicationIds.length > 200
       || publicationIds.some(id => typeof id !== 'string' || !id || id.length > 128)) {
@@ -440,6 +451,7 @@ export async function archivePublications(publicationIds: string[]): Promise<{ s
     }
     const ids = [...new Set(publicationIds)];
     await serializable(async tx => {
+      await checkWriteSession(tx, session, expectedOrg, membership);
       const rows = await tx.publication.findMany({ where: { organizationId, id: { in: ids } },
         select: { id: true, companyName: true, status: true, archivedAt: true } });
       if (rows.length !== ids.length) throw new Error('A seleção mudou ou contém publicações indisponíveis. Recarregue a página.');
@@ -460,12 +472,12 @@ export async function archivePublications(publicationIds: string[]): Promise<{ s
   }
 }
 
-export async function restorePublications(publicationIds: string[]): Promise<{ success: boolean; data?: Publication[]; error?: string }> {
+export async function restorePublications(publicationIds: string[], expectedOrg: string): Promise<{ success: boolean; data?: Publication[]; error?: string }> {
   if (!isDatabaseDataMode) return { success: false, error: 'Database mode not active.' };
   try {
     const session = await getSession();
     if (!session) return { success: false, error: 'Não autorizado: Sessão não encontrada.' };
-    const organizationId = await getActiveOrganizationId(session);
+    const organizationId = expectedCompany(session, expectedOrg);
     const membership = await requireTenantFeature(organizationId, 'publications', true);
     if (!Array.isArray(publicationIds) || !publicationIds.length || publicationIds.length > 200
       || publicationIds.some(id => typeof id !== 'string' || !id || id.length > 128)) {
@@ -473,14 +485,15 @@ export async function restorePublications(publicationIds: string[]): Promise<{ s
     }
     const ids = [...new Set(publicationIds)];
     const restored = await serializable(async tx => {
+      await checkWriteSession(tx, session, expectedOrg, membership);
       const rows = await tx.publication.findMany({ where: { organizationId, id: { in: ids } },
-        select: { id: true, companyName: true, status: true, archivedAt: true } });
+        select: { id: true, approvalToken: true, companyName: true, status: true, archivedAt: true } });
       if (rows.length !== ids.length) throw new Error('A seleção mudou ou contém publicações indisponíveis. Recarregue a página.');
       const archived = rows.filter(row => row.status === 'archived' || !!row.archivedAt);
       for (const row of archived) {
         const result = await tx.publication.updateMany({ where: { organizationId, id: row.id,
           OR: [{ status: 'archived' }, { archivedAt: { not: null } }] },
-          data: { status: 'pending_approval', approvalToken: generateShortToken(), clientComments: null, archivedAt: null, archivedBy: null } });
+          data: { status: 'pending_approval', revision: { increment: 1 }, approvalToken: row.approvalToken.startsWith('revoked_') ? row.approvalToken : generateShortToken(), clientComments: null, archivedAt: null, archivedBy: null } });
         if (result.count !== 1) throw new Error('A seleção mudou. Recarregue a página.');
       }
       if (archived.length) await tx.auditLog.createMany({ data: archived.map(row => ({ organizationId, userId: session.user.id,
@@ -494,7 +507,7 @@ export async function restorePublications(publicationIds: string[]): Promise<{ s
   }
 }
 
-export async function restorePublication(publicationId: string): Promise<{ success: boolean; data?: Publication; error?: string }> {
+export async function restorePublication(publicationId: string, expectedOrg: string): Promise<{ success: boolean; data?: Publication; error?: string }> {
   if (!isDatabaseDataMode) {
     return { success: false, error: 'Database mode not active.' };
   }
@@ -505,7 +518,7 @@ export async function restorePublication(publicationId: string): Promise<{ succe
       return { success: false, error: 'Não autorizado: Sessão não encontrada.' };
     }
 
-    const activeOrgId = await getActiveOrganizationId(session);
+    const activeOrgId = expectedCompany(session, expectedOrg);
     const membership = await requireTenantFeature(activeOrgId, 'publications', true);
 
     if (typeof publicationId !== 'string' || !publicationId) return { success: false, error: 'Publicação não encontrada.' };
@@ -518,12 +531,15 @@ export async function restorePublication(publicationId: string): Promise<{ succe
       return { success: false, error: 'Publicação não encontrada.' };
     }
 
-    const restored = await prisma.$transaction(async (tx) => {
+    const restored = await serializable(async (tx) => {
+      await checkWriteSession(tx, session, expectedOrg, membership);
       const record = await tx.publication.update({
-        where: { id: publicationId, organizationId: activeOrgId },
+        where: { id: publicationId, organizationId: activeOrgId, revision: dbPub.revision,
+          OR: [{ status: 'archived' }, { archivedAt: { not: null } }] },
         data: {
           status: 'pending_approval',
-          approvalToken: generateShortToken(),
+          revision: { increment: 1 },
+          approvalToken: dbPub.approvalToken.startsWith('revoked_') ? dbPub.approvalToken : generateShortToken(),
           clientComments: null,
           archivedAt: null,
           archivedBy: null
@@ -554,6 +570,7 @@ export async function restorePublication(publicationId: string): Promise<{ succe
 export async function updatePublicationAction(
   publicationId: string,
   data: PublicationMutation,
+  expectedOrg: string,
 ): Promise<{ success: boolean; data?: Publication; error?: string }> {
   if (!isDatabaseDataMode) {
     return { success: false, error: 'Database mode not active.' };
@@ -565,10 +582,8 @@ export async function updatePublicationAction(
       return { success: false, error: 'Não autorizado: Sessão não encontrada.' };
     }
 
-    const activeOrgId = await getActiveOrganizationId(session);
+    const activeOrgId = expectedCompany(session, expectedOrg);
     const membership = await requireTenantFeature(activeOrgId, 'publications', true);
-    const canonicalClient = await requireClientRelation(activeOrgId, data.clientId);
-    const responsible = await resolveResponsible(activeOrgId, data.responsibleUser);
     if (typeof publicationId !== 'string' || !publicationId) return { success: false, error: 'Publicação não encontrada.' };
 
     const dbPub = await prisma.publication.findUnique({
@@ -580,7 +595,7 @@ export async function updatePublicationAction(
       return { success: false, error: 'Publicação não encontrada.' };
     }
     if (dbPub.archivedAt) throw new Error('Restaure a publicação antes de editá-la.');
-    if (data.creativeInputs !== undefined && data.expectedVersion !== dbPub.updatedAt?.toISOString()) throw new Error('A publicação mudou. Reabra o editor.');
+    if (!data.expectedVersion || data.expectedVersion !== dbPub.updatedAt.toISOString()) throw new Error('A publicação mudou. Reabra o editor.');
     if (data.creativeInputs === undefined && dbPub.creatives?.length) throw new Error('Abra a publicação no editor para alterar o criativo.');
     await validatePublicationMutation(data, dbPub);
 
@@ -589,18 +604,19 @@ export async function updatePublicationAction(
 
     // Determine status reset behavior
     let statusUpdate = dbPub.status;
-    let commentsUpdate = dbPub.clientComments;
 
     if (dbPub.status === 'approved' || dbPub.status === 'changes_requested') {
       statusUpdate = 'pending_approval';
-      commentsUpdate = null;
     }
 
-    const updatedDbPub = await prisma.$transaction(async (tx) => {
+    const updatedDbPub = await serializable(async (tx) => {
+      await checkWriteSession(tx, session, expectedOrg, membership);
+      const canonicalClient = await requireClientRelation(activeOrgId, data.clientId, tx);
+      const responsible = await resolveResponsible(activeOrgId, data.responsibleUser, tx);
       const owner = { organizationId: activeOrgId, userId: membership.userId };
       const resolved = data.creativeInputs !== undefined ? await resolveCreativeInputs(tx, owner, data.creativeInputs, dbPub, data.postType) : null;
       const record = await tx.publication.update({
-        where: { id: publicationId, organizationId: activeOrgId, updatedAt: dbPub.updatedAt },
+        where: { id: publicationId, organizationId: activeOrgId, updatedAt: dbPub.updatedAt, revision: dbPub.revision },
         data: {
           clientId: data.clientId,
           clientName: canonicalClient.contactName || '',
@@ -613,9 +629,10 @@ export async function updatePublicationAction(
           responsibleUser: responsible?.name || '',
           platform: firstPlatform,
           channels: finalChannels,
-          approvalToken: generateShortToken(),
+          approvalToken: dbPub.approvalToken.startsWith('revoked_') ? dbPub.approvalToken : generateShortToken(),
+          revision: { increment: 1 },
           status: statusUpdate,
-          clientComments: commentsUpdate,
+          clientComments: null,
           imageSource: data.imageSource || 'external_url',
           imageFileName: data.imageFileName,
           imageSize: data.imageSize,
@@ -645,7 +662,7 @@ export async function updatePublicationAction(
 }
 
 export async function regeneratePublicationApprovalLinkAction(
-  publicationId: string
+  publicationId: string, expectedOrg: string, revision: number, expectedVersion: string
 ): Promise<{ success: boolean; data?: Publication; error?: string }> {
   if (!isDatabaseDataMode) {
     return { success: false, error: 'Database mode not active.' };
@@ -657,7 +674,7 @@ export async function regeneratePublicationApprovalLinkAction(
       return { success: false, error: 'Não autorizado: Sessão não encontrada.' };
     }
 
-    const activeOrgId = await getActiveOrganizationId(session);
+    const activeOrgId = expectedCompany(session, expectedOrg);
     const membership = await requireTenantFeature(activeOrgId, 'publications', true);
 
     if (typeof publicationId !== 'string' || !publicationId) return { success: false, error: 'Publicação não encontrada.' };
@@ -673,10 +690,14 @@ export async function regeneratePublicationApprovalLinkAction(
     if (dbPub.archivedAt || dbPub.status === 'archived') throw new Error('Restaure a publicação antes de gerar um link.');
     const token = generateShortToken();
 
-    const updatedDbPub = await prisma.$transaction(async (tx) => {
+    const updatedDbPub = await serializable(async (tx) => {
+      await checkWriteSession(tx, session, expectedOrg, membership);
+      if (dbPub.clientId) await requireClientRelation(activeOrgId, dbPub.clientId, tx);
+      if (revision !== dbPub.revision || expectedVersion !== dbPub.updatedAt.toISOString()) throw new Error(changedReview);
       const record = await tx.publication.update({
-        where: { id: publicationId, organizationId: activeOrgId },
+        where: { id: publicationId, organizationId: activeOrgId, revision, updatedAt: dbPub.updatedAt, archivedAt: null },
         data: {
+          revision: { increment: 1 },
           approvalToken: token,
           status: 'pending_approval',
           clientComments: null,
@@ -704,3 +725,13 @@ export async function regeneratePublicationApprovalLinkAction(
   }
 }
 
+
+export async function getPublicationHistory(publicationId: string, expectedOrg: string, page: number, clientId?: string) {
+  try {
+    const session = await getSession();
+    if (!session || !publicationId || typeof publicationId !== 'string' || (clientId !== undefined && typeof clientId !== 'string')) return null;
+    const organizationId = expectedCompany(session, expectedOrg);
+    await requireTenantFeature(organizationId, 'publications');
+    return await decisionHistory(prisma, { publicationId, organizationId, clientId }, page);
+  } catch { return null; }
+}

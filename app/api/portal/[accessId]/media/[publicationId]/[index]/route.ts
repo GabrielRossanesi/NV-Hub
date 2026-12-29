@@ -9,7 +9,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ acce
   const { accessId, publicationId, index } = await params;
   const result = await loadPortalAccess(accessId, 'social');
   if (result.kind !== 'allowed' || !/^\d{1,2}$/.test(index)) return new Response(null, { status: 404, headers });
-  const row = await prisma.publication.findFirst({ where: { ...portalPublications(result.access), id: publicationId }, select: { imageUrl: true, images: true,
+  const requested = new URL(request.url).searchParams.get('revision');
+  if (requested !== null && !/^[1-9]\d{0,8}$/.test(requested)) return new Response(null, { status: 404, headers });
+  const row = await prisma.publication.findFirst({ where: { ...portalPublications(result.access), id: publicationId, ...(requested ? { revision: Number(requested) } : {}) }, select: { imageUrl: true, images: true,
     creatives: { where: { position: Number(index) }, select: { position: true, asset: { select: { content: true } } } } } });
   if (row?.creatives[0]) return publicationImageResponse(request, row.creatives[0].asset.content, 'image/webp', true);
   const url = row && publicationMedia(row).find(item => item.index === Number(index))?.url;

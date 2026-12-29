@@ -1,6 +1,8 @@
 'use server';
 
-import { tenantAuditAction, requireTenantFeature, resolveResponsible } from '../../lib/authorization';
+import { changedCompany, checkWriteSession, expectedCompany } from '../../lib/write-context';
+import { serializable } from '../../lib/transaction';
+import { requireClientRelation, tenantAuditAction, requireTenantFeature, resolveResponsible } from '../../lib/authorization';
 import { civilDate } from '../../lib/civil-date';
 import prisma from '../../lib/prisma';
 import { getSession } from '../../lib/tenant';
@@ -17,6 +19,8 @@ function validateTaskInput(data: { status?: string; priority?: string }) {
 
 // Map database Task to frontend TeamTask type
 function mapDbTaskToTeamTask(dbTask: {
+  version: number;
+  completedAt: Date | null;
   id: string;
   organizationId: string;
   title: string;
@@ -37,6 +41,8 @@ function mapDbTaskToTeamTask(dbTask: {
 }): TeamTask {
   return {
     id: dbTask.id,
+    version: dbTask.version,
+    completedAt: dbTask.completedAt?.toISOString(),
     organizationId: dbTask.organizationId,
     title: dbTask.title,
     clientId: dbTask.clientId || '',
@@ -74,6 +80,7 @@ export async function getTasks(includeArchived = false, includeNotes = true): Pr
         ...(includeArchived ? {} : { status: { not: 'archived' } }),
       },
       select: {
+        version: true, completedAt: true,
         id: true,
         organizationId: true,
         title: true,
@@ -144,7 +151,7 @@ export async function createTask(data: {
   priority: TaskPriority;
   description?: string;
   status?: TaskStatus;
-}): Promise<TeamTask> {
+}, expectedOrg: string): Promise<TeamTask> {
   if (!isDatabaseDataMode) {
     throw new Error('Operação disponível apenas no modo database.');
   }
@@ -154,7 +161,7 @@ export async function createTask(data: {
     throw new Error('Não autorizado: Organização ativa não selecionada.');
   }
 
-  const activeOrgId = session.session.activeOrganizationId;
+  const activeOrgId = expectedCompany(session, expectedOrg);
   const executorId = session.user.id;
   const membership = await requireTenantFeature(activeOrgId, 'tasks', true);
   validateTaskInput(data);
@@ -164,27 +171,19 @@ export async function createTask(data: {
     throw new Error('Título da tarefa é obrigatório.');
   }
 
-  let resolvedClientId: string | null = null;
-  if (data.clientId) {
-    const client = await prisma.client.findFirst({
-      where: { id: data.clientId, organizationId: activeOrgId },
-    });
-    if (!client) {
-      throw new Error('Cliente inválido ou de outra organização.');
-    }
-    resolvedClientId = client.id;
-  }
-
-  const responsible = await resolveResponsible(activeOrgId, data.responsibleUser);
-  const resolvedUserId = responsible?.id || null;
-
-  const dbTask = await prisma.$transaction(async (tx) => {
+  const dbTask = await serializable(async tx => {
+    await checkWriteSession(tx, session, expectedOrg, membership);
+    const resolvedClientId = data.clientId ? (await requireClientRelation(activeOrgId, data.clientId, tx)).id : null;
+    const responsible = await resolveResponsible(activeOrgId, data.responsibleUser, tx);
+    const resolvedUserId = responsible?.id ?? null;
     const record = await tx.task.create({
       data: {
         organizationId: activeOrgId,
         title: data.title,
         description: data.description || null,
         status: data.status || 'pending',
+        completedAt: data.status === 'completed' ? new Date() : null,
+        archivedAt: data.status === 'archived' ? new Date() : null,
         priority: data.priority,
         dueDate: data.dueDate ? civilDate(data.dueDate) : null,
         clientId: resolvedClientId,
@@ -213,110 +212,76 @@ export async function createTask(data: {
   return mapDbTaskToTeamTask(dbTask);
 }
 
-export async function updateTask(
-  id: string,
-  data: {
-    title?: string;
-    clientId?: string;
-    responsibleUser?: string;
-    dueDate?: string;
-    priority?: TaskPriority;
-    description?: string;
-    status?: TaskStatus;
-  }
-): Promise<TeamTask> {
-  if (!isDatabaseDataMode) {
-    throw new Error('Operação disponível apenas no modo database.');
-  }
+type TaskEdit = Partial<Pick<TeamTask, 'title' | 'clientId' | 'responsibleUser' | 'dueDate' | 'priority' | 'description' | 'status'>>;
+const conflict = 'Esta tarefa foi atualizada por outro usuário. Revise as alterações antes de salvar novamente.';
 
+export async function updateTask(id: string, data: TaskEdit, version: number, expectedOrg: string): Promise<TeamTask> {
+  if (!isDatabaseDataMode) throw new Error('Operação indisponível.');
   const session = await getSession();
-  if (!session || !session.session.activeOrganizationId) {
-    throw new Error('Não autorizado: Organização ativa não selecionada.');
-  }
-
-  const activeOrgId = session.session.activeOrganizationId;
-  const executorId = session.user.id;
-  const membership = await requireTenantFeature(activeOrgId, 'tasks', true);
+  if (!session) throw new Error('Entre novamente.');
+  const organizationId = expectedCompany(session, expectedOrg);
+  const membership = await requireTenantFeature(organizationId, 'tasks', true);
   validateTaskInput(data);
+  if (typeof id !== 'string' || !id.trim()) throw new Error('Tarefa indisponível.');
+  if (!Number.isSafeInteger(version) || version < 0) throw new Error(conflict);
+  if (data.title !== undefined && !data.title.trim()) throw new Error('Título é obrigatório.');
 
-
-  const existingTask = await prisma.task.findFirst({
-    where: { id, organizationId: activeOrgId },
-  });
-  if (!existingTask) {
-    throw new Error('Tarefa não encontrada ou acesso negado.');
-  }
-
-  // Build prisma updates payload
-  const updateData: {
-    title?: string;
-    description?: string | null;
-    priority?: string;
-    status?: string;
-    dueDate?: Date | null;
-    clientId?: string | null;
-    assignedUserId?: string | null;
-  } = {};
-  if (data.title !== undefined) {
-    if (!data.title.trim()) throw new Error('Título é obrigatório.');
-    updateData.title = data.title;
-  }
-  if (data.description !== undefined) {
-    updateData.description = data.description || null;
-  }
-  if (data.priority !== undefined) {
-    updateData.priority = data.priority;
-  }
-  if (data.status !== undefined) {
-    updateData.status = data.status;
-  }
-  if (data.dueDate !== undefined) {
-    updateData.dueDate = data.dueDate ? civilDate(data.dueDate) : null;
-  }
-  if (data.clientId !== undefined) {
-    if (data.clientId) {
-      const client = await prisma.client.findFirst({
-        where: { id: data.clientId, organizationId: activeOrgId },
-      });
-      if (!client) throw new Error('Cliente inválido.');
-      updateData.clientId = client.id;
-    } else {
-      updateData.clientId = null;
+  return serializable(async tx => {
+    await checkWriteSession(tx, session, expectedOrg, membership);
+    const before = await tx.task.findFirst({ where: { id, organizationId } });
+    if (!before) throw new Error('Tarefa indisponível.');
+    if (before.version !== version) throw new Error(conflict);
+    const status = data.status ?? before.status;
+    const changed = status !== before.status;
+    if (!changed && Object.keys(data).every(key => key === 'status')) {
+      return mapDbTaskToTeamTask(await tx.task.findUniqueOrThrow({ where: { id, organizationId }, include: taskRelations }));
     }
-  }
-  if (data.responsibleUser !== undefined) {
-    const responsible = await resolveResponsible(activeOrgId, data.responsibleUser);
-    updateData.assignedUserId = responsible?.id || null;
-  }
-
-  const dbTask = await prisma.$transaction(async (tx) => {
-    const record = await tx.task.update({
-      where: { id },
-      data: updateData,
-      include: {
-        client: true,
-        assignedUser: true,
-        notes: {
-          orderBy: { createdAt: 'asc' },
-        },
-      },
-    });
-
-    await tx.auditLog.create({
+    const clientId = data.clientId === undefined ? undefined
+      : data.clientId ? (await requireClientRelation(organizationId, data.clientId, tx)).id : null;
+    const assignedUserId = data.responsibleUser === undefined ? undefined
+      : (await resolveResponsible(organizationId, data.responsibleUser, tx))?.id ?? null;
+    const result = await tx.task.updateMany({
+      where: { id, organizationId, version },
       data: {
-        action: tenantAuditAction('TASK_UPDATED', membership),
-        target: record.id,
-        organizationId: activeOrgId,
-        userId: executorId,
+        version: { increment: 1 }, clientId, assignedUserId,
+        title: data.title, description: data.description === undefined ? undefined : data.description || null,
+        priority: data.priority, dueDate: data.dueDate === undefined ? undefined : data.dueDate ? civilDate(data.dueDate) : null,
+        status, completedAt: changed ? status === 'completed' ? new Date() : null : undefined,
+        archivedAt: changed ? status === 'archived' ? new Date() : null : undefined,
       },
     });
-    return record;
+    if (result.count !== 1) throw new Error(conflict);
+    const event = !changed ? 'TASK_UPDATED' : status === 'completed' ? 'TASK_COMPLETED'
+      : status === 'archived' ? 'TASK_ARCHIVED' : before.status === 'archived' ? 'TASK_RESTORED'
+        : before.status === 'completed' ? 'TASK_REOPENED' : 'TASK_UPDATED';
+    await tx.auditLog.create({ data: {
+      action: tenantAuditAction(event, membership), target: id, organizationId, userId: session.user.id,
+      details: { previousStatus: before.status, status, version: version + 1 },
+    } });
+    return mapDbTaskToTeamTask(await tx.task.findUniqueOrThrow({ where: { id, organizationId }, include: taskRelations }));
   });
-
-  return mapDbTaskToTeamTask(dbTask);
 }
 
-export async function completeTask(id: string): Promise<TeamTask> {
+const taskRelations = { client: true, assignedUser: true, notes: { orderBy: { createdAt: 'asc' } } } as const;
+
+export async function completeTask(id: string, version: number, expectedOrg: string) {
+  return updateTask(id, { status: 'completed' }, version, expectedOrg);
+}
+
+export async function reopenTask(id: string, version: number, expectedOrg: string) {
+  return updateTask(id, { status: 'pending' }, version, expectedOrg);
+}
+
+export async function archiveTask(id: string, version: number, expectedOrg: string) {
+  return updateTask(id, { status: 'archived' }, version, expectedOrg);
+}
+
+export async function restoreTask(id: string, version: number, expectedOrg: string) {
+  return updateTask(id, { status: 'pending' }, version, expectedOrg);
+}
+
+export async function addTaskNote(taskId: string, content: string, expectedOrg: string): Promise<TaskNote> {
+  if (typeof taskId !== 'string' || !taskId.trim()) throw new Error('Tarefa indisponível.');
   if (!isDatabaseDataMode) {
     throw new Error('Operação disponível apenas no modo database.');
   }
@@ -326,205 +291,7 @@ export async function completeTask(id: string): Promise<TeamTask> {
     throw new Error('Não autorizado.');
   }
 
-  const activeOrgId = session.session.activeOrganizationId;
-  const executorId = session.user.id;
-  const membership = await requireTenantFeature(activeOrgId, 'tasks', true);
-
-
-  const task = await prisma.task.findFirst({
-    where: { id, organizationId: activeOrgId },
-  });
-  if (!task) throw new Error('Tarefa não encontrada.');
-
-  const dbTask = await prisma.$transaction(async (tx) => {
-    const record = await tx.task.update({
-      where: { id },
-      data: {
-        status: 'completed',
-        completedAt: new Date(),
-      },
-      include: {
-        client: true,
-        assignedUser: true,
-        notes: {
-          orderBy: { createdAt: 'asc' },
-        },
-      },
-    });
-
-    await tx.auditLog.create({
-      data: {
-        action: tenantAuditAction('TASK_COMPLETED', membership),
-        target: record.id,
-        organizationId: activeOrgId,
-        userId: executorId,
-      },
-    });
-    return record;
-  });
-
-  return mapDbTaskToTeamTask(dbTask);
-}
-
-export async function reopenTask(id: string): Promise<TeamTask> {
-  if (!isDatabaseDataMode) {
-    throw new Error('Operação disponível apenas no modo database.');
-  }
-
-  const session = await getSession();
-  if (!session || !session.session.activeOrganizationId) {
-    throw new Error('Não autorizado.');
-  }
-
-  const activeOrgId = session.session.activeOrganizationId;
-  const executorId = session.user.id;
-  const membership = await requireTenantFeature(activeOrgId, 'tasks', true);
-
-
-  const task = await prisma.task.findFirst({
-    where: { id, organizationId: activeOrgId },
-  });
-  if (!task) throw new Error('Tarefa não encontrada.');
-
-  const dbTask = await prisma.$transaction(async (tx) => {
-    const record = await tx.task.update({
-      where: { id },
-      data: {
-        status: 'pending',
-        completedAt: null,
-      },
-      include: {
-        client: true,
-        assignedUser: true,
-        notes: {
-          orderBy: { createdAt: 'asc' },
-        },
-      },
-    });
-
-    await tx.auditLog.create({
-      data: {
-        action: tenantAuditAction('TASK_REOPENED', membership),
-        target: record.id,
-        organizationId: activeOrgId,
-        userId: executorId,
-      },
-    });
-    return record;
-  });
-
-  return mapDbTaskToTeamTask(dbTask);
-}
-
-export async function archiveTask(id: string): Promise<TeamTask> {
-  if (!isDatabaseDataMode) {
-    throw new Error('Operação disponível apenas no modo database.');
-  }
-
-  const session = await getSession();
-  if (!session || !session.session.activeOrganizationId) {
-    throw new Error('Não autorizado.');
-  }
-
-  const activeOrgId = session.session.activeOrganizationId;
-  const executorId = session.user.id;
-  const membership = await requireTenantFeature(activeOrgId, 'tasks', true);
-
-  const task = await prisma.task.findFirst({
-    where: { id, organizationId: activeOrgId },
-  });
-  if (!task) throw new Error('Tarefa não encontrada.');
-
-  const dbTask = await prisma.$transaction(async (tx) => {
-    const record = await tx.task.update({
-      where: { id },
-      data: {
-        status: 'archived',
-        archivedAt: new Date(),
-      },
-      include: {
-        client: true,
-        assignedUser: true,
-        notes: {
-          orderBy: { createdAt: 'asc' },
-        },
-      },
-    });
-
-    await tx.auditLog.create({
-      data: {
-        action: tenantAuditAction('TASK_ARCHIVED', membership),
-        target: record.id,
-        organizationId: activeOrgId,
-        userId: executorId,
-      },
-    });
-    return record;
-  });
-
-  return mapDbTaskToTeamTask(dbTask);
-}
-
-export async function restoreTask(id: string): Promise<TeamTask> {
-  if (!isDatabaseDataMode) {
-    throw new Error('Operação disponível apenas no modo database.');
-  }
-
-  const session = await getSession();
-  if (!session || !session.session.activeOrganizationId) {
-    throw new Error('Não autorizado.');
-  }
-
-  const activeOrgId = session.session.activeOrganizationId;
-  const executorId = session.user.id;
-  const membership = await requireTenantFeature(activeOrgId, 'tasks', true);
-
-  const task = await prisma.task.findFirst({
-    where: { id, organizationId: activeOrgId },
-  });
-  if (!task) throw new Error('Tarefa não encontrada.');
-
-  const dbTask = await prisma.$transaction(async (tx) => {
-    const record = await tx.task.update({
-      where: { id },
-      data: {
-        status: 'pending',
-        archivedAt: null,
-      },
-      include: {
-        client: true,
-        assignedUser: true,
-        notes: {
-          orderBy: { createdAt: 'asc' },
-        },
-      },
-    });
-
-    await tx.auditLog.create({
-      data: {
-        action: tenantAuditAction('TASK_RESTORED', membership),
-        target: record.id,
-        organizationId: activeOrgId,
-        userId: executorId,
-      },
-    });
-    return record;
-  });
-
-  return mapDbTaskToTeamTask(dbTask);
-}
-
-export async function addTaskNote(taskId: string, content: string): Promise<TaskNote> {
-  if (!isDatabaseDataMode) {
-    throw new Error('Operação disponível apenas no modo database.');
-  }
-
-  const session = await getSession();
-  if (!session || !session.session.activeOrganizationId) {
-    throw new Error('Não autorizado.');
-  }
-
-  const activeOrgId = session.session.activeOrganizationId;
+  const activeOrgId = expectedCompany(session, expectedOrg);
   const executorId = session.user.id;
   const membership = await requireTenantFeature(activeOrgId, 'tasks', true);
 
@@ -533,12 +300,9 @@ export async function addTaskNote(taskId: string, content: string): Promise<Task
     throw new Error('Observação não pode ser vazia.');
   }
 
-  const task = await prisma.task.findFirst({
-    where: { id: taskId, organizationId: activeOrgId },
-  });
-  if (!task) throw new Error('Tarefa não encontrada.');
-
-  const dbNote = await prisma.$transaction(async (tx) => {
+  const dbNote = await serializable(async tx => {
+    await checkWriteSession(tx, session, expectedOrg, membership);
+    if (!await tx.task.findFirst({ where: { id: taskId, organizationId: activeOrgId, archivedAt: null } })) throw new Error('Tarefa indisponível.');
     const record = await tx.taskNote.create({
       data: {
         organizationId: activeOrgId,
@@ -566,6 +330,25 @@ export async function addTaskNote(taskId: string, content: string): Promise<Task
     content: dbNote.content,
     createdAt: dbNote.createdAt.toISOString(),
   };
+}
+
+// Return expected business errors explicitly. Production Server Actions redact uncaught exceptions.
+export async function writeTask(expectedOrg: string, command:
+  | { kind: 'create'; data: Parameters<typeof createTask>[0] }
+  | { kind: 'update'; id: string; version: number; data: TaskEdit }
+  | { kind: 'note'; id: string; content: string }) {
+  try {
+    if (command.kind === 'create') await createTask(command.data, expectedOrg);
+    else if (command.kind === 'note') await addTaskNote(command.id, command.content, expectedOrg);
+    else if (command.kind === 'update') await updateTask(command.id, command.data, command.version, expectedOrg);
+    else throw new Error('Operação inválida.');
+    return { success: true as const };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    const known = message === conflict || message === changedCompany || /^(Cliente inválido|Responsável inválido|Título |Tarefa indisponível|Prioridade inválida|Status inválido)/.test(message);
+    return { success: false as const, conflict: message === conflict,
+      error: known ? message : 'Não foi possível salvar. Confira sua permissão e tente novamente.' };
+  }
 }
 
 export async function getTaskNotes(taskId: string): Promise<TaskNote[]> {

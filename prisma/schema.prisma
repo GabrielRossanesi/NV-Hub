@@ -615,6 +615,7 @@ model TaskTemplateRun {
 }
 
 model Task {
+  version         Int          @default(0)
   id              String       @id @default(uuid())
   organizationId  String
   organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -669,7 +670,27 @@ model TaskNote {
   @@map("task_note")
 }
 
+model PublicationDecision {
+  id             String      @id @default(uuid())
+  organizationId String
+  publicationId  String
+  publication    Publication @relation(fields: [publicationId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  clientId       String?
+  revision       Int?
+  decision       String
+  comment        String?
+  channel        String
+  authorId       String?
+  authorName     String?
+  createdAt      DateTime?
+
+  @@index([organizationId, publicationId, clientId, createdAt], map: "publication_decision_org_pub_client_date")
+  @@map("publication_decision")
+}
+
 model Publication {
+  revision        Int          @default(1)
+  decisions       PublicationDecision[]
   id              String       @id @default(uuid())
   organizationId  String
   organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)

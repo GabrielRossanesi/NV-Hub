@@ -5,6 +5,7 @@ import { logServerError, actionError } from '../../lib/action-errors';
 import { enforceClientLimit } from '../../lib/client-limit';
 import { serializable } from '../../lib/transaction';
 import prisma from '../../lib/prisma';
+import { checkWriteSession, expectedCompany } from '../../lib/write-context';
 import { getSession, getActiveOrganizationId } from '../../lib/tenant';
 import { isDatabaseDataMode } from '../../lib/data-mode';
 import { measureServerTiming } from '../../lib/performance';
@@ -99,7 +100,7 @@ export async function createClient(data: {
   responsibleUser?: string;
   commercialStatus: ClientStatus;
   notes?: string;
-}): Promise<{ success: boolean; data?: Client; error?: string }> {
+}, expectedOrg: string): Promise<{ success: boolean; data?: Client; error?: string }> {
   if (!isDatabaseDataMode) {
     return { success: false, error: 'Operação disponível apenas no modo database.' };
   }
@@ -110,7 +111,7 @@ export async function createClient(data: {
       return { success: false, error: 'Não autorizado: Sessão não encontrada.' };
     }
 
-    const activeOrgId = await getActiveOrganizationId(session);
+    const activeOrgId = expectedCompany(session, expectedOrg);
     const executorId = session.user.id;
     const membership = await requireTenantFeature(activeOrgId, 'clients', true);
 
@@ -125,6 +126,7 @@ export async function createClient(data: {
     }
 
     const dbClient = await serializable(async (tx) => {
+      await checkWriteSession(tx, session, expectedOrg, membership);
       if (data.commercialStatus !== 'archived') await enforceClientLimit(tx, activeOrgId);
       const record = await tx.client.create({
         data: {
@@ -175,7 +177,8 @@ export async function updateClient(
     responsibleUser?: string;
     commercialStatus: ClientStatus;
     notes?: string;
-  }
+  },
+  expectedOrg: string,
 ): Promise<{ success: boolean; data?: Client; error?: string }> {
   if (!isDatabaseDataMode) {
     return { success: false, error: 'Operação disponível apenas no modo database.' };
@@ -187,7 +190,7 @@ export async function updateClient(
       return { success: false, error: 'Não autorizado: Sessão não encontrada.' };
     }
 
-    const activeOrgId = await getActiveOrganizationId(session);
+    const activeOrgId = expectedCompany(session, expectedOrg);
     const executorId = session.user.id;
     const membership = await requireTenantFeature(activeOrgId, 'clients', true);
 
@@ -210,9 +213,10 @@ export async function updateClient(
     }
 
     const dbClient = await serializable(async (tx) => {
+      await checkWriteSession(tx, session, expectedOrg, membership);
       if (existingClient.status === 'archived' && data.commercialStatus !== 'archived') await enforceClientLimit(tx, activeOrgId);
       const record = await tx.client.update({
-        where: { id },
+        where: { id, organizationId: activeOrgId },
         data: {
           companyName: data.companyName,
           contactName: data.name,
@@ -249,7 +253,7 @@ export async function updateClient(
   }
 }
 
-export async function archiveClient(id: string): Promise<{ success: boolean; data?: Client; error?: string }> {
+export async function archiveClient(id: string, expectedOrg: string): Promise<{ success: boolean; data?: Client; error?: string }> {
   if (!isDatabaseDataMode) {
     return { success: false, error: 'Operação disponível apenas no modo database.' };
   }
@@ -260,7 +264,7 @@ export async function archiveClient(id: string): Promise<{ success: boolean; dat
       return { success: false, error: 'Não autorizado: Sessão não encontrada.' };
     }
 
-    const activeOrgId = await getActiveOrganizationId(session);
+    const activeOrgId = expectedCompany(session, expectedOrg);
     const executorId = session.user.id;
     const membership = await requireTenantFeature(activeOrgId, 'clients', true);
 
@@ -272,6 +276,7 @@ export async function archiveClient(id: string): Promise<{ success: boolean; dat
     }
 
     const dbClient = await serializable(async (tx) => {
+      await checkWriteSession(tx, session, expectedOrg, membership);
       const record = await tx.client.update({
         where: { id, organizationId: activeOrgId },
         data: {
@@ -304,7 +309,7 @@ export async function archiveClient(id: string): Promise<{ success: boolean; dat
   }
 }
 
-export async function restoreClient(id: string): Promise<{ success: boolean; data?: Client; error?: string }> {
+export async function restoreClient(id: string, expectedOrg: string): Promise<{ success: boolean; data?: Client; error?: string }> {
   if (!isDatabaseDataMode) {
     return { success: false, error: 'Operação disponível apenas no modo database.' };
   }
@@ -315,7 +320,7 @@ export async function restoreClient(id: string): Promise<{ success: boolean; dat
       return { success: false, error: 'Não autorizado: Sessão não encontrada.' };
     }
 
-    const activeOrgId = await getActiveOrganizationId(session);
+    const activeOrgId = expectedCompany(session, expectedOrg);
     const executorId = session.user.id;
     const membership = await requireTenantFeature(activeOrgId, 'clients', true);
 
@@ -327,9 +332,10 @@ export async function restoreClient(id: string): Promise<{ success: boolean; dat
     }
 
     const dbClient = await serializable(async (tx) => {
+      await checkWriteSession(tx, session, expectedOrg, membership);
       if (existingClient.status === 'archived') await enforceClientLimit(tx, activeOrgId);
       const record = await tx.client.update({
-        where: { id },
+        where: { id, organizationId: activeOrgId },
         data: {
           status: 'active',
           archivedAt: null,
@@ -471,13 +477,14 @@ export async function getClientProfileDbData(clientId: string) {
       },
     }) : [], features?.publications ? prisma.publication.findMany({
       where: { clientId, organizationId: activeOrgId, archivedAt: null, status: { not: 'archived' } },
-      select: { id: true, scheduledDate: true, status: true, caption: true, createdAt: true, updatedAt: true },
+      select: { id: true, revision: true, scheduledDate: true, status: true, caption: true, createdAt: true, updatedAt: true },
       orderBy: [{ scheduledDate: 'asc' }, { id: 'asc' }],
     }) : [], features?.publications ? prisma.client.findFirst({ where: { id: clientId, organizationId: activeOrgId },
       select: { portalExpiresAt: true } }) : null]);
 
     const tasks = dbTasks.map((t) => ({
       id: t.id,
+      version: t.version,
       organizationId: t.organizationId,
       clientId: t.clientId || '',
       clientName: client.companyName,

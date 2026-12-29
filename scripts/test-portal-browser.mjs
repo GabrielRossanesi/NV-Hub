@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
+import { checkTenantFinance } from './check-tenant-finance.mjs';
 
 const libraries = process.env.NVHUB_PORTAL_TEST_LIBS;
 const origin = process.env.NVHUB_PORTAL_TEST_ORIGIN;
@@ -31,7 +32,7 @@ async function login(page, email, path = '/portal/entrar') {
   await page.waitForURL(url => url.pathname !== path, { timeout: 60_000 });
 }
 
-try {
+async function checkPortal() {
   const customer = await context();
   const page = await customer.newPage();
   page.setDefaultTimeout(45_000);
@@ -67,7 +68,7 @@ try {
   });
   await page.goto(`${origin}${clientPath}/social/portal-post-a`);
   await page.getByRole('button', { name: 'Aprovar', exact: true }).click();
-  await page.getByText('Aprovação registrada', { exact: true }).waitFor();
+  await page.getByText('Aprovação registrada · Revisão 1', { exact: true }).waitFor();
   await page.goto(`${origin}${clientPath}/reports/resultados?service=leads`);
   await page.getByRole('heading', { name: 'Relatório de resultados' }).waitFor();
   await page.getByRole('heading', { name: 'Resultados comerciais' }).waitFor();
@@ -129,6 +130,25 @@ try {
   await page.getByText('404', { exact: true }).waitFor();
   assert.equal((await customer.request.get(`${origin}/api/portal/portal-access-a/reports/portal-report-view-a`)).status(), 404);
   console.log('Agency CRM persistence, invite acceptance, read-only preview and revocation applied to an existing client session and export verified.');
+}
+
+try {
+  if (process.argv.includes('--integrity')) {
+    const { checkIntegrity } = await import('./check-integrity.mjs');
+    const pages = [];
+    for (let index = 0; index < 2; index++) {
+      const page = await (await context()).newPage();
+      await login(page, 'portal-agencia@example.invalid', '/login');
+      pages.push(page);
+    }
+    await checkIntegrity({ origin, pages });
+  } else if (process.argv.includes('--finance')) {
+    const owner = await (await context()).newPage();
+    await login(owner, 'portal-agencia@example.invalid', '/login');
+    await checkTenantFinance({ origin, context, login, owner });
+  } else {
+    await checkPortal();
+  }
 } finally {
   await browser.close();
 }

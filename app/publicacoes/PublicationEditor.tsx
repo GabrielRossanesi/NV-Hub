@@ -344,6 +344,7 @@ export default function PublicationEditor({ publication, recoverIndex, date, cli
         <div className="space-y-2 pt-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-semibold">Prévia aproximada</h3>
+            {publication?.revision && <p className="text-xs text-foreground-muted">Revisão {publication.revision}. Salvar cria outra revisão e invalida o link anterior.</p>}
             {channels.length > 1 && <select aria-label="Rede social da prévia" className="pub-input min-h-9 max-w-full rounded-md border px-2 text-xs"
               value={channels.includes(platform) ? platform : channels[0]} onChange={event => setPlatform(event.target.value)}>
               {channels.map(item => <option key={item} value={item}>{channelName(item)}</option>)}

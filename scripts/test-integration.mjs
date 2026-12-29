@@ -67,7 +67,7 @@ async function main() {
     const clientData = { name: 'Contato sintético', companyName: 'HOMOLOG CRUD', commercialStatus: 'active' };
     const taskData = { title: 'HOMOLOG tarefa CRUD', priority: 'medium', clientId: id('client_A_1'), responsibleUser: id('memberA'), dueDate: '2026-10-15' };
     const pubData = { clientId: id('client_A_1'), clientName: 'Sintético', companyName: 'HOMOLOG', imageUrl: `${context.manifest.appOrigin}/icon.svg`, images: [], postType: 'single_image', caption: 'HOMOLOG publicação CRUD', scheduledDate: '2026-10-15', responsibleUser: id('memberA'), platform: 'instagram', channels: ['instagram'] };
-    const freshPublication = async () => requireSuccess(await as('ownerA', () => m.publications.createRealPublication(pubData)));
+    const freshPublication = async () => requireSuccess(await as('ownerA', () => m.publications.createRealPublication(pubData, id('A'))));
     const tests = [
       async () => { const s = await as('ownerA', () => m.tenant.getSession()); assert.equal(s.user.id, id('ownerA')); assert.ok(await db.session.findUnique({ where: { id: s.session.id } })); },
       async () => { assert.equal((await select('ownerA', 'B')).status, 403); assert.equal((await select('ownerA', 'quota')).status, 200); assert.equal((await as('ownerA', () => m.tenant.getSession())).session.activeOrganizationId, id('quota')); assert.equal((await select('ownerA', 'A')).status, 200); },
@@ -85,20 +85,20 @@ async function main() {
         });
       },
       async () => as('ownerA', async () => {
-        await requireDenied(() => m.clients.updateClient(id('client_B_1'), clientData));
-        await requireDenied(() => m.clients.archiveClient(id('client_B_1')));
-        await requireDenied(() => m.tasks.updateTask(id('task_B'), { title: 'HOMOLOG intrusão' }));
-        await requireDenied(() => m.tasks.createTask({ ...taskData, clientId: id('client_B_1') }));
-        await requireDenied(() => m.tasks.createTask({ ...taskData, responsibleUser: id('memberB') }));
-        await requireDenied(() => m.publications.updatePublicationAction(id('publication_B'), pubData));
-        await requireDenied(() => m.publications.createRealPublication({ ...pubData, clientId: id('client_B_1') }));
+        await requireDenied(() => m.clients.updateClient(id('client_B_1'), clientData, id('A')));
+        await requireDenied(() => m.clients.archiveClient(id('client_B_1'), id('A')));
+        await requireDenied(() => m.tasks.updateTask(id('task_B'), { title: 'HOMOLOG intrusão' }, 0, id('A')));
+        await requireDenied(() => m.tasks.createTask({ ...taskData, clientId: id('client_B_1') }, id('A')));
+        await requireDenied(() => m.tasks.createTask({ ...taskData, responsibleUser: id('memberB') }, id('A')));
+        await requireDenied(() => m.publications.updatePublicationAction(id('publication_B'), pubData, id('A')));
+        await requireDenied(() => m.publications.createRealPublication({ ...pubData, clientId: id('client_B_1') }, id('A')));
       }),
       async () => {
         for (const [user, other] of [['ownerA','C'],['ownerC','A']]) await as(user, async () => {
-          await requireDenied(() => m.clients.updateClient(id(`client_${other}_1`), clientData));
-          await requireDenied(() => m.tasks.updateTask(id(`task_${other}`), { title: 'HOMOLOG cruzado bloqueado' }));
-          await requireDenied(() => m.tasks.addTaskNote(id(`task_${other}`), 'HOMOLOG cruzado bloqueado'));
-          await requireDenied(() => m.publications.archivePublication(id(`publication_${other}`)));
+          await requireDenied(() => m.clients.updateClient(id(`client_${other}_1`), clientData, id(user === 'ownerA' ? 'A' : 'C')));
+          await requireDenied(() => m.tasks.updateTask(id(`task_${other}`), { title: 'HOMOLOG cruzado bloqueado' }, 0, id(user === 'ownerA' ? 'A' : 'C')));
+          await requireDenied(() => m.tasks.addTaskNote(id(`task_${other}`), 'HOMOLOG cruzado bloqueado', id(user === 'ownerA' ? 'A' : 'C')));
+          await requireDenied(() => m.publications.archivePublication(id(`publication_${other}`), id(user === 'ownerA' ? 'A' : 'C')));
         });
       },
       async () => {
@@ -113,64 +113,75 @@ async function main() {
       async () => as('viewerA', async () => {
         assert.ok((await m.clients.getClients()).length > 0); assert.ok((await m.tasks.getTasks()).length > 0);
         const c = id('client_A_1'), t = id('task_A'), p = id('publication_A');
-        for (const operation of [() => m.clients.createClient(clientData), () => m.clients.updateClient(c, clientData), () => m.clients.archiveClient(c), () => m.clients.restoreClient(c), () => m.tasks.createTask(taskData), () => m.tasks.updateTask(t, { title: 'HOMOLOG bloqueado' }), () => m.tasks.completeTask(t), () => m.tasks.reopenTask(t), () => m.tasks.archiveTask(t), () => m.tasks.restoreTask(t), () => m.tasks.addTaskNote(t, 'HOMOLOG bloqueado'), () => m.publications.createRealPublication(pubData), () => m.publications.updatePublicationAction(p, pubData), () => m.publications.archivePublication(p), () => m.publications.restorePublication(p), () => m.publications.regeneratePublicationApprovalLinkAction(p)]) await requireDenied(operation);
+        for (const operation of [() => m.clients.createClient(clientData, id('A')), () => m.clients.updateClient(c, clientData, id('A')), () => m.clients.archiveClient(c, id('A')), () => m.clients.restoreClient(c, id('A')), () => m.tasks.createTask(taskData, id('A')), () => m.tasks.updateTask(t, { title: 'HOMOLOG bloqueado' }, 0, id('A')), () => m.tasks.completeTask(t, 0, id('A')), () => m.tasks.reopenTask(t, 0, id('A')), () => m.tasks.archiveTask(t, 0, id('A')), () => m.tasks.restoreTask(t, 0, id('A')), () => m.tasks.addTaskNote(t, 'HOMOLOG bloqueado', id('A')), () => m.publications.createRealPublication(pubData, id('A')), () => m.publications.updatePublicationAction(p, pubData, id('A')), () => m.publications.archivePublication(p, id('A')), () => m.publications.restorePublication(p, id('A')), () => m.publications.regeneratePublicationApprovalLinkAction(p, id('A'), 1, new Date().toISOString())]) await requireDenied(operation);
       }),
-      async () => as('outsider', () => requireDenied(() => m.clients.createClient(clientData))),
+      async () => as('outsider', () => requireDenied(() => m.clients.createClient(clientData, id('A')))),
       async () => {
         assert.equal((await select('ownerA', 'disabled')).status, 200);
-        await as('ownerA', async () => { for (const operation of [() => m.clients.getClients(), () => m.tasks.getTasks(), () => m.publications.getRealPublications(), () => m.clients.createClient(clientData), () => m.tasks.createTask(taskData), () => m.publications.createRealPublication(pubData)]) await requireDenied(operation); });
+        await as('ownerA', async () => { for (const operation of [() => m.clients.getClients(), () => m.tasks.getTasks(), () => m.publications.getRealPublications(), () => m.clients.createClient(clientData, id('A')), () => m.tasks.createTask(taskData, id('A')), () => m.publications.createRealPublication(pubData, id('A'))]) await requireDenied(operation); });
         assert.equal((await select('ownerA', 'suspended')).status, 403); await select('ownerA', 'A');
         await db.organization.update({ where: { id: id('A') }, data: { isActive: false } });
-        try { await as('ownerA', async () => { for (const operation of [() => m.clients.getClients(), () => m.tasks.getTasks(), () => m.publications.getRealPublications(), () => m.clients.createClient(clientData)]) await requireDenied(operation); }); }
+        try { await as('ownerA', async () => { for (const operation of [() => m.clients.getClients(), () => m.tasks.getTasks(), () => m.publications.getRealPublications(), () => m.clients.createClient(clientData, id('A'))]) await requireDenied(operation); }); }
         finally { await db.organization.update({ where: { id: id('A') }, data: { isActive: true } }); }
       },
       async () => {
         await as('operator', () => m.companies.setOperatorActiveOrganization(id('disabled')));
-        await as('operator', () => requireDenied(() => m.clients.createClient(clientData)));
+        await as('operator', () => requireDenied(() => m.clients.createClient(clientData, id('disabled'))));
         await as('operator', () => requireDenied(() => m.companies.setOperatorActiveOrganization(id('suspended'))));
         await as('operator', () => m.companies.setOperatorActiveOrganization(id('A')));
-        const record = requireSuccess(await as('operator', () => m.clients.createClient(clientData)));
+        const record = requireSuccess(await as('operator', () => m.clients.createClient(clientData, id('A'))));
         const log = await db.auditLog.findFirst({ where: { target: record.id, userId: id('operator') } });
         assert.ok(log?.action.includes('SIMULACAO_OPERADOR'));
       },
       async () => as('adminA', async () => {
-        const record = requireSuccess(await m.clients.createClient(clientData));
-        requireSuccess(await m.clients.updateClient(record.id, { ...clientData, companyName: 'HOMOLOG atualizado' }));
-        requireSuccess(await m.clients.archiveClient(record.id)); assert.equal(await m.clients.getClientById(record.id), null);
-        requireSuccess(await m.clients.restoreClient(record.id)); assert.ok(await m.clients.getClientById(record.id));
+        const record = requireSuccess(await m.clients.createClient(clientData, id('A')));
+        requireSuccess(await m.clients.updateClient(record.id, { ...clientData, companyName: 'HOMOLOG atualizado' }, id('A')));
+        requireSuccess(await m.clients.archiveClient(record.id, id('A'))); assert.equal(await m.clients.getClientById(record.id), null);
+        requireSuccess(await m.clients.restoreClient(record.id, id('A'))); assert.ok(await m.clients.getClientById(record.id));
         assert.equal(await db.auditLog.count({ where: { target: record.id, organizationId: id('A') } }), 4);
       }),
       async () => as('memberA', async () => {
-        const task = await m.tasks.createTask(taskData); assert.equal(task.dueDate, '2026-10-15');
-        await m.tasks.updateTask(task.id, { title: 'HOMOLOG atualizado', dueDate: '2026-10-16' });
-        await m.tasks.addTaskNote(task.id, 'HOMOLOG nota real'); assert.equal((await m.tasks.getTaskNotes(task.id)).length, 1);
-        await m.tasks.completeTask(task.id); await m.tasks.reopenTask(task.id); await m.tasks.archiveTask(task.id);
+        const task = await m.tasks.createTask(taskData, id('A')); assert.equal(task.dueDate, '2026-10-15');
+        await m.tasks.updateTask(task.id, { title: 'HOMOLOG atualizado', dueDate: '2026-10-16' }, 0, id('A'));
+        await m.tasks.addTaskNote(task.id, 'HOMOLOG nota real', id('A')); assert.equal((await m.tasks.getTaskNotes(task.id)).length, 1);
+        await m.tasks.completeTask(task.id, 1, id('A')); await m.tasks.reopenTask(task.id, 2, id('A')); await m.tasks.archiveTask(task.id, 3, id('A'));
         assert.equal((await db.task.findUnique({ where: { id: task.id } })).status, 'archived');
-        assert.ok(!(await m.tasks.getTasks()).some(row => row.id === task.id)); await m.tasks.restoreTask(task.id);
+        assert.ok(!(await m.tasks.getTasks()).some(row => row.id === task.id)); await m.tasks.restoreTask(task.id, 4, id('A'));
         assert.ok((await m.tasks.getTasks()).some(row => row.id === task.id && row.dueDate === '2026-10-16'));
         assert.ok(await db.auditLog.count({ where: { target: task.id } }) >= 6);
+        const restored = await m.tasks.getTaskById(task.id);
+        const attempts = await Promise.all([
+          m.tasks.writeTask(id('A'), { kind: 'update', id: task.id, version: restored.version, data: { title: 'Sessão 1' } }),
+          as('adminA', () => n.tasks.writeTask(id('A'), { kind: 'update', id: task.id, version: restored.version, data: { description: 'Sessão 2' } }), n),
+        ]);
+        assert.equal(attempts.filter(result => result.success).length, 1);
+        assert.equal(attempts.filter(result => result.conflict).length, 1);
+        const winner = await db.task.findUniqueOrThrow({ where: { id: task.id } });
+        assert.equal(winner.version, restored.version + 1);
+        assert.notEqual(winner.title === 'Sessão 1', winner.description === 'Sessão 2');
       }),
       async () => {
         const publication = await freshPublication();
-        requireSuccess(await as('ownerA', () => m.publications.updatePublicationAction(publication.id, { ...pubData, caption: 'HOMOLOG atualizada' })));
-        const old = (await db.publication.findUnique({ where: { id: publication.id } })).approvalToken;
-        requireSuccess(await as('ownerA', () => m.publications.regeneratePublicationApprovalLinkAction(publication.id)));
+        requireSuccess(await as('ownerA', () => m.publications.updatePublicationAction(publication.id, { ...pubData, expectedVersion: publication.updatedAt, caption: 'HOMOLOG atualizada' }, id('A'))));
+        const current = await db.publication.findUnique({ where: { id: publication.id } });
+        const old = current.approvalToken;
+        requireSuccess(await as('ownerA', () => m.publications.regeneratePublicationApprovalLinkAction(publication.id, id('A'), current.revision, current.updatedAt.toISOString())));
         assert.equal(await request('', () => m.publications.getPublicationByApprovalToken(old)), null);
-        requireSuccess(await as('ownerA', () => m.publications.archivePublication(publication.id)));
-        requireSuccess(await as('ownerA', () => m.publications.restorePublication(publication.id)));
+        requireSuccess(await as('ownerA', () => m.publications.archivePublication(publication.id, id('A'))));
+        requireSuccess(await as('ownerA', () => m.publications.restorePublication(publication.id, id('A'))));
       },
       async () => {
         assert.equal((await select('ownerA', 'quota')).status, 200);
         const [left, right] = await Promise.all([db.$queryRawUnsafe('SELECT pg_backend_pid()::int AS pid FROM pg_sleep(0.2)'), n.prisma.default.$queryRawUnsafe('SELECT pg_backend_pid()::int AS pid FROM pg_sleep(0.2)')]);
         assert.notEqual(left[0].pid, right[0].pid);
-        const results = await Promise.all([as('ownerA', () => m.clients.createClient(clientData)), as('ownerA', () => n.clients.createClient(clientData), n)]);
+        const results = await Promise.all([as('ownerA', () => m.clients.createClient(clientData, id('quota'))), as('ownerA', () => n.clients.createClient(clientData, id('quota')), n)]);
         assert.equal(results.filter(row => row.success).length, 1);
         assert.equal(await db.client.count({ where: { organizationId: id('quota'), status: { not: 'archived' } } }), 3);
-        await as('ownerA', () => requireDenied(() => m.clients.restoreClient(id('client_quota_3'))));
+        await as('ownerA', () => requireDenied(() => m.clients.restoreClient(id('client_quota_3'), id('quota'))));
         await select('ownerA', 'A');
       },
       async () => {
-        await as('temporary', async () => { for (const operation of [() => m.clients.createClient(clientData), () => m.tasks.createTask(taskData), () => m.publications.createRealPublication(pubData), () => m.companies.resetOrganizationUserPassword(id('memberA'), context.secrets.HOMOLOG_TEST_PASSWORD)]) await requireDenied(operation); });
+        await as('temporary', async () => { for (const operation of [() => m.clients.createClient(clientData, id('A')), () => m.tasks.createTask(taskData, id('A')), () => m.publications.createRealPublication(pubData, id('A')), () => m.companies.resetOrganizationUserPassword(id('memberA'), context.secrets.HOMOLOG_TEST_PASSWORD)]) await requireDenied(operation); });
         assert.equal((await select('temporary', 'A')).status, 403); assert.equal((await as('temporary', () => m.firstPassword.checkMustChangePasswordAction())).mustChange, true);
       },
       async () => {
@@ -240,8 +251,8 @@ async function main() {
         const publicData = await request('', () => m.publications.getPublicationByApprovalToken(row.approvalToken));
         assert.ok(publicData);
         for (const field of ['organizationId', 'clientId', 'clientName', 'responsibleUser']) assert.equal(field in publicData, false);
-        requireSuccess(await request('', () => m.publications.approvePublicationByTokenAction(row.approvalToken)));
-        requireSuccess(await request('', () => m.publications.approvePublicationByTokenAction(row.approvalToken)));
+        requireSuccess(await request('', () => m.publications.approvePublicationByTokenAction(row.approvalToken, row.revision)));
+        requireSuccess(await request('', () => m.publications.approvePublicationByTokenAction(row.approvalToken, row.revision)));
         const logs = await db.auditLog.findMany({ where: { target: row.id, action: 'PUBLIC_APPROVAL_APPROVED_EXTERNAL' } });
         assert.equal(logs.length, 1); assert.equal(logs[0].userId, null);
       },
@@ -249,15 +260,16 @@ async function main() {
         const publication = await freshPublication(); const expired = controlledToken(25);
         await db.publication.update({ where: { id: publication.id }, data: { approvalToken: expired } });
         assert.equal(await request('', () => m.publications.getPublicationByApprovalToken(expired)), null);
-        await request('', () => requireDenied(() => m.publications.approvePublicationByTokenAction(expired)));
-        const revoked = controlledToken(); await db.publication.update({ where: { id: publication.id }, data: { approvalToken: revoked } });
-        requireSuccess(await as('ownerA', () => m.publications.regeneratePublicationApprovalLinkAction(publication.id)));
-        await request('', () => requireDenied(() => m.publications.approvePublicationByTokenAction(revoked)));
+        await request('', () => requireDenied(() => m.publications.approvePublicationByTokenAction(expired, publication.revision)));
+        const revoked = controlledToken(); const current = await db.publication.update({ where: { id: publication.id }, data: { approvalToken: revoked } });
+        requireSuccess(await as('ownerA', () => m.publications.regeneratePublicationApprovalLinkAction(publication.id, id('A'), current.revision, current.updatedAt.toISOString())));
+        await request('', () => requireDenied(() => m.publications.approvePublicationByTokenAction(revoked, publication.revision)));
       },
       async () => {
         const publication = await freshPublication(); const row = await db.publication.findUnique({ where: { id: publication.id } });
-        const decisions = await Promise.all([request('', () => m.publications.approvePublicationByTokenAction(row.approvalToken)), request('', () => n.publications.requestPublicationChangesByTokenAction(row.approvalToken, 'HOMOLOG ajuste'), n)]);
+        const decisions = await Promise.all([request('', () => m.publications.approvePublicationByTokenAction(row.approvalToken, row.revision)), request('', () => n.publications.requestPublicationChangesByTokenAction(row.approvalToken, 'HOMOLOG ajuste', row.revision), n)]);
         assert.equal(decisions.filter(result => result.success).length, 1);
+        assert.equal(await db.publicationDecision.count({ where: { publicationId: row.id, revision: row.revision } }), 1);
         assert.equal(await db.auditLog.count({ where: { target: row.id, userId: null } }), 1);
         assert.ok(['approved', 'changes_requested'].includes((await db.publication.findUnique({ where: { id: row.id } })).status));
       },
@@ -271,7 +283,7 @@ async function main() {
         try {
           await direct.$executeRawUnsafe(`CREATE FUNCTION public.${name}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'HOMOLOG_SYNTHETIC_AUDIT_FAILURE'; END; $$`); createdFunction = true;
           await direct.$executeRawUnsafe(`CREATE TRIGGER ${name} BEFORE INSERT ON public.audit_log FOR EACH ROW WHEN (NEW.target = '${row.id}' AND NEW."organizationId" = '${id('A')}' AND NEW."userId" IS NULL) EXECUTE FUNCTION public.${name}()`); createdTrigger = true;
-          await request('', () => requireDenied(() => m.publications.approvePublicationByTokenAction(row.approvalToken)));
+          await request('', () => requireDenied(() => m.publications.approvePublicationByTokenAction(row.approvalToken, row.revision)));
           assert.equal((await db.publication.findUnique({ where: { id: row.id } })).status, 'pending_approval');
           assert.equal(await db.auditLog.count({ where: { target: row.id, userId: null } }), 0);
         } finally {

@@ -1,5 +1,6 @@
 'use client';
 
+import PublicationHistory from '../../components/ui/publication-history';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Archive, CalendarDays, ChevronLeft, ChevronRight, Copy, ExternalLink, Image as ImageIcon, LayoutGrid, Link2,
   List, Maximize2, MoreHorizontal, Pencil, Plus, RefreshCw, Search, UserRound } from 'lucide-react';
@@ -61,7 +62,7 @@ interface PublicacoesViewProps {
   onArchiveMany: (ids: string[]) => Promise<{ success: boolean; archivedIds?: string[]; error?: string }>;
   onRestore: (id: string) => Promise<PublicationActionResult>;
   onRestoreMany: (ids: string[]) => Promise<{ success: boolean; data?: Publication[]; error?: string }>;
-  onRegenerateLink: (id: string) => Promise<PublicationActionResult>;
+  onRegenerateLink: (id: string, revision: number, version: string) => Promise<PublicationActionResult>;
 }
 
 const batchSize = 24;
@@ -98,7 +99,7 @@ function PublicationCard({ item, client, layout, canWrite, priority, now, pendin
   onOpen: () => void; onEdit: (index?: number) => void; onArchive: () => void; onRestore: () => void; onLink: () => void;
 }) {
   const archived = isArchived(item);
-  const linkExpired = !!item.approvalLinkExpiresAt && Date.parse(item.approvalLinkExpiresAt) <= now;
+  const linkExpired = item.approvalLinkStatus !== 'not_created' && !!item.approvalLinkExpiresAt && Date.parse(item.approvalLinkExpiresAt) <= now;
   const linkAvailable = !linkExpired && !archived && item.status !== 'changes_requested'
     && (!!item.approvalLink || item.approvalLinkStatus === 'active');
   const linkActive = !!item.approvalLink && linkAvailable;
@@ -159,7 +160,8 @@ function PublicationCard({ item, client, layout, canWrite, priority, now, pendin
       <button type="button" onClick={onOpen} className="block w-full rounded-sm text-left focus-visible:outline-2 focus-visible:outline-primary" aria-label={`Ler publicação de ${title}`}>
         <span className="pub-caption block min-h-9 whitespace-pre-line wrap-anywhere text-sm text-foreground-secondary">{item.caption || 'Sem legenda'}</span>
       </button>
-      {item.clientComments && <p className="line-clamp-2 border-l-2 border-warning pl-2 text-xs text-foreground-secondary" title={item.clientComments}>{item.clientComments}</p>}
+      <PublicationHistory item={item} />
+        {item.clientComments && <p className="line-clamp-2 border-l-2 border-warning pl-2 text-xs text-foreground-secondary" title={item.clientComments}>{item.clientComments}</p>}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-foreground-muted">
         <time dateTime={item.scheduledDate} className="flex items-center gap-1.5 tabular-nums"><CalendarDays aria-hidden="true" className="size-3.5 shrink-0" />{formatDateBR(item.scheduledDate) || 'Sem data'}</time>
         <span className="inline-flex min-w-0 items-center gap-1.5"><UserRound aria-hidden="true" className="size-3.5 shrink-0" /><span className="truncate">{item.responsibleUser || 'Sem responsável'}</span></span>
@@ -250,7 +252,8 @@ export default function PublicacoesView({ savedViews, defaultView, initialPublic
     setPending(item.id);
     const finish = notify.saving();
     try {
-      const result = await (operation === 'archive' ? onArchive : operation === 'restore' ? onRestore : onRegenerateLink)(item.id);
+      const result = operation === 'link' ? await onRegenerateLink(item.id, item.revision ?? 0, item.updatedAt ?? '')
+        : await (operation === 'archive' ? onArchive : onRestore)(item.id);
       if (!result.success) { notify.error(result.error || 'Não foi possível concluir a ação.'); return; }
       if (result.data) update(result.data);
       else if (operation === 'archive') update({ ...item, status: 'archived', archivedAt: new Date().toISOString() });
@@ -388,7 +391,8 @@ export default function PublicacoesView({ savedViews, defaultView, initialPublic
       </div> : undefined}>
       <div className="pub-viewer rounded-md bg-surface-subtle"><PublicationCreative {...publicationMedia(viewer.item, viewer.index)} play priority alt={`Criativo ${viewer.index + 1} da publicação`} /></div>
       <p className="mt-4 whitespace-pre-wrap wrap-anywhere text-sm text-foreground-secondary">{viewer.item.caption}</p>
-      {viewer.item.clientComments && <blockquote className="mt-3 border-l-2 border-warning pl-3 text-sm text-foreground-secondary">{viewer.item.clientComments}</blockquote>}
+      <PublicationHistory item={viewer.item} />
+              {viewer.item.clientComments && <blockquote className="mt-3 border-l-2 border-warning pl-3 text-sm text-foreground-secondary">{viewer.item.clientComments}</blockquote>}
     </Modal>}
   </div>;
 }

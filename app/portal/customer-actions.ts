@@ -6,7 +6,7 @@ import { getPortalSession, resolvePortalAccess } from '../../lib/portal-access';
 import { portalPublications, portalScope } from '../../lib/portal-data';
 import { getStageLabels, parseCommercialChange, resolveCommercialStage } from '../../lib/portal-leads';
 import { portalPath, portalText } from '../../lib/portal-policy';
-import { applyPublicationDecision } from '../../lib/publication-approval';
+import { applyPublicationDecision, reviewSelect } from '../../lib/publication-approval';
 import { serializable } from '../../lib/transaction';
 
 export async function portalVisit(accessId: string) {
@@ -84,6 +84,9 @@ export async function decidePortalPublication(accessId: string, publicationId: s
   try {
     const session = await getPortalSession();
     if (!session) throw new Error('Entre novamente.');
+    if (typeof accessId !== 'string' || !accessId.trim() || typeof publicationId !== 'string' || !publicationId.trim()) {
+      throw new Error('Publicação indisponível.');
+    }
     const decision = form.get('decision');
     const comment = portalText(form.get('comment') ?? '', 2000);
     if ((decision !== 'approved' && decision !== 'changes_requested' && decision !== 'comment') || (decision !== 'approved' && !comment)) throw new Error('Informe sua decisão ou escreva um comentário.');
@@ -91,14 +94,16 @@ export async function decidePortalPublication(accessId: string, publicationId: s
       const access = await resolvePortalAccess(tx, session.user.id, accessId, session.session.id);
       if (!access?.grants.approve) throw new Error('Seu acesso não permite aprovar publicações.');
       const where = { ...portalPublications(access), id: publicationId };
-      if (!await tx.publication.findFirst({ where, select: { id: true } })) throw new Error('Publicação indisponível.');
-      if (decision !== 'comment') {
-        const changed = await applyPublicationDecision(tx, where, decision, comment || null);
-        if (!changed.count) throw new Error('Uma decisão já foi registrada. Atualize a página.');
-      }
+      const row = await tx.publication.findFirst({ where, select: reviewSelect });
+      if (!row) throw new Error('Publicação indisponível.');
+      const recorded = await applyPublicationDecision(tx, row, where, {
+        revision: Number(form.get('revision')), decision, comment: comment || null,
+        author: { id: session.user.id, name: access.user.name },
+      });
+      if (!recorded) return;
       await tx.auditLog.create({ data: { organizationId: access.organizationId, userId: session.user.id, target: publicationId,
         action: decision === 'comment' ? 'CLIENT_PORTAL_PUBLICATION_COMMENT' : decision === 'approved' ? 'CLIENT_PORTAL_PUBLICATION_APPROVED' : 'CLIENT_PORTAL_PUBLICATION_CHANGES',
-        details: { clientId: access.clientId, comment, author: access.user.name } } });
+        details: { clientId: access.clientId, revision: row.revision } } });
     });
     revalidatePath(`${portalPath(accessId, 'social')}/${encodeURIComponent(publicationId)}`);
     revalidatePath('/publicacoes');

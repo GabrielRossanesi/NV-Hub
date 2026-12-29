@@ -1,6 +1,8 @@
 'use client';
 import { notify } from '../../lib/notifications';
 
+import { useFormOrganization } from '../../hooks/useFormOrganization';
+import { submitTask } from '../../lib/task-command';
 import { useDatabaseTenantContext } from '../../hooks/useDatabaseTenantContext';
 import { useWritePermission } from '../../hooks/useWritePermission';
 import React, { useState, useEffect, useCallback } from 'react';
@@ -34,13 +36,6 @@ import { isDatabaseDataMode } from '../../lib/data-mode';
 import { getClients } from '../clientes/actions';
 import {
   getTasks,
-  createTask,
-  updateTask,
-  completeTask,
-  reopenTask,
-  archiveTask,
-  restoreTask,
-  addTaskNote,
   getOrganizationMembers
 } from './actions';
 
@@ -73,6 +68,7 @@ export default function TarefasPageClient({
   const canWrite = useWritePermission('tasks');
   const isDatabaseMode = isDatabaseDataMode;
   const { context } = useDatabaseTenantContext();
+  const expectedOrg = useFormOrganization();
   const clientsEnabled = context?.features.clients === true;
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -191,6 +187,12 @@ export default function TarefasPageClient({
   const activeTeamMembers = isDatabaseMode ? dbMembers : sandboxStore.teamMembers;
   const activePublications = isDatabaseMode ? dbPublications : sandboxStore.publications;
   const publicationsEnabled = isDatabaseMode ? dbPublicationsEnabled : sandboxStore.currentFeatures.publications;
+  const closeNewTask = () => {
+    if (isLoading || ((taskTitle.trim() || taskDesc.trim()) && !window.confirm('Descartar a tarefa ainda não salva?'))) return;
+    setTaskTitle('');
+    setTaskDesc('');
+    setIsModalOpen(false);
+  };
   const openNewTask = (date?: string) => {
     setTaskChecked(false);
     setTaskError('');
@@ -220,20 +222,16 @@ export default function TarefasPageClient({
   });
 
   // Handlers for Task Actions (Database & Sandbox unified)
+  const changeStatus = (id: string, status: TaskStatus) => submitTask(expectedOrg, {
+    kind: 'update', id, version: activeTasks.find(task => task.id === id)?.version ?? -1, data: { status },
+  });
+
   const handleUpdateTaskStatus = async (taskId: string, status: TaskStatus) => {
     if (isDatabaseMode) {
       setIsLoading(true);
       const finishSaving = notify.saving();
       try {
-        if (status === 'completed') {
-          await completeTask(taskId);
-        } else {
-          const t = activeTasks.find(x => x.id === taskId);
-          if (t && t.status === 'completed') {
-            await reopenTask(taskId);
-          }
-          await updateTask(taskId, { status });
-        }
+        await changeStatus(taskId, status);
         await loadAllData();
         notify.success('Alteração salva.');
       } catch (err) {
@@ -254,7 +252,7 @@ export default function TarefasPageClient({
       setIsLoading(true);
       const finishSaving = notify.saving();
       try {
-        await updateTask(taskId, {
+        await submitTask(expectedOrg, { kind: 'update', id: taskId, version: updates.version ?? -1, data: {
           title: updates.title,
           description: updates.description,
           clientId: updates.clientId,
@@ -262,12 +260,9 @@ export default function TarefasPageClient({
           dueDate: updates.dueDate,
           priority: updates.priority,
           status: updates.status,
-        });
+        } });
         await loadAllData();
         notify.success('Alteração salva.');
-      } catch (err) {
-        notify.error(err instanceof Error ? err.message : 'Erro ao salvar alterações da tarefa.');
-        return false;
       } finally {
         finishSaving();
         setIsLoading(false);
@@ -283,7 +278,7 @@ export default function TarefasPageClient({
     setIsLoading(true);
       const finishSaving = notify.saving();
     try {
-      await archiveTask(taskId);
+      await changeStatus(taskId, 'archived');
       await loadAllData();
         notify.success('Alteração salva.');
     } catch (err) {
@@ -298,7 +293,7 @@ export default function TarefasPageClient({
     setIsLoading(true);
       const finishSaving = notify.saving();
     try {
-      await restoreTask(taskId);
+      await changeStatus(taskId, 'pending');
       await loadAllData();
         notify.success('Alteração salva.');
     } catch (err) {
@@ -314,7 +309,7 @@ export default function TarefasPageClient({
       setIsLoading(true);
       const finishSaving = notify.saving();
       try {
-        await addTaskNote(taskId, content);
+        await submitTask(expectedOrg, { kind: 'note', id: taskId, content });
         await loadAllData();
         notify.success('Alteração salva.');
       } catch (err) {
@@ -341,7 +336,7 @@ export default function TarefasPageClient({
       setIsLoading(true);
       const finishSaving = notify.saving();
       try {
-        await createTask({
+        await submitTask(expectedOrg, { kind: 'create', data: {
           title: taskTitle,
           clientId: selectedClientId || undefined,
           responsibleUser: taskResp || undefined,
@@ -349,7 +344,7 @@ export default function TarefasPageClient({
           priority: taskPriority,
           description: taskDesc || undefined,
           status: 'pending'
-        });
+        } });
 
         await loadAllData();
 
@@ -789,10 +784,11 @@ export default function TarefasPageClient({
       {/* Creation Modal */}
       <Modal
         isOpen={isModalOpen}
-        onClose={() => { if (!isLoading) setIsModalOpen(false); }}
+        onClose={closeNewTask}
         title="Cadastrar Nova Tarefa"
         description={isDatabaseMode ? "Preencha os detalhes e atribua a um colaborador." : "Preencha os dados da tarefa para a equipe."}
-        footer={<><Button type="button" variant="outline" disabled={isLoading} onClick={() => setIsModalOpen(false)}>Cancelar</Button>
+        footer={<>{taskError && <p role="alert" className="w-full self-center text-sm text-danger sm:mr-auto sm:w-auto">{taskError}</p>}
+          <Button type="button" variant="outline" disabled={isLoading} onClick={closeNewTask}>Cancelar</Button>
           <Button form="task-editor" disabled={!canWrite} type="submit" isLoading={isLoading}>Gravar tarefa</Button></>}
       >
         <form id="task-editor" onSubmit={handleCreateTask} noValidate className="space-y-4 pt-2">
@@ -854,7 +850,7 @@ export default function TarefasPageClient({
             rows={4}
           />
 
-          {taskError && <p role="alert" className="rounded-md bg-danger-subtle p-3 text-sm text-danger">{taskError}</p>}
+
         </form>
       </Modal>
     </div>

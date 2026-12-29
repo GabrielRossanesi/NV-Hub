@@ -12,6 +12,7 @@ import { publicationChannels, publicationSources, type PublicationChannel } from
 import { useStore } from '../../../../lib/store';
 import type { PublicApprovalPublication } from '../../../../types';
 import { approvePublicationByTokenAction, readPublicApproval, requestPublicationChangesByTokenAction } from '../../../publicacoes/actions';
+import { useApprovalMedia } from '../../../../components/ui/approval-media';
 import Gallery from './gallery';
 import styles from './review.module.css';
 
@@ -75,6 +76,7 @@ function Details({ publication }: { publication: PublicApprovalPublication }) {
   const date = formatDateBR(scheduledDate);
   return <section className={styles.details}>
     <h1 className="text-xl font-semibold tracking-tight text-balance">{companyName || 'Revisão da publicação'}</h1>
+    {publication.revision > 0 && <p className="text-sm text-foreground-muted">Revisão {publication.revision}</p>}
     <dl className="grid gap-5">
       {date && <div>
         <dt><CalendarDays aria-hidden size={18} />Data programada</dt>
@@ -94,39 +96,43 @@ function Details({ publication }: { publication: PublicApprovalPublication }) {
   </section>;
 }
 
-function Actions({ decide }: { decide: (status: Decision, feedback: string) => Promise<boolean> }) {
+class DecisionError extends Error {}
+
+function Actions({ decide, ready }: { ready: boolean; decide: (status: Decision, feedback: string) => Promise<boolean> }) {
   const [editing, setEditing] = useState(false);
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState('');
   const sending = useRef(false);
   const requestButton = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
 
   function toggleForm(open: boolean) {
-    setFailed(false);
+    if (!open && comment.trim() && !window.confirm('Descartar os ajustes ainda não enviados?')) return;
+    if (!open) setComment('');
+    setFailed('');
     setEditing(open);
     requestAnimationFrame(() => (open ? field : requestButton).current?.focus());
   }
 
   async function submit() {
-    if (sending.current || (editing && !comment.trim())) return;
+    if ((!editing && !ready) || sending.current || (editing && !comment.trim())) return;
     sending.current = true;
     setBusy(true);
-    setFailed(false);
+    setFailed('');
     try {
       if (await decide(editing ? 'changes_requested' : 'approved', comment.trim())) return;
-    } catch {
-      // A falha de transporte pode ocorrer antes ou depois da gravação.
+      setFailed('Não foi possível confirmar o envio. Tente novamente.');
+    } catch (error) {
+      setFailed(error instanceof DecisionError ? error.message : 'Não foi possível confirmar o envio. Tente novamente.');
     }
     sending.current = false;
     setBusy(false);
-    setFailed(true);
     if (editing) requestAnimationFrame(() => field.current?.focus());
   }
 
   return <div className={styles.actions}>
-    {failed && <p role="alert" className="mb-3 text-sm text-danger">Não foi possível confirmar o envio. Tente novamente.</p>}
+    {failed && <p role="alert" className="mb-3 text-sm text-danger">{failed}</p>}
     {editing ? (
       <form onSubmit={event => { event.preventDefault(); void submit(); }}
         onKeyDown={event => { if (!busy && event.key === 'Escape') toggleForm(false); }}>
@@ -143,7 +149,7 @@ function Actions({ decide }: { decide: (status: Decision, feedback: string) => P
       </form>
     ) : (
       <div className={styles.choices}>
-        <Button type="button" onClick={submit} isLoading={busy}>
+        <Button type="button" onClick={submit} disabled={!ready} isLoading={busy}>
           {!busy && <Check size={18} aria-hidden />}{busy ? 'Aprovando…' : failed ? 'Tentar aprovar novamente' : 'Aprovar publicação'}
         </Button>
         <Button ref={requestButton} variant="outline" type="button" disabled={busy} onClick={() => toggleForm(true)}>
@@ -165,12 +171,14 @@ function Pending({ publication, decide }: {
   publication: PublicApprovalPublication; decide: (status: Decision, feedback: string) => Promise<boolean>;
 }) {
   const mobile = useSyncExternalStore(subscribeToLayout, () => window.matchMedia(narrow).matches, () => false);
+  const sources = publicationSources({ imageUrl: publication.imageUrl ?? null, images: publication.images });
+  const media = useApprovalMedia(sources, publication.postType === 'carousel');
   const details = <Details publication={publication} />;
   return <Frame status="pending_approval">
     <main className={styles.layout}>
       <div className={styles.reading}>
         <article className={styles.post} aria-label="Prévia da publicação">
-          <Gallery sources={publicationSources({ imageUrl: publication.imageUrl ?? null, images: publication.images })}
+          <Gallery key={media.attempt} sources={sources} report={media.report}
             format={publication.postType} />
           {publication.caption && <section className={styles.caption}>
             <h2 className="mb-2 text-sm font-semibold">Legenda</h2>
@@ -181,7 +189,8 @@ function Pending({ publication, decide }: {
       </div>
       <aside className={styles.panel} aria-label="Aprovação da publicação">
         {!mobile && details}
-        <Actions decide={decide} />
+        {media.notice}
+        <Actions decide={decide} ready={media.ready} />
       </aside>
     </main>
   </Frame>;
@@ -242,7 +251,7 @@ function Approval({ token, id }: { token: string; id?: string }) {
     return <Notice title="Publicação indisponível"><p>Peça um novo link à agência.</p></Notice>;
   }
 
-  return <Pending publication={{ ...publication, approvalToken: token }} decide={async (status, feedback) => {
+  return <Pending publication={{ ...publication, revision: publication.revision ?? 0, approvalToken: token }} decide={async (status, feedback) => {
     if (deadline && Date.parse(deadline) <= Date.now()) {
       setExpired(true);
       return false;
@@ -254,15 +263,10 @@ function Approval({ token, id }: { token: string; id?: string }) {
       return useStore.getState().publications.some(item => item.approvalToken === token && item.status === status);
     }
     const response = status === 'approved'
-      ? await approvePublicationByTokenAction(token)
-      : await requestPublicationChangesByTokenAction(token, feedback);
-    if (!response.success) {
-      // Uma edição, revogação ou resposta concorrente pode ter invalidado esta tela.
-      const current = await readPublicApproval(token);
-      if (current !== 'retry') setResult(current);
-      return false;
-    }
-    setResult({ ...publication, approvalToken: token, status, approvalLinkStatus: status, clientComments: feedback || undefined });
+      ? await approvePublicationByTokenAction(token, publication.revision ?? 0)
+      : await requestPublicationChangesByTokenAction(token, feedback, publication.revision ?? 0);
+    if (!response.success) throw new DecisionError(response.error || 'Não foi possível confirmar o envio. Tente novamente.');
+    setResult({ ...publication, revision: publication.revision ?? 0, approvalToken: token, status, approvalLinkStatus: status, clientComments: feedback || undefined });
     return true;
   }} />;
 }
