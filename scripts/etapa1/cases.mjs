@@ -360,13 +360,21 @@ export async function run({ admin, left, right, memory, report }) {
       });
     }
 
-    // Política estrita: uma revogação confirmada antes do INSERT deve interromper a escrita.
-    // SERIALIZABLE por si só pode aceitar a ordem lógica inversa. Nesse caso o teste fica vermelho.
+    await test('B04 gravação válida com cliente ativo e vínculo vigente', async () => {
+      ok(await newTask('Controle permitido', a, 'neighbor'));
+      const rows = await admin.task.findMany({ where: { title: 'Controle permitido' } });
+      assert.equal(rows.length, 1);
+      assert.equal(rows[0].organizationId, 'A');
+      assert.equal(rows[0].clientId, 'neighbor');
+      assert.deepEqual((await events(rows[0].id)).map(e => e.action), ['TASK_CREATED']);
+    });
+
+    // Inclui a última janela antes da confirmação, com tarefa e auditoria já inseridas.
     for (const kind of ['troca de empresa', 'revogação do papel', 'fim do suporte', 'arquivamento do cliente']) {
       const member = kind === 'revogação do papel';
       const isSupport = kind === 'fim do suporte';
       const archive = kind === 'arquivamento do cliente';
-      for (const point of ['beforeTransaction','task.create']) {
+      for (const point of ['beforeTransaction','task.create','afterAudit']) {
         const label = kind + ' · ' + point;
         await test('B04 ' + label, async () => {
           const count = await admin.auditLog.count();
@@ -376,6 +384,11 @@ export async function run({ admin, left, right, memory, report }) {
           const writing = newTask(label, actor, archive ? 'neighbor' : undefined);
           try {
             const writer = await gate.arrived;
+            if (point !== 'beforeTransaction') assert(writer?.xid);
+            if (point === 'afterAudit') {
+              assert.equal(await admin.task.count({ where: { title: label } }), 0);
+              assert.equal(await admin.auditLog.count(), count);
+            }
             await admin.$transaction(async tx => {
               const revoker = await backend(tx);
               assert.notEqual(revoker.pid, writer?.pid ?? connection.pid);

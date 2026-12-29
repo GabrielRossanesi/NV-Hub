@@ -30,6 +30,9 @@ END $$;
 GRANT SELECT ON "user",session,organization,member,organization_feature,client,task,publication,task_note,audit_log
   TO nvhub_homolog_runtime;
 GRANT INSERT, UPDATE ON client,task,publication TO nvhub_homolog_runtime;
+-- FOR SHARE exige UPDATE em pelo menos uma coluna. O perfil de runtime do projeto
+-- já prevê UPDATE nessas tabelas. Restringir o laboratório à coluna de timestamp.
+GRANT UPDATE ("updatedAt") ON "user",session,organization,member TO nvhub_homolog_runtime;
 GRANT INSERT ON audit_log,task_note TO nvhub_homolog_runtime;
 COMMIT;
 

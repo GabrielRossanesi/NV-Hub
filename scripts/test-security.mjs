@@ -136,7 +136,12 @@ db.$transaction = async operation => {
   queue = new Promise(resolve => { release = resolve; });
   await previous;
   const snapshot = structuredClone(state);
-  const tx = { ...db, member: { ...db.member, findMany: transactionMemberFindMany } };
+  const tx = { ...db, member: { ...db.member, findMany: transactionMemberFindMany },
+    async $queryRaw(sql) {
+      // Este dublê valida o uso do bloqueio. A concorrência é testada no PostgreSQL.
+      assert.match(sql.join('?'), /FOR SHARE OF s, u, o/);
+      return [{ ok: 1 }];
+    } };
   transactionActive = true;
   try { return await operation(tx); }
   catch (error) { Object.assign(state, snapshot); throw error; }

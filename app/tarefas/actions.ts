@@ -1,7 +1,6 @@
 'use server';
 
-import { changedCompany, checkWriteSession, expectedCompany } from '../../lib/write-context';
-import { serializable } from '../../lib/transaction';
+import { changedCompany, writeInContext, expectedCompany } from '../../lib/write-context';
 import { requireClientRelation, tenantAuditAction, requireTenantFeature, resolveResponsible } from '../../lib/authorization';
 import { civilDate } from '../../lib/civil-date';
 import prisma from '../../lib/prisma';
@@ -171,8 +170,7 @@ export async function createTask(data: {
     throw new Error('Título da tarefa é obrigatório.');
   }
 
-  const dbTask = await serializable(async tx => {
-    await checkWriteSession(tx, session, expectedOrg, membership);
+  const dbTask = await writeInContext({ session, expectedOrg, membership, clientId: data.clientId }, async tx => {
     const resolvedClientId = data.clientId ? (await requireClientRelation(activeOrgId, data.clientId, tx)).id : null;
     const responsible = await resolveResponsible(activeOrgId, data.responsibleUser, tx);
     const resolvedUserId = responsible?.id ?? null;
@@ -226,8 +224,7 @@ export async function updateTask(id: string, data: TaskEdit, version: number, ex
   if (!Number.isSafeInteger(version) || version < 0) throw new Error(conflict);
   if (data.title !== undefined && !data.title.trim()) throw new Error('Título é obrigatório.');
 
-  return serializable(async tx => {
-    await checkWriteSession(tx, session, expectedOrg, membership);
+  return writeInContext({ session, expectedOrg, membership, clientId: data.clientId }, async tx => {
     const before = await tx.task.findFirst({ where: { id, organizationId } });
     if (!before) throw new Error('Tarefa indisponível.');
     if (before.version !== version) throw new Error(conflict);
@@ -300,8 +297,7 @@ export async function addTaskNote(taskId: string, content: string, expectedOrg: 
     throw new Error('Observação não pode ser vazia.');
   }
 
-  const dbNote = await serializable(async tx => {
-    await checkWriteSession(tx, session, expectedOrg, membership);
+  const dbNote = await writeInContext({ session, expectedOrg, membership }, async tx => {
     if (!await tx.task.findFirst({ where: { id: taskId, organizationId: activeOrgId, archivedAt: null } })) throw new Error('Tarefa indisponível.');
     const record = await tx.taskNote.create({
       data: {

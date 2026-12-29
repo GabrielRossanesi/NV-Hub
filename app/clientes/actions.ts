@@ -3,9 +3,8 @@
 import { tenantAuditAction, requireTenantFeature, resolveResponsible } from '../../lib/authorization';
 import { logServerError, actionError } from '../../lib/action-errors';
 import { enforceClientLimit } from '../../lib/client-limit';
-import { serializable } from '../../lib/transaction';
 import prisma from '../../lib/prisma';
-import { checkWriteSession, expectedCompany } from '../../lib/write-context';
+import { writeInContext, expectedCompany } from '../../lib/write-context';
 import { getSession, getActiveOrganizationId } from '../../lib/tenant';
 import { isDatabaseDataMode } from '../../lib/data-mode';
 import { measureServerTiming } from '../../lib/performance';
@@ -125,8 +124,7 @@ export async function createClient(data: {
       return { success: false, error: 'Formato de e-mail inválido.' };
     }
 
-    const dbClient = await serializable(async (tx) => {
-      await checkWriteSession(tx, session, expectedOrg, membership);
+    const dbClient = await writeInContext({ session, expectedOrg, membership }, async tx => {
       if (data.commercialStatus !== 'archived') await enforceClientLimit(tx, activeOrgId);
       const record = await tx.client.create({
         data: {
@@ -212,8 +210,7 @@ export async function updateClient(
       return { success: false, error: 'Cliente não encontrado ou acesso negado.' };
     }
 
-    const dbClient = await serializable(async (tx) => {
-      await checkWriteSession(tx, session, expectedOrg, membership);
+    const dbClient = await writeInContext({ session, expectedOrg, membership }, async tx => {
       if (existingClient.status === 'archived' && data.commercialStatus !== 'archived') await enforceClientLimit(tx, activeOrgId);
       const record = await tx.client.update({
         where: { id, organizationId: activeOrgId },
@@ -275,8 +272,7 @@ export async function archiveClient(id: string, expectedOrg: string): Promise<{ 
       return { success: false, error: 'Cliente não encontrado ou acesso negado.' };
     }
 
-    const dbClient = await serializable(async (tx) => {
-      await checkWriteSession(tx, session, expectedOrg, membership);
+    const dbClient = await writeInContext({ session, expectedOrg, membership }, async tx => {
       const record = await tx.client.update({
         where: { id, organizationId: activeOrgId },
         data: {
@@ -331,8 +327,7 @@ export async function restoreClient(id: string, expectedOrg: string): Promise<{ 
       return { success: false, error: 'Cliente não encontrado ou acesso negado.' };
     }
 
-    const dbClient = await serializable(async (tx) => {
-      await checkWriteSession(tx, session, expectedOrg, membership);
+    const dbClient = await writeInContext({ session, expectedOrg, membership }, async tx => {
       if (existingClient.status === 'archived') await enforceClientLimit(tx, activeOrgId);
       const record = await tx.client.update({
         where: { id, organizationId: activeOrgId },

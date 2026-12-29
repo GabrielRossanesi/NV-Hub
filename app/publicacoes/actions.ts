@@ -2,7 +2,7 @@
 
 import { requireTenantFeature, resolveResponsible, requireClientRelation } from '../../lib/authorization';
 import { decisionHistory } from '../../lib/publication-history';
-import { checkWriteSession, expectedCompany } from '../../lib/write-context';
+import { writeInContext, expectedCompany } from '../../lib/write-context';
 import { applyPublicationDecision, reviewSelect, changedReview, missingMedia, approvalUrl, validApprovalToken, approvalExpiry, assertPublicApprovalAvailable } from '../../lib/publication-approval';
 import { permissionDecision } from '../../lib/access-policy';
 import { serializable } from '../../lib/transaction';
@@ -281,8 +281,7 @@ export async function createRealPublication(data: PublicationMutation, expectedO
     const firstPlatform = data.platform || (data.channels && data.channels.length > 0 ? data.channels[0] : 'instagram');
     const finalChannels = data.channels && data.channels.length > 0 ? data.channels : [firstPlatform];
 
-    const dbPub = await serializable(async (tx) => {
-      await checkWriteSession(tx, session, expectedOrg, membership);
+    const dbPub = await writeInContext({ session, expectedOrg, membership, clientId: data.clientId }, async tx => {
       const canonicalClient = await requireClientRelation(activeOrgId, data.clientId, tx);
       const responsible = await resolveResponsible(activeOrgId, data.responsibleUser, tx);
       const owner = { organizationId: activeOrgId, userId: membership.userId };
@@ -408,8 +407,7 @@ export async function archivePublication(publicationId: string, expectedOrg: str
       return { success: false, error: 'Publicação não encontrada.' };
     }
 
-    await serializable(async (tx) => {
-      await checkWriteSession(tx, session, expectedOrg, membership);
+    await writeInContext({ session, expectedOrg, membership }, async tx => {
       await tx.publication.update({
         where: { id: publicationId, organizationId: activeOrgId, archivedAt: null, revision: dbPub.revision },
         data: {
@@ -450,8 +448,7 @@ export async function archivePublications(publicationIds: string[], expectedOrg:
       return { success: false, error: 'Selecione de 1 a 200 publicações.' };
     }
     const ids = [...new Set(publicationIds)];
-    await serializable(async tx => {
-      await checkWriteSession(tx, session, expectedOrg, membership);
+    await writeInContext({ session, expectedOrg, membership }, async tx => {
       const rows = await tx.publication.findMany({ where: { organizationId, id: { in: ids } },
         select: { id: true, companyName: true, status: true, archivedAt: true } });
       if (rows.length !== ids.length) throw new Error('A seleção mudou ou contém publicações indisponíveis. Recarregue a página.');
@@ -484,8 +481,7 @@ export async function restorePublications(publicationIds: string[], expectedOrg:
       return { success: false, error: 'Selecione de 1 a 200 publicações.' };
     }
     const ids = [...new Set(publicationIds)];
-    const restored = await serializable(async tx => {
-      await checkWriteSession(tx, session, expectedOrg, membership);
+    const restored = await writeInContext({ session, expectedOrg, membership }, async tx => {
       const rows = await tx.publication.findMany({ where: { organizationId, id: { in: ids } },
         select: { id: true, approvalToken: true, companyName: true, status: true, archivedAt: true } });
       if (rows.length !== ids.length) throw new Error('A seleção mudou ou contém publicações indisponíveis. Recarregue a página.');
@@ -531,8 +527,7 @@ export async function restorePublication(publicationId: string, expectedOrg: str
       return { success: false, error: 'Publicação não encontrada.' };
     }
 
-    const restored = await serializable(async (tx) => {
-      await checkWriteSession(tx, session, expectedOrg, membership);
+    const restored = await writeInContext({ session, expectedOrg, membership }, async tx => {
       const record = await tx.publication.update({
         where: { id: publicationId, organizationId: activeOrgId, revision: dbPub.revision,
           OR: [{ status: 'archived' }, { archivedAt: { not: null } }] },
@@ -609,8 +604,7 @@ export async function updatePublicationAction(
       statusUpdate = 'pending_approval';
     }
 
-    const updatedDbPub = await serializable(async (tx) => {
-      await checkWriteSession(tx, session, expectedOrg, membership);
+    const updatedDbPub = await writeInContext({ session, expectedOrg, membership, clientId: data.clientId }, async tx => {
       const canonicalClient = await requireClientRelation(activeOrgId, data.clientId, tx);
       const responsible = await resolveResponsible(activeOrgId, data.responsibleUser, tx);
       const owner = { organizationId: activeOrgId, userId: membership.userId };
@@ -690,8 +684,7 @@ export async function regeneratePublicationApprovalLinkAction(
     if (dbPub.archivedAt || dbPub.status === 'archived') throw new Error('Restaure a publicação antes de gerar um link.');
     const token = generateShortToken();
 
-    const updatedDbPub = await serializable(async (tx) => {
-      await checkWriteSession(tx, session, expectedOrg, membership);
+    const updatedDbPub = await writeInContext({ session, expectedOrg, membership, clientId: dbPub.clientId }, async tx => {
       if (dbPub.clientId) await requireClientRelation(activeOrgId, dbPub.clientId, tx);
       if (revision !== dbPub.revision || expectedVersion !== dbPub.updatedAt.toISOString()) throw new Error(changedReview);
       const record = await tx.publication.update({

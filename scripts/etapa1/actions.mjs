@@ -50,12 +50,14 @@ export function actions(db, id) {
       await pause('beforeTransaction');
       return client.$transaction(tx => operation(new Proxy(tx, { get(target, model) {
         const delegate = target[model];
-        if (!['publication','task','client','publicationDecision'].includes(model)) return delegate;
+        if (!['publication','task','client','publicationDecision','auditLog'].includes(model)) return delegate;
         return new Proxy(delegate, { get(table, method) {
           if (!['update', 'updateMany', 'create'].includes(method)) return table[method];
           return async args => {
             await pause(model + '.' + method, tx);
-            return table[method](args);
+            const result = await table[method](args);
+            if (model === 'auditLog' && method === 'create') await pause('afterAudit', tx);
+            return result;
           };
         } });
       } })), options);

@@ -2,7 +2,7 @@
 
 import { createHmac, randomInt } from 'node:crypto';
 import { requireTenantFeature } from '../../lib/authorization';
-import { checkWriteSession, changedCompany, expectedCompany } from '../../lib/write-context';
+import { writeInContext, changedCompany, expectedCompany } from '../../lib/write-context';
 import { getSession } from '../../lib/tenant';
 import { checkRateLimit } from '../../lib/rate-limit';
 import prisma from '../../lib/prisma';
@@ -82,8 +82,7 @@ export async function preparePublicationCreative(form: FormData, expectedOrg: st
       return { error: 'Informe um arquivo ou uma URL.' };
     }
     const source = originalUrl ? 'external_url' : 'upload';
-    const id = await prisma.$transaction(async tx => {
-      await checkWriteSession(tx, session, expectedOrg, membership);
+    const id = await writeInContext({ session, expectedOrg, membership }, async tx => {
       const assetHash = await storePublicationAsset(tx, organizationId, image);
       const draft = await tx.publicationMediaDraft.create({
         data: { organizationId, userId, assetHash, originalUrl, originalBytes, name, source, expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000) },
