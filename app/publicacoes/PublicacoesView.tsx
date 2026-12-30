@@ -1,5 +1,6 @@
 'use client';
 
+import { useWriteIntent } from '../../hooks/useWriteIntent';
 import PublicationHistory from '../../components/ui/publication-history';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Archive, CalendarDays, ChevronLeft, ChevronRight, Copy, ExternalLink, Image as ImageIcon, LayoutGrid, Link2,
@@ -56,7 +57,7 @@ interface PublicacoesViewProps {
   clients: Client[];
   members: { name: string }[];
   prepare?: (data: FormData) => Promise<{ media?: PreparedPublicationCreative; error?: string }>;
-  onCreate: (payload: PublicationFormPayload) => Promise<PublicationActionResult>;
+  onCreate: (payload: PublicationFormPayload, intent: string) => Promise<PublicationActionResult>;
   onUpdate: (id: string, payload: PublicationFormPayload) => Promise<PublicationActionResult>;
   onArchive: (id: string) => Promise<PublicationActionResult>;
   onArchiveMany: (ids: string[]) => Promise<{ success: boolean; archivedIds?: string[]; error?: string }>;
@@ -214,6 +215,7 @@ export default function PublicacoesView({ savedViews, defaultView, initialPublic
   const [filters, setFilters] = useState(initial);
   const [focused, setFocused] = useState(plannerIntent?.publicationId || '');
   const [limit, setLimit] = useState(batchSize);
+  const intent = useWriteIntent();
   const [editor, setEditor] = useState<{ item?: Publication; recoverIndex?: number } | null>(plannerIntent?.create ? {} : null);
   const [archive, setArchive] = useState<Publication | null>(null);
   const [selecting, setSelecting] = useState(false);
@@ -241,6 +243,7 @@ export default function PublicacoesView({ savedViews, defaultView, initialPublic
   const applyFilters = (next: ViewFilters) => { setFilters(next); setLimit(batchSize); setFocused(''); clearSelection(); };
   const update = (result: Publication) => setPublications(items => items.map(item => item.id === result.id ? result : item));
   const closeEditor = () => {
+    intent.reset();
     setEditor(null);
     const url = new URL(window.location.href);
     if (url.searchParams.get('nova') === '1') {
@@ -268,7 +271,7 @@ export default function PublicacoesView({ savedViews, defaultView, initialPublic
   };
 
   const save = async (payload: PublicationFormPayload) => {
-    const result = editor?.item ? await onUpdate(editor.item.id, payload) : await onCreate(payload);
+    const result = editor?.item ? await onUpdate(editor.item.id, payload) : await onCreate(payload, intent.key());
     if (result.success && result.data) {
       if (editor?.item) update(result.data);
       else { setPublications(items => [result.data!, ...items.filter(item => item.id !== result.data!.id)]); applyFilters(emptyFilters); }

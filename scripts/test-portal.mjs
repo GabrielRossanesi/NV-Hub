@@ -51,6 +51,7 @@ let lead = { id: 'lead-a', organizationId: 'org-a', clientId: 'client-a', versio
 let postStatus = 'pending_approval';
 const activities = [], audits = [], decisions = [];
 const db = {
+  writeIntent: { createMany: async () => ({ count: 1 }) },
   clientPortalAccess: { findFirst: async ({ where }) => {
     assert.equal(where.user.portalOnly, true);
     assert.equal(where.client.organization.isActive, true);
@@ -104,7 +105,7 @@ assert.equal((await portal.loadPortalAccess('access-a', 'meta')).kind, 'denied')
 assert.equal((await portal.loadPortalAccess('access-a', 'reports')).kind, 'denied');
 modulesActive = ['social', 'leads'];
 const { savePortalLead, decidePortalPublication } = load('app/portal/customer-actions');
-const leadForm = new FormData(); leadForm.set('version', '0'); leadForm.set('stage', 'working'); leadForm.set('contact', 'on'); leadForm.set('note', 'Atendimento retornado.');
+const leadForm = new FormData(); leadForm.set('intent', crypto.randomUUID()); leadForm.set('version', '0'); leadForm.set('stage', 'working'); leadForm.set('contact', 'on'); leadForm.set('note', 'Atendimento retornado.');
 permissions = ['social', 'approve', 'leads'];
 assert.equal((await savePortalLead('access-a', 'lead-a', leadForm)).success, false);
 permissions.push('editLeads');
@@ -114,7 +115,7 @@ assert.equal(lead.status, 'in_progress'); assert.equal(lead.version, 1); assert(
 assert.equal(activities.length, 1); assert.equal(activities[0].actorName, 'Pessoa A');
 assert.equal(activities[0].kind, 'update'); assert.equal(activities[0].visibleInPortal, true);
 assert.equal((await savePortalLead('access-a', 'lead-a', leadForm)).success, false);
-const decision = new FormData(); decision.set('decision', 'approved');
+const decision = new FormData(); decision.set('intent', crypto.randomUUID()); decision.set('decision', 'approved');
 decision.set('revision', '1');
 for (const value of ['approved', 'changes_requested', 'comment']) {
   decision.set('decision', value);

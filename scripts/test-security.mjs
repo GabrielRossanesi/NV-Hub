@@ -65,7 +65,7 @@ function matches(row, where = {}) {
     return (row?.[key] ?? null) === value;
   });
 }
-const db = {};
+const db = { writeIntent: { createMany: async () => ({ count: 1 }) } };
 for (const [model, collection] of Object.entries({ organization: 'organizations', user: 'users', member: 'members', client: 'clients', task: 'tasks', publication: 'publications', publicationDecision: 'decisions', session: 'sessions', account: 'accounts', auditLog: 'auditLogs', personalEvent: 'personalEvents', taskNote: 'notes' })) {
   db[model] = {
     async findUnique({ where }) { return enrich((state[collection] || []).find(row => matches(row, where)), collection); },
@@ -189,9 +189,14 @@ async function moduleUrl(path) {
   return url;
 }
 const load = async path => import(await moduleUrl(resolve(path)));
-const clients = await load('app/clientes/actions.ts');
-const tasks = await load('app/tarefas/actions.ts');
-const publications = await load('app/publicacoes/actions.ts');
+// Existing authorization cases each represent an independent user intent.
+const withIntent = fn => (...args) => fn(...args, crypto.randomUUID());
+const clientActions = await load('app/clientes/actions.ts');
+const taskActions = await load('app/tarefas/actions.ts');
+const publicationActions = await load('app/publicacoes/actions.ts');
+const clients = { ...clientActions, createClient: withIntent(clientActions.createClient) };
+const tasks = { ...taskActions, createTask: withIntent(taskActions.createTask), addTaskNote: withIntent(taskActions.addTaskNote) };
+const publications = { ...publicationActions, createRealPublication: withIntent(publicationActions.createRealPublication) };
 const tenant = await load('lib/tenant.ts');
 const passwords = await load('app/primeiro-acesso/actions.ts');
 const operator = await load('app/empresas/actions.ts');
@@ -1058,7 +1063,7 @@ await test('duas empresas válidas, aba desatualizada não direciona gravações
   state.sessions[0].activeOrganizationId = 'B';
   const snapshot = structuredClone(state.auditLogs);
   for (const request of [
-    tasks.writeTask('A', { kind: 'create', data: { title: 'Local', priority: 'medium' } }),
+    tasks.writeTask('A', { kind: 'create', intent: crypto.randomUUID(), data: { title: 'Local', priority: 'medium' } }),
     tasks.writeTask('A', { kind: 'update', id, version: 0, data: { title: 'Local' } }),
     clients.createClient(clientPayload, 'A'), clients.updateClient('cA', clientPayload, 'A'),
     publications.createRealPublication(publicationPayload, 'A'),

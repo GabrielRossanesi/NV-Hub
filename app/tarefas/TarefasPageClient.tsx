@@ -1,4 +1,5 @@
 'use client';
+import { useWriteIntent } from '../../hooks/useWriteIntent';
 import { notify } from '../../lib/notifications';
 
 import { useFormOrganization } from '../../hooks/useFormOrganization';
@@ -69,6 +70,7 @@ export default function TarefasPageClient({
   const isDatabaseMode = isDatabaseDataMode;
   const { context } = useDatabaseTenantContext();
   const expectedOrg = useFormOrganization();
+  const intent = useWriteIntent();
   const clientsEnabled = context?.features.clients === true;
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -194,6 +196,7 @@ export default function TarefasPageClient({
     setIsModalOpen(false);
   };
   const openNewTask = (date?: string) => {
+    intent.reset();
     setTaskChecked(false);
     setTaskError('');
     if (date) setTaskDueDate(date);
@@ -309,8 +312,9 @@ export default function TarefasPageClient({
       setIsLoading(true);
       const finishSaving = notify.saving();
       try {
-        await submitTask(expectedOrg, { kind: 'note', id: taskId, content });
+        await submitTask(expectedOrg, { kind: 'note', id: taskId, content, intent: intent.key(taskId) });
         await loadAllData();
+        intent.reset(taskId);
         notify.success('Alteração salva.');
       } catch (err) {
         notify.error(err instanceof Error ? err.message : 'Erro ao adicionar observação.');
@@ -336,7 +340,7 @@ export default function TarefasPageClient({
       setIsLoading(true);
       const finishSaving = notify.saving();
       try {
-        await submitTask(expectedOrg, { kind: 'create', data: {
+        await submitTask(expectedOrg, { kind: 'create', intent: intent.key(), data: {
           title: taskTitle,
           clientId: selectedClientId || undefined,
           responsibleUser: taskResp || undefined,

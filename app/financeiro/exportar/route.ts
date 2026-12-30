@@ -2,7 +2,7 @@ import prisma from '../../../lib/prisma';
 import { getCurrentDatabaseTenantContext } from '../../../lib/tenant-context-actions';
 import { formatDateBR } from '../../../lib/date';
 import { operationalToday, taskDay } from '../../../lib/task-template-plan';
-import { financeAmount, financeCsv, financeFilters, financeKinds, financeMethods, financePeriod, financeStatus, financeStatuses, type FinanceKind } from '../../../lib/tenant-finance';
+import { financeAmount, financeCsv, financeFilters, financeKinds, financeMethods, financePeriod, financeStatus, type FinanceKind } from '../../../lib/tenant-finance';
 import { financeTitleSelect, financeTitleWhere } from '../../../lib/tenant-finance-data';
 
 const maxRows = 20_000;
@@ -40,7 +40,7 @@ export async function GET(request: Request) {
       const due = taskDay(row.dueDate);
       return [row.title, financeKinds[row.kind as FinanceKind], row.category, row.counterparty ?? '', formatDateBR(due),
         financeAmount(row.amountCents), financeAmount(row.settledCents), financeAmount(row.cancelledAt ? 0 : row.amountCents - row.settledCents),
-        financeStatuses[financeStatus({ ...row, dueDate: due }, todayKey)]];
+        financeStatus({ ...row, dueDate: due }, todayKey).label];
     }));
   }
   return new Response(csv, { headers: { ...headers, 'Content-Type': 'text/csv; charset=utf-8',

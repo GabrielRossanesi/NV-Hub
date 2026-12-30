@@ -67,7 +67,7 @@ async function main() {
     const clientData = { name: 'Contato sintético', companyName: 'HOMOLOG CRUD', commercialStatus: 'active' };
     const taskData = { title: 'HOMOLOG tarefa CRUD', priority: 'medium', clientId: id('client_A_1'), responsibleUser: id('memberA'), dueDate: '2026-10-15' };
     const pubData = { clientId: id('client_A_1'), clientName: 'Sintético', companyName: 'HOMOLOG', imageUrl: `${context.manifest.appOrigin}/icon.svg`, images: [], postType: 'single_image', caption: 'HOMOLOG publicação CRUD', scheduledDate: '2026-10-15', responsibleUser: id('memberA'), platform: 'instagram', channels: ['instagram'] };
-    const freshPublication = async () => requireSuccess(await as('ownerA', () => m.publications.createRealPublication(pubData, id('A'))));
+    const freshPublication = async () => requireSuccess(await as('ownerA', () => m.publications.createRealPublication(pubData, id('A'), crypto.randomUUID())));
     const tests = [
       async () => { const s = await as('ownerA', () => m.tenant.getSession()); assert.equal(s.user.id, id('ownerA')); assert.ok(await db.session.findUnique({ where: { id: s.session.id } })); },
       async () => { assert.equal((await select('ownerA', 'B')).status, 403); assert.equal((await select('ownerA', 'quota')).status, 200); assert.equal((await as('ownerA', () => m.tenant.getSession())).session.activeOrganizationId, id('quota')); assert.equal((await select('ownerA', 'A')).status, 200); },
@@ -88,16 +88,16 @@ async function main() {
         await requireDenied(() => m.clients.updateClient(id('client_B_1'), clientData, id('A')));
         await requireDenied(() => m.clients.archiveClient(id('client_B_1'), id('A')));
         await requireDenied(() => m.tasks.updateTask(id('task_B'), { title: 'HOMOLOG intrusão' }, 0, id('A')));
-        await requireDenied(() => m.tasks.createTask({ ...taskData, clientId: id('client_B_1') }, id('A')));
-        await requireDenied(() => m.tasks.createTask({ ...taskData, responsibleUser: id('memberB') }, id('A')));
+        await requireDenied(() => m.tasks.createTask({ ...taskData, clientId: id('client_B_1') }, id('A'), crypto.randomUUID()));
+        await requireDenied(() => m.tasks.createTask({ ...taskData, responsibleUser: id('memberB') }, id('A'), crypto.randomUUID()));
         await requireDenied(() => m.publications.updatePublicationAction(id('publication_B'), pubData, id('A')));
-        await requireDenied(() => m.publications.createRealPublication({ ...pubData, clientId: id('client_B_1') }, id('A')));
+        await requireDenied(() => m.publications.createRealPublication({ ...pubData, clientId: id('client_B_1') }, id('A'), crypto.randomUUID()));
       }),
       async () => {
         for (const [user, other] of [['ownerA','C'],['ownerC','A']]) await as(user, async () => {
           await requireDenied(() => m.clients.updateClient(id(`client_${other}_1`), clientData, id(user === 'ownerA' ? 'A' : 'C')));
           await requireDenied(() => m.tasks.updateTask(id(`task_${other}`), { title: 'HOMOLOG cruzado bloqueado' }, 0, id(user === 'ownerA' ? 'A' : 'C')));
-          await requireDenied(() => m.tasks.addTaskNote(id(`task_${other}`), 'HOMOLOG cruzado bloqueado', id(user === 'ownerA' ? 'A' : 'C')));
+          await requireDenied(() => m.tasks.addTaskNote(id(`task_${other}`), 'HOMOLOG cruzado bloqueado', id(user === 'ownerA' ? 'A' : 'C'), crypto.randomUUID()));
           await requireDenied(() => m.publications.archivePublication(id(`publication_${other}`), id(user === 'ownerA' ? 'A' : 'C')));
         });
       },
@@ -113,37 +113,37 @@ async function main() {
       async () => as('viewerA', async () => {
         assert.ok((await m.clients.getClients()).length > 0); assert.ok((await m.tasks.getTasks()).length > 0);
         const c = id('client_A_1'), t = id('task_A'), p = id('publication_A');
-        for (const operation of [() => m.clients.createClient(clientData, id('A')), () => m.clients.updateClient(c, clientData, id('A')), () => m.clients.archiveClient(c, id('A')), () => m.clients.restoreClient(c, id('A')), () => m.tasks.createTask(taskData, id('A')), () => m.tasks.updateTask(t, { title: 'HOMOLOG bloqueado' }, 0, id('A')), () => m.tasks.completeTask(t, 0, id('A')), () => m.tasks.reopenTask(t, 0, id('A')), () => m.tasks.archiveTask(t, 0, id('A')), () => m.tasks.restoreTask(t, 0, id('A')), () => m.tasks.addTaskNote(t, 'HOMOLOG bloqueado', id('A')), () => m.publications.createRealPublication(pubData, id('A')), () => m.publications.updatePublicationAction(p, pubData, id('A')), () => m.publications.archivePublication(p, id('A')), () => m.publications.restorePublication(p, id('A')), () => m.publications.regeneratePublicationApprovalLinkAction(p, id('A'), 1, new Date().toISOString())]) await requireDenied(operation);
+        for (const operation of [() => m.clients.createClient(clientData, id('A'), crypto.randomUUID()), () => m.clients.updateClient(c, clientData, id('A')), () => m.clients.archiveClient(c, id('A')), () => m.clients.restoreClient(c, id('A')), () => m.tasks.createTask(taskData, id('A'), crypto.randomUUID()), () => m.tasks.updateTask(t, { title: 'HOMOLOG bloqueado' }, 0, id('A')), () => m.tasks.completeTask(t, 0, id('A')), () => m.tasks.reopenTask(t, 0, id('A')), () => m.tasks.archiveTask(t, 0, id('A')), () => m.tasks.restoreTask(t, 0, id('A')), () => m.tasks.addTaskNote(t, 'HOMOLOG bloqueado', id('A'), crypto.randomUUID()), () => m.publications.createRealPublication(pubData, id('A'), crypto.randomUUID()), () => m.publications.updatePublicationAction(p, pubData, id('A')), () => m.publications.archivePublication(p, id('A')), () => m.publications.restorePublication(p, id('A')), () => m.publications.regeneratePublicationApprovalLinkAction(p, id('A'), 1, new Date().toISOString())]) await requireDenied(operation);
       }),
-      async () => as('outsider', () => requireDenied(() => m.clients.createClient(clientData, id('A')))),
+      async () => as('outsider', () => requireDenied(() => m.clients.createClient(clientData, id('A'), crypto.randomUUID()))),
       async () => {
         assert.equal((await select('ownerA', 'disabled')).status, 200);
-        await as('ownerA', async () => { for (const operation of [() => m.clients.getClients(), () => m.tasks.getTasks(), () => m.publications.getRealPublications(), () => m.clients.createClient(clientData, id('A')), () => m.tasks.createTask(taskData, id('A')), () => m.publications.createRealPublication(pubData, id('A'))]) await requireDenied(operation); });
+        await as('ownerA', async () => { for (const operation of [() => m.clients.getClients(), () => m.tasks.getTasks(), () => m.publications.getRealPublications(), () => m.clients.createClient(clientData, id('A'), crypto.randomUUID()), () => m.tasks.createTask(taskData, id('A'), crypto.randomUUID()), () => m.publications.createRealPublication(pubData, id('A'), crypto.randomUUID())]) await requireDenied(operation); });
         assert.equal((await select('ownerA', 'suspended')).status, 403); await select('ownerA', 'A');
         await db.organization.update({ where: { id: id('A') }, data: { isActive: false } });
-        try { await as('ownerA', async () => { for (const operation of [() => m.clients.getClients(), () => m.tasks.getTasks(), () => m.publications.getRealPublications(), () => m.clients.createClient(clientData, id('A'))]) await requireDenied(operation); }); }
+        try { await as('ownerA', async () => { for (const operation of [() => m.clients.getClients(), () => m.tasks.getTasks(), () => m.publications.getRealPublications(), () => m.clients.createClient(clientData, id('A'), crypto.randomUUID())]) await requireDenied(operation); }); }
         finally { await db.organization.update({ where: { id: id('A') }, data: { isActive: true } }); }
       },
       async () => {
         await as('operator', () => m.companies.setOperatorActiveOrganization(id('disabled')));
-        await as('operator', () => requireDenied(() => m.clients.createClient(clientData, id('disabled'))));
+        await as('operator', () => requireDenied(() => m.clients.createClient(clientData, id('disabled'), crypto.randomUUID())));
         await as('operator', () => requireDenied(() => m.companies.setOperatorActiveOrganization(id('suspended'))));
         await as('operator', () => m.companies.setOperatorActiveOrganization(id('A')));
-        const record = requireSuccess(await as('operator', () => m.clients.createClient(clientData, id('A'))));
+        const record = requireSuccess(await as('operator', () => m.clients.createClient(clientData, id('A'), crypto.randomUUID())));
         const log = await db.auditLog.findFirst({ where: { target: record.id, userId: id('operator') } });
         assert.ok(log?.action.includes('SIMULACAO_OPERADOR'));
       },
       async () => as('adminA', async () => {
-        const record = requireSuccess(await m.clients.createClient(clientData, id('A')));
+        const record = requireSuccess(await m.clients.createClient(clientData, id('A'), crypto.randomUUID()));
         requireSuccess(await m.clients.updateClient(record.id, { ...clientData, companyName: 'HOMOLOG atualizado' }, id('A')));
         requireSuccess(await m.clients.archiveClient(record.id, id('A'))); assert.equal(await m.clients.getClientById(record.id), null);
         requireSuccess(await m.clients.restoreClient(record.id, id('A'))); assert.ok(await m.clients.getClientById(record.id));
         assert.equal(await db.auditLog.count({ where: { target: record.id, organizationId: id('A') } }), 4);
       }),
       async () => as('memberA', async () => {
-        const task = await m.tasks.createTask(taskData, id('A')); assert.equal(task.dueDate, '2026-10-15');
+        const task = await m.tasks.createTask(taskData, id('A'), crypto.randomUUID()); assert.equal(task.dueDate, '2026-10-15');
         await m.tasks.updateTask(task.id, { title: 'HOMOLOG atualizado', dueDate: '2026-10-16' }, 0, id('A'));
-        await m.tasks.addTaskNote(task.id, 'HOMOLOG nota real', id('A')); assert.equal((await m.tasks.getTaskNotes(task.id)).length, 1);
+        await m.tasks.addTaskNote(task.id, 'HOMOLOG nota real', id('A'), crypto.randomUUID()); assert.equal((await m.tasks.getTaskNotes(task.id)).length, 1);
         await m.tasks.completeTask(task.id, 1, id('A')); await m.tasks.reopenTask(task.id, 2, id('A')); await m.tasks.archiveTask(task.id, 3, id('A'));
         assert.equal((await db.task.findUnique({ where: { id: task.id } })).status, 'archived');
         assert.ok(!(await m.tasks.getTasks()).some(row => row.id === task.id)); await m.tasks.restoreTask(task.id, 4, id('A'));
@@ -174,14 +174,14 @@ async function main() {
         assert.equal((await select('ownerA', 'quota')).status, 200);
         const [left, right] = await Promise.all([db.$queryRawUnsafe('SELECT pg_backend_pid()::int AS pid FROM pg_sleep(0.2)'), n.prisma.default.$queryRawUnsafe('SELECT pg_backend_pid()::int AS pid FROM pg_sleep(0.2)')]);
         assert.notEqual(left[0].pid, right[0].pid);
-        const results = await Promise.all([as('ownerA', () => m.clients.createClient(clientData, id('quota'))), as('ownerA', () => n.clients.createClient(clientData, id('quota')), n)]);
+        const results = await Promise.all([as('ownerA', () => m.clients.createClient(clientData, id('quota'), crypto.randomUUID())), as('ownerA', () => n.clients.createClient(clientData, id('quota'), crypto.randomUUID()), n)]);
         assert.equal(results.filter(row => row.success).length, 1);
         assert.equal(await db.client.count({ where: { organizationId: id('quota'), status: { not: 'archived' } } }), 3);
         await as('ownerA', () => requireDenied(() => m.clients.restoreClient(id('client_quota_3'), id('quota'))));
         await select('ownerA', 'A');
       },
       async () => {
-        await as('temporary', async () => { for (const operation of [() => m.clients.createClient(clientData, id('A')), () => m.tasks.createTask(taskData, id('A')), () => m.publications.createRealPublication(pubData, id('A')), () => m.companies.resetOrganizationUserPassword(id('memberA'), context.secrets.HOMOLOG_TEST_PASSWORD)]) await requireDenied(operation); });
+        await as('temporary', async () => { for (const operation of [() => m.clients.createClient(clientData, id('A'), crypto.randomUUID()), () => m.tasks.createTask(taskData, id('A'), crypto.randomUUID()), () => m.publications.createRealPublication(pubData, id('A'), crypto.randomUUID()), () => m.companies.resetOrganizationUserPassword(id('memberA'), context.secrets.HOMOLOG_TEST_PASSWORD)]) await requireDenied(operation); });
         assert.equal((await select('temporary', 'A')).status, 403); assert.equal((await as('temporary', () => m.firstPassword.checkMustChangePasswordAction())).mustChange, true);
       },
       async () => {

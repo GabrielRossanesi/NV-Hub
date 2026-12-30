@@ -57,18 +57,5 @@ export async function portalOverview(access: ClientScope, grants: PortalAccess['
 
 export function portalAdAccounts(access: ClientScope, provider: 'meta' | 'google') {
   return prisma.adConnection.findMany({ where: { ...portalScope(access), provider }, orderBy: { id: 'asc' },
-    select: { id: true, accountName: true } });
-}
-
-export async function portalAdSummaries(access: ClientScope, providers: ('meta' | 'google')[], start: string, end: string) {
-  if (!providers.length) return [];
-  const { organizationId, clientId } = portalScope(access);
-  return prisma.$queryRaw<{ id: string; provider: 'meta' | 'google'; label: string | null; currency: string; spend: number; clicks: number; impressions: number; conversions: number }[]>`
-    SELECT ac.id, ac.provider, ac."accountName" AS label, ac.currency,
-      COALESCE(sum(c.spend), 0)::float AS spend, COALESCE(sum(c.clicks), 0)::float AS clicks,
-      COALESCE(sum(c.impressions), 0)::float AS impressions, COALESCE(sum(c.conversions), 0)::float AS conversions
-    FROM ad_connection ac LEFT JOIN ad_campaign c ON c."connectionId" = ac.id
-    WHERE ac."organizationId" = ${organizationId} AND ac."clientId" = ${clientId}
-      AND ac.provider = ANY(${providers}::text[]) AND ac."periodStart" = ${start} AND ac."periodEnd" = ${end} AND ac.currency IS NOT NULL AND ac."lastSyncAt" IS NOT NULL
-    GROUP BY ac.id ORDER BY ac.provider, ac.id`;
+    select: { id: true, accountName: true, timezone: true } });
 }

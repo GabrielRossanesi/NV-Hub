@@ -44,7 +44,7 @@ export function PortalResultsReport({ access, query }: { access: PortalAccess; q
   <div className="portal-card space-y-1"><p className="font-semibold">{brand?.name || access.client.organization.name} · {access.client.companyName}</p><DateRange start={period.start} end={period.end} />
     <small className="text-foreground-muted">Período de comparação</small><DateRange start={period.previousStart} end={period.previousEnd} /></div>
   <PeriodFilter value={period}>{!!services.length && <label className="grid gap-1 text-sm font-medium">Serviço<select name="service" defaultValue={service ?? ''} className="min-h-10 rounded border border-input bg-surface px-2"><option value="">Todos</option>{services.map(id => <option key={id} value={id}>{portalModules[id]}</option>)}</select></label>}</PeriodFilter>
-  {included.length ? <PortalOverviewPage access={{ ...access, grants: { ...access.grants, reads: included } }} period={period} embedded /> : <PortalEmpty>A equipe ainda não liberou serviços com indicadores para este acesso.</PortalEmpty>}
+  {included.length ? <PortalOverviewPage access={{ ...access, grants: { ...access.grants, reads: included } }} period={period} query={query} embedded /> : <PortalEmpty>A equipe ainda não liberou serviços com indicadores para este acesso.</PortalEmpty>}
   </>;
 }
 

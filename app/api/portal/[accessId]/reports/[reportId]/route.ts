@@ -1,5 +1,6 @@
 import { loadPortalAccess } from '../../../../../../lib/portal-access';
-import { portalAdSummaries, portalOverview, portalReports } from '../../../../../../lib/portal-data';
+import { portalAdSummaries } from '../../../../../../lib/portal-ads';
+import { portalOverview, portalReports } from '../../../../../../lib/portal-data';
 import { portalPeriod } from '../../../../../../lib/portal-period';
 import { portalModules, portalReportServices } from '../../../../../../lib/portal-policy';
 import prisma from '../../../../../../lib/prisma';
@@ -29,10 +30,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ acce
     if (!included.length) return new Response(null, { status: 404, headers });
     const providers = (['meta', 'google'] as const).filter(provider => included.includes(provider));
     const [view, ads] = await Promise.all([portalOverview(result.access, { ...result.access.grants, reads: included }, period),
-      portalAdSummaries(result.access, providers, period.start, period.end)]);
-    const rows = [['Serviço', 'Indicador', 'Valor', 'Moeda', 'Início', 'Fim', 'Período']];
+      portalAdSummaries(result.access, providers, query)]);
+    const rows = [['Serviço', 'Indicador', 'Valor', 'Moeda', 'Início', 'Fim', 'Período', 'Origem', 'Fuso', 'Cobertura', 'Última sincronização (UTC)', 'Sincronização']];
     const add = (service: string, label: string, value: number | null | undefined, currency = '', previous = false) => {
-      if (value != null) rows.push([service, label, String(value), currency, previous ? period.previousStart : period.start, previous ? period.previousEnd : period.end, previous ? 'Anterior' : 'Atual']);
+      if (value != null) rows.push([service, label, String(value), currency, previous ? period.previousStart : period.start, previous ? period.previousEnd : period.end, previous ? 'Anterior' : 'Atual', '', '', '', '', '']);
     };
     if (included.includes('leads')) {
       add('Leads', 'Recebidos', view.total);
@@ -50,12 +51,15 @@ export async function GET(request: Request, { params }: { params: Promise<{ acce
       add('Social Media', 'Programadas ou aprovadas', view.scheduled);
       add('Social Media', 'Aguardando aprovação', view.pending);
     }
-    for (const account of ads) {
-      const name = [portalModules[account.provider], account.label].filter(Boolean).join(' / ');
-      add(name, 'Investimento', account.spend, account.currency);
-      add(name, 'Impressões', account.impressions);
-      add(name, 'Cliques', account.clicks);
-      add(name, 'Conversões atribuídas', account.conversions);
+    for (const { accounts } of ads) for (const account of accounts) {
+      const name = [portalModules[account.provider], account.label || 'Conta de anúncios'].join(' / ');
+      const metrics = account.totals;
+      for (const [label, value] of [['Investimento', metrics?.spend], ['Impressões', metrics?.impressions],
+        ['Cliques', metrics?.clicks], ['Conversões atribuídas', metrics?.conversions]] as const) {
+        rows.push([name, label, value == null ? 'Indisponível' : String(value), account.currency ?? '',
+          account.period.start, account.period.end, 'Atual', account.source, account.zone ?? '', account.timing,
+          account.syncedAt?.toISOString() ?? '', account.failed ? 'Falha na última tentativa' : account.syncedAt ? 'Sincronizado' : 'Aguardando']);
+      }
     }
     return exportCsv(rows, 'relatorio-de-resultados.csv');
   }

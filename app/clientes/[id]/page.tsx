@@ -1,4 +1,5 @@
 'use client';
+import { useWriteIntent } from '../../../hooks/useWriteIntent';
 import PublicationHistory from '../../../components/ui/publication-history';
 import { notify } from '../../../lib/notifications';
 
@@ -45,6 +46,7 @@ export default function ClientProfilePage() {
   const router = useRouter();
   const mounted = useMounted();
   const expectedOrg = useFormOrganization();
+  const intent = useWriteIntent();
   const canWriteTasks = useWritePermission('tasks');
   const canManagePortal = useWritePermission('clients');
   const canSharePublications = useWritePermission('publications');
@@ -266,7 +268,7 @@ export default function ClientProfilePage() {
       const finishSaving = notify.saving();
       try {
         setIsLoadingDb(true);
-        await submitTask(expectedOrg, { kind: 'create', data: {
+        await submitTask(expectedOrg, { kind: 'create', intent: intent.key(), data: {
           title: taskTitle,
           clientId: clientId,
           responsibleUser: taskResp,
@@ -1086,7 +1088,7 @@ export default function ClientProfilePage() {
                 <CardTitle>Tarefas do Cliente</CardTitle>
                 <CardDescription>Fluxo de tarefas criadas pela equipe ou geradas automaticamente.</CardDescription>
               </div>
-              <Button size="sm" disabled={!canWriteTasks} onClick={() => setIsTaskModalOpen(true)} className="flex items-center gap-1 h-9">
+              <Button size="sm" disabled={!canWriteTasks} onClick={() => { intent.reset(); setIsTaskModalOpen(true); }} className="flex items-center gap-1 h-9">
                 <Plus className="h-4 w-4" /> Nova Tarefa
               </Button>
             </CardHeader>
@@ -1097,7 +1099,7 @@ export default function ClientProfilePage() {
                     title="Nenhuma tarefa vinculada"
                     description="Não existem tarefas registradas para este cliente."
                     actionLabel="Criar Tarefa"
-                    onAction={() => setIsTaskModalOpen(true)}
+                    onAction={() => { intent.reset(); setIsTaskModalOpen(true); }}
                   />
                 </div>
               ) : (

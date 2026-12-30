@@ -20,7 +20,7 @@ export default async function TrafficPage({ searchParams }: { searchParams: Prom
     const connections = await tx.adConnection.findMany({
       where, select: {
         id: true, clientId: true, client: { select: { companyName: true } }, provider: true, accountName: true, accountId: true,
-        currency: true, budget: true, amountDue: true, lastSyncAt: true, lastError: true, periodStart: true, periodEnd: true,
+        timezone: true, currency: true, budget: true, amountDue: true, lastSyncAt: true, lastError: true, periodStart: true, periodEnd: true,
       }, orderBy: [{ client: { companyName: 'asc' } }, { provider: 'asc' }, { accountId: 'asc' }],
     });
     const groups = connections.length ? await tx.adCampaign.groupBy({
@@ -32,7 +32,7 @@ export default async function TrafficPage({ searchParams }: { searchParams: Prom
   const rows = buildTrafficOverview(connections.map(item => ({
     id: item.id, clientId: item.clientId, clientName: item.client.companyName,
     provider: item.provider, label: item.accountName || item.accountId,
-    currency: item.currency, budget: item.budget === null ? null : Number(item.budget),
+    timezone: item.timezone, currency: item.currency, budget: item.budget === null ? null : Number(item.budget),
     amountDue: item.provider === 'meta' && item.amountDue !== null ? Number(item.amountDue) : null,
     lastSyncAt: item.lastSyncAt, syncFailed: !!item.lastError, periodStart: item.periodStart, periodEnd: item.periodEnd,
   })), groups.map(group => ({

@@ -3,7 +3,7 @@ import { addTaskDays, nextTaskOccurrence, taskDay } from './task-template-plan';
 
 export const financeKinds = { receivable: 'A receber', payable: 'A pagar' } as const;
 export type FinanceKind = keyof typeof financeKinds;
-export const financeStatuses = { open: 'Em aberto', overdue: 'Vencido', partial: 'Parcial', settled: 'Liquidado', cancelled: 'Cancelado' } as const;
+export const financeStatuses = { open: 'Sem baixa', partial: 'Parcial', settled: 'Liquidado', cancelled: 'Cancelado' } as const;
 export type FinanceStatus = keyof typeof financeStatuses;
 export const financeMethods = { pix: 'Pix', transfer: 'Transferência', boleto: 'Boleto', card: 'Cartão', cash: 'Dinheiro', other: 'Outro' } as const;
 export const maxFinanceCents = 2_147_483_647;
@@ -35,27 +35,30 @@ export function financePeriod(month: string) {
   return { start, end };
 }
 
-export type FinanceFilters = { month: string; kind: FinanceKind | 'all'; status: FinanceStatus | 'all'; search: string };
+export type FinanceFilters = { month: string; kind: FinanceKind | 'all'; status: FinanceStatus | 'all' | 'balance'; due: 'all' | 'overdue' | 'current'; search: string };
 export function financeFilters(params: Record<string, string | string[] | undefined>, today: string): FinanceFilters {
   const read = (key: string) => typeof params[key] === 'string' ? params[key] : '';
   const month = read('mes'), kind = read('tipo'), status = read('situacao');
   return {
     month: month === 'todos' || financeMonthPattern.test(month) ? month : today.slice(0, 7),
     kind: Object.hasOwn(financeKinds, kind) ? kind as FinanceKind : 'all',
-    status: Object.hasOwn(financeStatuses, status) ? status as FinanceStatus : 'all',
+    due: status === 'overdue' || read('vencimento') === 'overdue' ? 'overdue' : read('vencimento') === 'current' ? 'current' : 'all',
+    status: status === 'balance' ? 'balance' : Object.hasOwn(financeStatuses, status) ? status as FinanceStatus : 'all',
     search: read('busca').trim().slice(0, 140),
   };
 }
 
 export function financeParams(filters: FinanceFilters) {
-  return new URLSearchParams({ mes: filters.month, tipo: filters.kind, situacao: filters.status, busca: filters.search });
+  return new URLSearchParams({ mes: filters.month, tipo: filters.kind, situacao: filters.status, vencimento: filters.due, busca: filters.search });
 }
 
-export function financeStatus(entry: { cancelledAt: unknown; settledCents: number; amountCents: number; dueDate: string }, today: string): FinanceStatus {
-  if (entry.cancelledAt) return 'cancelled';
-  if (entry.settledCents === entry.amountCents) return 'settled';
-  if (entry.dueDate < today) return 'overdue';
-  return entry.settledCents > 0 ? 'partial' : 'open';
+export function financeStatus(entry: { cancelledAt: unknown; settledCents: number; amountCents: number; dueDate: string }, today: string) {
+  const payment: FinanceStatus = entry.cancelledAt ? 'cancelled' : entry.settledCents === entry.amountCents ? 'settled'
+    : entry.settledCents > 0 ? 'partial' : 'open';
+  const pending = payment === 'partial' || payment === 'open';
+  const overdue = pending && entry.dueDate < today;
+  const due = !pending ? '' : overdue ? 'Vencido' : entry.dueDate === today ? 'Vence hoje' : 'A vencer';
+  return { payment, due, overdue, label: [financeStatuses[payment], due].filter(Boolean).join(' · ') };
 }
 
 export function monthlyTitles(amount: number, date: Date, count: number, mode: 'single' | 'split' | 'repeat') {

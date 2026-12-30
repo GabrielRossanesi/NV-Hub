@@ -51,7 +51,7 @@ export default function PublicacoesPageClient({
       savedViews={savedViews}
       defaultView={defaultView}
       prepare={form => preparePublicationCreative(form, expectedOrg)}
-      onCreate={(payload: PublicationFormPayload) => createRealPublication(payload, expectedOrg)}
+      onCreate={(payload: PublicationFormPayload, intent) => createRealPublication(payload, expectedOrg, intent)}
       onUpdate={(id: string, payload: PublicationFormPayload) => updatePublicationAction(id, payload, expectedOrg)}
       onArchive={(id: string) => archivePublication(id, expectedOrg)}
       onArchiveMany={ids => archivePublications(ids, expectedOrg)}

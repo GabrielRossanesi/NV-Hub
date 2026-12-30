@@ -1,8 +1,7 @@
-import { operationalToday } from '../../lib/task-template-plan';
 import type { PortalAccess } from '../../lib/portal-access';
-import { portalAdHistory } from '../../lib/portal-ads';
+import { adWindow, campaignTotals, portalAdHistory } from '../../lib/portal-ads';
 import { portalAdAccounts } from '../../lib/portal-data';
-import { portalPage, portalParam, portalPeriod } from '../../lib/portal-period';
+import { portalPage, portalParam } from '../../lib/portal-period';
 import { portalModules, portalPath } from '../../lib/portal-policy';
 import PortalChart from './portal-chart';
 import { DateRange, Metric, PeriodFilter, PortalEmpty, PortalPager, PortalTitle } from './portal-ui';
@@ -14,30 +13,32 @@ const types: Record<string, string> = { SEARCH: 'Pesquisa', DISPLAY: 'Display', 
 const breakdownLabels = { adSets: 'Conjuntos de anúncios', ads: 'Anúncios', keywords: 'Palavras-chave', searchTerms: 'Termos de pesquisa' } as const;
 
 export default async function PortalAdsView({ access, provider, query }: { access: PortalAccess; provider: 'meta' | 'google'; query: Record<string, string | string[] | undefined> }) {
-  const today = operationalToday();
-  const period = portalPeriod(query, portalParam(query, 'period') ? today : new Date(today.getTime() - 86_400_000));
   const accounts = await portalAdAccounts(access, provider);
   const chosen = accounts.find(account => account.id === portalParam(query, 'account')) ?? accounts[0];
+  const window = adWindow(query, chosen?.timezone ?? null);
+  const { period } = window;
   const availableBreakdowns: AdBreakdownKind[] = provider === 'meta' ? ['adSets', 'ads'] : ['keywords', 'searchTerms'];
   const breakdown = availableBreakdowns.find(kind => kind === portalParam(query, 'detail'));
-  const selected = chosen && (await portalAdHistory(access, provider, chosen.id, period, breakdown))[0];
+  const selected = chosen && (await portalAdHistory(access, provider, chosen.id, window, breakdown))[0];
   const page = portalPage(query), pageSize = 25;
   const resultLabel = provider === 'meta' ? 'Conversões de lead atribuídas' : 'Conversões atribuídas';
   const scopeBase = portalPath(access.id, provider);
   const campaigns = selected?.current ?? [];
   const hasData = selected?.covered || selected?.fallback;
-  const totals = campaigns.reduce((values, row) => ({ spend: values.spend + row.spend, clicks: values.clicks + row.clicks, impressions: values.impressions + row.impressions, conversions: values.conversions + row.conversions }), { spend: 0, clicks: 0, impressions: 0, conversions: 0 });
-  const conversionValue = campaigns.reduce((sum, row) => sum + (row.conversionValue ?? 0), 0);
+  const totals = campaignTotals(campaigns);
+  const conversionValue = campaigns.length && campaigns.every(row => row.conversionValue != null)
+    ? campaigns.reduce((sum, row) => sum + row.conversionValue!, 0) : null;
   const money = (value: number) => selected?.currency ? new Intl.NumberFormat('pt-BR', { style: 'currency', currency: selected.currency }).format(value) : number.format(value);
   return <><PortalTitle title={portalModules[provider]} />
     {!selected ? <PortalEmpty>Nenhuma conta vinculada. Os resultados aparecem após a conexão e a primeira sincronização da agência.</PortalEmpty> : <>
       <PeriodFilter value={period}><label className="grid gap-1 text-sm font-medium">Conta<select name="account" defaultValue={selected.id} className="min-h-10 rounded border border-input bg-surface px-2">{accounts.map((account, i) => <option key={account.id} value={account.id}>{account.accountName || `Conta ${i + 1}`}</option>)}</select></label></PeriodFilter>
       <section className="portal-card space-y-3"><div className="flex flex-wrap items-start justify-between gap-3">
         <div><h2 className="font-semibold">Resultados de {portalModules[provider]}</h2>
-          {(selected.covered || selected.fallback) && <DateRange start={selected.covered ? period.start : selected.periodStart!} end={selected.covered ? period.end : selected.periodEnd!} />}</div>
-        <p className="text-xs text-foreground-muted">{selected.lastError || selected.portalSyncFailures ? 'Falha na última sincronização' : selected.lastDailySync || selected.lastSyncAt ? `Atualizado em ${(selected.lastDailySync ?? selected.lastSyncAt)!.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}` : 'Aguardando sincronização'}</p>
+          {window.valid && <DateRange start={period.start} end={period.end} />}</div>
+        <p className="text-xs text-foreground-muted">{selected.lastError || selected.portalSyncFailures ? 'Falha na última tentativa · ' : ''}Última sincronização · {selected.freshness}</p>
       </div>
-      {!selected.covered && <p className="text-sm text-foreground-muted">{selected.fallback ? 'Período solicitado sem cobertura completa. Exibindo o último período consolidado.' : 'As métricas estarão disponíveis quando o período for sincronizado.'}</p>}
+      <p className="text-sm text-foreground-muted">{selected.source} · {selected.timing} · {selected.zone ?? 'Fuso indisponível'} · {selected.currency ?? 'Moeda indisponível'}</p>
+      {!selected.covered && <p className="text-sm text-foreground-muted">{selected.fallback ? 'Série diária incompleta. Consolidado da mesma faixa de datas.' : 'Sem cobertura para esta seleção. Dados ausentes não representam zero.'}</p>}
       {hasData && <dl className="portal-metric-grid">
         <Metric title="Investimento" value={money(totals.spend)} /><Metric title="Impressões" value={number.format(totals.impressions)} />
         <Metric title="Cliques" value={number.format(totals.clicks)} /><Metric title={resultLabel} value={number.format(totals.conversions)} help="Resultados atribuídos pela plataforma de anúncios." />
@@ -46,7 +47,7 @@ export default async function PortalAdsView({ access, provider, query }: { acces
         <Metric title="Custo por mil impressões (CPM)" value={totals.impressions ? money(totals.spend * 1000 / totals.impressions) : null} />
         <Metric title="Custo por resultado" value={totals.conversions ? money(totals.spend / totals.conversions) : null} />
         {provider === 'google' ? <><Metric title="Taxa de conversão por clique" value={totals.clicks ? percent.format(totals.conversions / totals.clicks) : null} />
-          <Metric title="Retorno sobre anúncios (ROAS)" value={conversionValue > 0 && totals.spend > 0 ? `${number.format(conversionValue / totals.spend)}×` : null} help="Valor de conversão informado pelo Google dividido pelo investimento. Consulte a configuração de receita da conta." /></> : <>
+          <Metric title="Retorno sobre anúncios (ROAS)" value={conversionValue !== null && totals.spend > 0 ? `${number.format(conversionValue / totals.spend)}×` : null} help="Valor de conversão informado pelo Google dividido pelo investimento. Consulte a configuração de receita da conta." /></> : <>
           <Metric title="Alcance único" value={selected.reach == null ? null : number.format(selected.reach)} help="Disponível para um dia sincronizado, sem somar pessoas entre dias." />
           <Metric title="Frequência" value={selected.reach ? number.format(totals.impressions / Number(selected.reach)) : null} />
         </>}

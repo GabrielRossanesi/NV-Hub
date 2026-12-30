@@ -1,5 +1,6 @@
 'use server';
 
+import { claimIntent } from '../../lib/write-intent';
 import { changedCompany, writeInContext, expectedCompany } from '../../lib/write-context';
 import { requireClientRelation, tenantAuditAction, requireTenantFeature, resolveResponsible } from '../../lib/authorization';
 import { civilDate } from '../../lib/civil-date';
@@ -150,7 +151,7 @@ export async function createTask(data: {
   priority: TaskPriority;
   description?: string;
   status?: TaskStatus;
-}, expectedOrg: string): Promise<TeamTask> {
+}, expectedOrg: string, intent: string): Promise<TeamTask> {
   if (!isDatabaseDataMode) {
     throw new Error('Operação disponível apenas no modo database.');
   }
@@ -171,11 +172,17 @@ export async function createTask(data: {
   }
 
   const dbTask = await writeInContext({ session, expectedOrg, membership, clientId: data.clientId }, async tx => {
+    const receipt = await claimIntent(tx, activeOrgId, executorId, 'task', intent, data);
+    if (receipt.replay) return tx.task.findFirstOrThrow({
+      where: { id: receipt.resultId, organizationId: activeOrgId },
+      include: { client: true, assignedUser: true, notes: { orderBy: { createdAt: 'asc' } } },
+    });
     const resolvedClientId = data.clientId ? (await requireClientRelation(activeOrgId, data.clientId, tx)).id : null;
     const responsible = await resolveResponsible(activeOrgId, data.responsibleUser, tx);
     const resolvedUserId = responsible?.id ?? null;
     const record = await tx.task.create({
       data: {
+        id: receipt.resultId,
         organizationId: activeOrgId,
         title: data.title,
         description: data.description || null,
@@ -277,7 +284,7 @@ export async function restoreTask(id: string, version: number, expectedOrg: stri
   return updateTask(id, { status: 'pending' }, version, expectedOrg);
 }
 
-export async function addTaskNote(taskId: string, content: string, expectedOrg: string): Promise<TaskNote> {
+export async function addTaskNote(taskId: string, content: string, expectedOrg: string, intent: string): Promise<TaskNote> {
   if (typeof taskId !== 'string' || !taskId.trim()) throw new Error('Tarefa indisponível.');
   if (!isDatabaseDataMode) {
     throw new Error('Operação disponível apenas no modo database.');
@@ -299,8 +306,11 @@ export async function addTaskNote(taskId: string, content: string, expectedOrg: 
 
   const dbNote = await writeInContext({ session, expectedOrg, membership }, async tx => {
     if (!await tx.task.findFirst({ where: { id: taskId, organizationId: activeOrgId, archivedAt: null } })) throw new Error('Tarefa indisponível.');
+    const receipt = await claimIntent(tx, activeOrgId, executorId, 'task-note', intent, { taskId, content });
+    if (receipt.replay) return tx.taskNote.findFirstOrThrow({ where: { id: receipt.resultId, organizationId: activeOrgId, taskId } });
     const record = await tx.taskNote.create({
       data: {
+        id: receipt.resultId,
         organizationId: activeOrgId,
         taskId,
         authorUserId: executorId,
@@ -330,12 +340,12 @@ export async function addTaskNote(taskId: string, content: string, expectedOrg: 
 
 // Return expected business errors explicitly. Production Server Actions redact uncaught exceptions.
 export async function writeTask(expectedOrg: string, command:
-  | { kind: 'create'; data: Parameters<typeof createTask>[0] }
+  | { kind: 'create'; intent: string; data: Parameters<typeof createTask>[0] }
   | { kind: 'update'; id: string; version: number; data: TaskEdit }
-  | { kind: 'note'; id: string; content: string }) {
+  | { kind: 'note'; intent: string; id: string; content: string }) {
   try {
-    if (command.kind === 'create') await createTask(command.data, expectedOrg);
-    else if (command.kind === 'note') await addTaskNote(command.id, command.content, expectedOrg);
+    if (command.kind === 'create') await createTask(command.data, expectedOrg, command.intent);
+    else if (command.kind === 'note') await addTaskNote(command.id, command.content, expectedOrg, command.intent);
     else if (command.kind === 'update') await updateTask(command.id, command.data, command.version, expectedOrg);
     else throw new Error('Operação inválida.');
     return { success: true as const };

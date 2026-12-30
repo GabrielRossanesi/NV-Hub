@@ -62,6 +62,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
 
     <section aria-label="Resumo financeiro" className="space-y-3">
       <h2 className="text-section-title font-semibold">Resumo de {label}</h2>
+      <p className="text-xs text-foreground-muted">Resumo mensal de toda a empresa. Os filtros abaixo afetam a lista e o CSV. Os atrasos já fazem parte dos saldos em aberto de seus respectivos meses.</p>
       <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border [overflow-wrap:anywhere] xl:grid-cols-4">
         <MetricCard variant="strip" title="Recebido" value={financeMoney(summary.received)} />
         <MetricCard variant="strip" title="Pago" value={financeMoney(summary.paid)} />
@@ -70,8 +71,8 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       </div>
       {(summary.overdueReceivables > 0 || summary.overduePayables > 0) && <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-border bg-surface-subtle px-4 py-3 text-sm">
         <strong className="text-danger">Em atraso, todos os meses</strong>
-        {summary.overdueReceivables > 0 && <Link className={linkStyle} href={route({ visao: 'titulos', mes: 'todos', tipo: 'receivable', situacao: 'overdue', busca: '' })}>A receber {financeMoney(summary.overdueReceivables)}</Link>}
-        {summary.overduePayables > 0 && <Link className={linkStyle} href={route({ visao: 'titulos', mes: 'todos', tipo: 'payable', situacao: 'overdue', busca: '' })}>A pagar {financeMoney(summary.overduePayables)}</Link>}
+        {summary.overdueReceivables > 0 && <Link className={linkStyle} href={route({ visao: 'titulos', mes: 'todos', tipo: 'receivable', situacao: 'all', vencimento: 'overdue', busca: '' })}>A receber {financeMoney(summary.overdueReceivables)}</Link>}
+        {summary.overduePayables > 0 && <Link className={linkStyle} href={route({ visao: 'titulos', mes: 'todos', tipo: 'payable', situacao: 'all', vencimento: 'overdue', busca: '' })}>A pagar {financeMoney(summary.overduePayables)}</Link>}
       </div>}
     </section>
 
@@ -89,7 +90,8 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
         <Input label="Mês de referência" type="month" name="mes" defaultValue={filters.month === 'todos' && !cashflow ? '' : month} min="1900-01" max="2100-12" />
         {!cashflow && <>
           <Select label="Tipo de lançamento" name="tipo" defaultValue={filters.kind} options={[{ value: 'all', label: 'A pagar e a receber' }, ...Object.entries(financeKinds).map(([value, label]) => ({ value, label }))]} />
-          <Select label="Situação" name="situacao" defaultValue={filters.status} options={[{ value: 'all', label: 'Todas as situações' }, ...Object.entries(financeStatuses).map(([value, label]) => ({ value, label }))]} />
+          <Select label="Pagamento" name="situacao" defaultValue={filters.status} options={[{ value: 'all', label: 'Todos' }, { value: 'balance', label: 'Com saldo em aberto' }, ...Object.entries(financeStatuses).map(([value, label]) => ({ value, label }))]} />
+          <Select label="Vencimento" name="vencimento" defaultValue={filters.due} options={[{ value: 'all', label: 'Todos' }, { value: 'overdue', label: 'Vencido' }, { value: 'current', label: 'Hoje ou a vencer' }]} />
           <Input label="Buscar lançamento" name="busca" defaultValue={filters.search} placeholder="Descrição, categoria ou contraparte" maxLength={140} />
         </>}
         <div className="flex flex-wrap items-center gap-3">
@@ -129,10 +131,10 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
           return <TableRow key={row.id}>
             <TableCell className="min-w-0"><Link href={`/financeiro/${row.id}`} className={`inline-flex items-center gap-1 break-words ${linkStyle}`}>{row.title} <ArrowUpRight className="size-3.5 shrink-0" aria-hidden="true" /></Link>
               <span className="mt-0.5 block break-words text-caption text-foreground-muted">{[financeKinds[row.kind as FinanceKind], row.category, row.counterparty, row.seriesCount ? `${row.seriesIndex}/${row.seriesCount}` : ''].filter(Boolean).join(' · ')}</span></TableCell>
-            <TableCell className={status === 'overdue' ? 'text-danger' : ''}>{formatDateBR(due)}</TableCell>
+            <TableCell className={status.overdue ? 'text-danger' : ''}>{formatDateBR(due)}</TableCell>
             <TableCell className="tabular-nums">{financeMoney(row.amountCents)}</TableCell>
             <TableCell className="tabular-nums">{financeMoney(row.cancelledAt ? 0 : row.amountCents - row.settledCents)}</TableCell>
-            <TableCell><Badge variant={tones[status]}>{financeStatuses[status]}</Badge></TableCell>
+            <TableCell><Badge variant={tones[status.overdue ? 'overdue' : status.payment]}>{status.label}</Badge></TableCell>
           </TableRow>;
         })}</TableBody>
       </Table> : <EmptyState compact icon={<Landmark className="size-5" />} title={summary.entryCount ? 'Nenhum lançamento com estes filtros' : 'Nenhum lançamento cadastrado'}

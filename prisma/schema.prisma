@@ -786,3 +786,16 @@ model PublicationMediaDraft {
   @@map("publication_media_draft")
 }
 
+model WriteIntent {
+  organizationId String
+  userId         String
+  operation      String
+  key            String   @db.Uuid
+  fingerprint    String
+  resultId       String
+  createdAt      DateTime @default(now())
+
+  @@id([organizationId, userId, operation, key])
+  @@map("write_intent")
+}
+

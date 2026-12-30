@@ -93,7 +93,8 @@ export default function TrafficOverview({ rows, clients, selected }: { rows: Tra
           </div>
           <div>
             <p>{row.hasReport ? `${row.active} ${row.active === 1 ? 'ativa' : 'ativas'} de ${row.count} ${row.count === 1 ? 'campanha' : 'campanhas'}` : 'Sem relatório'}</p>
-            {row.periodStart && row.periodEnd && <p className="mt-1 text-caption text-foreground-muted">{dateLabel(row.periodStart)} a {dateLabel(row.periodEnd)}</p>}
+            {row.periodStart && row.periodEnd && <p className="mt-1 text-caption text-foreground-muted">Consolidado · {dateLabel(row.periodStart)} a {dateLabel(row.periodEnd)} · {row.currency}</p>}
+            {row.lastSyncAt && <p className="mt-1 text-caption text-foreground-muted">Sincronização · {new Date(row.lastSyncAt).toLocaleString('pt-BR', { timeZone: row.timezone || 'UTC' })} · {row.timezone || 'UTC'}</p>}
           </div>
           <div>
             <p><Balance row={row} /></p>

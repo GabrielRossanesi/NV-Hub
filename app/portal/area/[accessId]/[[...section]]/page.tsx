@@ -26,13 +26,13 @@ export default async function PortalArea({ params, searchParams }: { params: Pro
     case 'reports': content = id === 'resultados' ? <PortalResultsReport access={access} query={query} />
       : id ? <PortalReportDetail access={access} id={id} /> : <PortalReportList access={access} query={query} />; break;
     case 'conta': content = <PortalAccountView access={access} />; break;
-    case 'avisos': content = <PortalNotifications access={access} />; break;
+    case 'avisos': content = <PortalNotifications access={access} query={query} />; break;
     case 'sites': {
       const sites = access.client.contractedServices.filter(service => service.portalModule === 'sites' && service.portalUrl);
       content = <><PortalTitle title="Sites e páginas" />{sites.length ? <ul className="portal-card divide-y divide-border">{sites.map((site, index) => <li key={index} className="py-3"><a className="break-words font-semibold text-primary hover:underline" href={site.portalUrl!} target="_blank" rel="noreferrer">{site.service.name}</a></li>)}</ul> : <PortalEmpty>A equipe ainda não adicionou sites ou páginas.</PortalEmpty>}</>;
       break;
     }
-    default: content = <PortalOverviewPage access={access} period={portalPeriod(query)} />;
+    default: content = <PortalOverviewPage access={access} period={portalPeriod(query)} query={query} />;
   }
   return <PortalShell access={access} section={module}>{content}</PortalShell>;
 }

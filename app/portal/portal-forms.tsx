@@ -1,5 +1,6 @@
 'use client';
 
+import { useWriteIntent } from '../../hooks/useWriteIntent';
 import { ArrowLeft, CheckCircle2 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -17,6 +18,7 @@ import { portalVisit } from './customer-actions';
 type ActionResult = { success: true } | { success: false; error?: string };
 
 export function PortalForm({ action, children, submit = 'Salvar', onSuccess, className = '' }: { action: (form: FormData) => Promise<ActionResult>; children: React.ReactNode; submit?: string; onSuccess?: string; className?: string }) {
+  const intent = useWriteIntent();
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string }>();
   const router = useRouter();
@@ -24,11 +26,12 @@ export function PortalForm({ action, children, submit = 'Salvar', onSuccess, cla
     event.preventDefault();
     if (busy) return;
     const form = new FormData(event.currentTarget, (event.nativeEvent as SubmitEvent).submitter);
+    form.set('intent', intent.key());
     setBusy(true); setFeedback(undefined);
     try {
       const result = await action(form);
       setFeedback(result.success ? { ok: true, text: onSuccess ?? 'Alterações salvas.' } : { ok: false, text: result.error || 'Tente novamente.' });
-      if (result.success) router.refresh();
+      if (result.success) { intent.reset(); router.refresh(); }
     } catch { setFeedback({ ok: false, text: 'Não foi possível concluir. Tente novamente.' }); }
     finally { setBusy(false); }
   }}><fieldset disabled={busy} className="space-y-4">{children}{submit && <Button type="submit" isLoading={busy}>{submit}</Button>}</fieldset>

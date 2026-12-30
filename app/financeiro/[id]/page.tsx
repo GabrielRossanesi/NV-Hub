@@ -7,7 +7,7 @@ import ModuleUnavailable from '../../../components/module-unavailable';
 import { formatDateBR } from '../../../lib/date';
 import prisma from '../../../lib/prisma';
 import { operationalToday, taskDay } from '../../../lib/task-template-plan';
-import { financeAmount, financeKinds, financeMethods, financeMoney, financeStatus, financeStatuses, type FinanceKind } from '../../../lib/tenant-finance';
+import { financeAmount, financeKinds, financeMethods, financeMoney, financeStatus, type FinanceKind } from '../../../lib/tenant-finance';
 import { getCurrentDatabaseTenantContext } from '../../../lib/tenant-context-actions';
 import TitleForm from '../title-form';
 import PaymentControls from './payment-controls';
@@ -71,7 +71,7 @@ export default async function FinanceTitlePage({ params, searchParams }: {
   return <div className="space-y-5">
     <Link href={`/financeiro?mes=${due.slice(0, 7)}`} className={`inline-flex items-center gap-2 ${linkStyle}`}><ArrowLeft className="size-4" aria-hidden="true" /> Financeiro</Link>
     <PageHeader variant="operational" title={title.title} className="break-words" description={`${financeKinds[title.kind as FinanceKind]} · ${title.category}`}
-      actions={<Badge variant={tones[status]}>{financeStatuses[status]}</Badge>} />
+      actions={<Badge variant={tones[status.overdue ? 'overdue' : status.payment]}>{status.label}</Badge>} />
     <div className="grid gap-5 xl:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
       <div className="space-y-5">
         <section aria-labelledby="finance-title-summary" className={`${section} space-y-4 p-5`}>

@@ -1,5 +1,6 @@
 'use server';
 
+import { claimIntent } from '../../lib/write-intent';
 import { tenantAuditAction, requireTenantFeature, resolveResponsible } from '../../lib/authorization';
 import { logServerError, actionError } from '../../lib/action-errors';
 import { enforceClientLimit } from '../../lib/client-limit';
@@ -99,7 +100,7 @@ export async function createClient(data: {
   responsibleUser?: string;
   commercialStatus: ClientStatus;
   notes?: string;
-}, expectedOrg: string): Promise<{ success: boolean; data?: Client; error?: string }> {
+}, expectedOrg: string, intent: string): Promise<{ success: boolean; data?: Client; error?: string }> {
   if (!isDatabaseDataMode) {
     return { success: false, error: 'Operação disponível apenas no modo database.' };
   }
@@ -125,9 +126,12 @@ export async function createClient(data: {
     }
 
     const dbClient = await writeInContext({ session, expectedOrg, membership }, async tx => {
+      const receipt = await claimIntent(tx, activeOrgId, executorId, 'client', intent, data);
+      if (receipt.replay) return tx.client.findFirstOrThrow({ where: { id: receipt.resultId, organizationId: activeOrgId } });
       if (data.commercialStatus !== 'archived') await enforceClientLimit(tx, activeOrgId);
       const record = await tx.client.create({
         data: {
+          id: receipt.resultId,
           organizationId: activeOrgId,
           companyName: data.companyName,
           contactName: data.name,

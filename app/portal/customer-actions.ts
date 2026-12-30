@@ -1,5 +1,6 @@
 'use server';
 
+import { claimIntent } from '../../lib/write-intent';
 import { revalidatePath } from 'next/cache';
 import { actionError, logServerError } from '../../lib/action-errors';
 import { getPortalSession, resolvePortalAccess } from '../../lib/portal-access';
@@ -53,21 +54,30 @@ export async function savePortalLead(accessId: string, leadId: string, form: For
       const current = await tx.capturedLead.findFirst({ where: scope, select: { version: true, status: true, portalStage: true,
         quality: true, lossReason: true, saleValue: true, convertedAt: true, nextAction: true, nextActionDate: true, firstContactAt: true, lastContactAt: true } });
       if (!current) throw new Error('Lead indisponível.');
+      const receipt = await claimIntent(tx, access.organizationId, session.user.id, 'portal-lead', form.get('intent'), { accessId, leadId, version, update });
+      if (receipt.replay) return;
       if (current.version !== version) throw new Error('O lead mudou em outra sessão. Atualize a página antes de salvar.');
+      // Clear only the unchanged reminder explicitly fulfilled by this contact.
+      const next = { ...update.data };
+      if (update.contact && current.nextActionDate && next.nextActionDate?.getTime() === current.nextActionDate.getTime()
+        && next.nextAction === current.nextAction) {
+        next.nextAction = null;
+        next.nextActionDate = null;
+      }
       const now = new Date();
       const before = resolveCommercialStage(current), after = update.data.portalStage;
       const labels = getStageLabels(access.client.portalStages);
       const changes = [before !== after && `Etapa: ${labels[before]} → ${labels[after]}`,
         current.quality !== update.data.quality && 'Classificação atualizada.', current.lossReason !== update.data.lossReason && 'Motivo da perda atualizado.',
         (current.saleValue?.toNumber() ?? null) !== (update.data.saleValue ? Number(update.data.saleValue) : null) && 'Valor da venda atualizado.',
-        (current.nextAction !== update.data.nextAction || current.nextActionDate?.getTime() !== update.data.nextActionDate?.getTime()) && 'Próximo contato atualizado.',
+        (current.nextAction !== next.nextAction || current.nextActionDate?.getTime() !== next.nextActionDate?.getTime()) && 'Próximo contato atualizado.',
         update.contact && 'Contato realizado.', update.note].filter(Boolean);
       if (!changes.length) return;
-      const saved = await tx.capturedLead.updateMany({ where: { ...scope, version }, data: { ...update.data,
+      const saved = await tx.capturedLead.updateMany({ where: { ...scope, version }, data: { ...next,
         convertedAt: update.data.status === 'won' ? current.convertedAt ?? now : null,
         ...(update.contact ? { firstContactAt: current.firstContactAt ?? (current.lastContactAt ? null : now), lastContactAt: now } : {}), version: { increment: 1 } } });
       if (!saved.count) throw new Error('O lead mudou. Atualize a página.');
-      await tx.leadActivity.create({ data: { leadId, organizationId: access.organizationId, actorName: access.user.name, kind: 'update', visibleInPortal: true, detail: changes.join('\n') } });
+      await tx.leadActivity.create({ data: { id: receipt.resultId, leadId, organizationId: access.organizationId, actorName: access.user.name, kind: 'update', visibleInPortal: true, detail: changes.join('\n') } });
       await tx.auditLog.create({ data: { organizationId: access.organizationId, userId: session.user.id, target: leadId,
         action: 'CLIENT_PORTAL_LEAD_UPDATED', details: { clientId: access.clientId, from: before, to: after } } });
     });
@@ -98,6 +108,11 @@ export async function decidePortalPublication(accessId: string, publicationId: s
       const where = { ...portalPublications(access), id: publicationId };
       const row = await tx.publication.findFirst({ where, select: { ...reviewSelect, approvalToken: true } });
       if (!row) throw new Error('Publicação indisponível.');
+      if (decision === 'comment') {
+        const receipt = await claimIntent(tx, access.organizationId, session.user.id, 'portal-comment', form.get('intent'),
+          { accessId, publicationId, revision: form.get('revision'), comment });
+        if (receipt.replay) return;
+      }
       initialToken ??= row.approvalToken;
       if (row.approvalToken !== initialToken) throw new Error(changedReview);
       const recorded = await applyPublicationDecision(tx, row, where, {

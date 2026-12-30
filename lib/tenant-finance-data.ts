@@ -11,9 +11,9 @@ export const financeTitleSelect = {
 } satisfies Prisma.FinancialTitleSelect;
 
 export function financeTitleWhere(organizationId: string, filters: FinanceFilters, today: Date): Prisma.FinancialTitleWhereInput {
-  const statuses: Record<keyof typeof financeStatuses, Prisma.FinancialTitleWhereInput> = {
-    open: financeOpen,
-    overdue: { ...financeOpen, dueDate: { lt: today } },
+  const statuses: Record<keyof typeof financeStatuses | 'balance', Prisma.FinancialTitleWhereInput> = {
+    balance: financeOpen,
+    open: { cancelledAt: null, settledCents: 0 },
     partial: { ...financeOpen, settledCents: { gt: 0, lt: amountField } },
     settled: { cancelledAt: null, settledCents: { equals: amountField } },
     cancelled: { cancelledAt: { not: null } },
@@ -25,6 +25,7 @@ export function financeTitleWhere(organizationId: string, filters: FinanceFilter
     kind: filters.kind === 'all' ? undefined : filters.kind,
     AND: [
       ...(range ? [{ dueDate: { gte: range.start, lt: range.end } }] : []),
+      ...(filters.due !== 'all' ? [{ ...financeOpen, dueDate: filters.due === 'overdue' ? { lt: today } : { gte: today } }] : []),
       ...(filters.status !== 'all' ? [statuses[filters.status]] : []),
     ],
     OR: search ? [

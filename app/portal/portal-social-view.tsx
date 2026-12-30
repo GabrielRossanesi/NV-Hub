@@ -20,12 +20,13 @@ const labels: Record<string, string> = { pending_approval: 'Aguardando aprovaç�
 import { publicationChannels } from '../../lib/publication-media';
 const networks: Record<string, string> = publicationChannels;
 type Query = Record<string, string | string[] | undefined>;
-const pageSize = 28;
+import { calendarRows } from '../../lib/portal-groups';
 
 function period(query: Query) {
   const mode = portalParam(query, 'view');
   let start = operationalToday();
   try { start = civilDate(portalParam(query, 'date')); } catch { /* Open the current calendar by default. */ }
+  if (mode === 'day') return { mode, start: taskDay(start), end: taskDay(start), days: 1, offset: 0 };
   if (mode === 'week') {
     start.setUTCDate(start.getUTCDate() - (start.getUTCDay() + 6) % 7);
     const end = new Date(start);
@@ -40,20 +41,18 @@ function period(query: Query) {
 
 export async function PortalSocialList({ access, query }: { access: PortalAccess; query: Query }) {
   const range = period(query), page = portalPage(query), base = portalPath(access.id, 'social');
-  const rows = await prisma.publication.findMany({ where: { ...portalPublications(access), scheduledDate: { gte: range.start, lte: range.end } },
-    select: { id: true, caption: true, scheduledDate: true, status: true, platform: true }, orderBy: [{ scheduledDate: 'asc' }, { id: 'asc' }],
-    skip: (page - 1) * pageSize, take: pageSize + 1 });
-  const records = rows.slice(0, pageSize);
+  const list = range.mode === 'list' || range.mode === 'day';
+  const { records, more, counts } = await calendarRows(access, range.start, range.end, page, list);
   const item = (row: typeof records[number], compact = false) => <li key={row.id} className={compact ? 'rounded bg-surface p-2 text-xs' : 'space-y-1 px-4 py-3 text-sm'}>
     <Link prefetch={false} href={`${base}/${encodeURIComponent(row.id)}`} className="line-clamp-2 wrap-anywhere font-semibold text-primary hover:underline">{row.caption}</Link>
     <p className="text-xs text-foreground-muted">{!compact && `${formatDateBR(row.scheduledDate)} · `}{networks[row.platform] || row.platform} · {labels[row.status]}</p>
   </li>;
   return <><PortalTitle title="Publicações" />
     <form method="get" className="portal-card flex flex-wrap items-end gap-3">
-      <label className="grid gap-1 text-sm font-medium">Visualização<select name="view" defaultValue={range.mode} className="min-h-10 rounded border border-input bg-surface px-2"><option value="month">Calendário mensal</option><option value="week">Calendário semanal</option><option value="list">Lista</option></select></label>
+      <label className="grid gap-1 text-sm font-medium">Visualização<select name="view" defaultValue={range.mode} className="min-h-10 rounded border border-input bg-surface px-2"><option value="month">Calendário mensal</option><option value="week">Calendário semanal</option><option value="list">Lista do mês</option><option value="day">Lista do dia</option></select></label>
       <Input label="Data de referência" type="date" name="date" defaultValue={range.start} required /><Button>Consultar</Button>
     </form>
-    {!records.length ? <PortalEmpty>Nenhuma publicação compartilhada neste período.</PortalEmpty> : range.mode === 'list' ?
+    {!records.length ? <PortalEmpty>{list && page > 1 ? 'Fim da lista. Volte à página anterior.' : 'Nenhuma publicação compartilhada neste período.'}</PortalEmpty> : list ?
       <ul className="divide-y divide-border rounded-lg border border-border bg-surface">{records.map(record => item(record))}</ul> :
       <div className="portal-scroll overflow-x-auto pb-2" role="region" aria-label="Calendário de publicações" tabIndex={0}>
         <div className="grid min-w-[42rem] grid-cols-7 gap-1">
@@ -62,11 +61,12 @@ export async function PortalSocialList({ access, query }: { access: PortalAccess
           {Array.from({ length: range.days }, (_, index) => {
             const date = civilDate(range.start); date.setUTCDate(date.getUTCDate() + index);
             return <section key={index} className="min-h-20 rounded border border-border bg-surface-subtle p-2"><h2 className="mb-1 text-xs font-medium">{date.getUTCDate()}</h2>
+              {counts.has(taskDay(date)) && <Link prefetch={false} className="text-xs font-semibold text-primary hover:underline" href={`${base}?view=day&date=${taskDay(date)}`}>Ver dia ({counts.get(taskDay(date))})</Link>}
               <ul className="space-y-1">{records.filter(row => row.scheduledDate === taskDay(date)).map(row => item(row, true))}</ul></section>;
           })}
         </div>
       </div>}
-    <PortalPager base={base} page={page} more={rows.length > pageSize} query={{ ...query, view: range.mode, date: range.start }} />
+    {list && <PortalPager base={base} page={page} more={more} query={{ ...query, view: range.mode, date: range.start }} />}
     <PortalEmpty>As métricas orgânicas serão exibidas quando houver uma integração com dados disponíveis.</PortalEmpty>
   </>;
 }

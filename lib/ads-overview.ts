@@ -3,6 +3,7 @@ import { isActiveCampaign } from './ads-validation';
 export type TrafficAccount = {
   id: string; clientId: string; clientName: string; provider: string; label: string;
   currency: string | null; budget: number | null; amountDue: number | null;
+  timezone: string | null;
   lastSyncAt: Date | null; syncFailed: boolean; periodStart: string | null; periodEnd: string | null;
 };
 

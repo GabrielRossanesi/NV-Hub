@@ -19,17 +19,14 @@ import { PortalEmpty, PortalPager, PortalTitle } from './portal-ui';
 
 const timestamp = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' });
 const buttonLink = 'inline-flex min-h-10 items-center gap-2 rounded-md border border-border bg-surface px-3 text-sm font-semibold text-primary hover:bg-surface-subtle';
-const pageSize = 30;
+import { leadRows } from '../../lib/portal-groups';
 type Query = Record<string, string | string[] | undefined>;
 
 export async function PortalLeadsList({ access, query }: { access: PortalAccess; query: Query }) {
   const page = portalPage(query), kanban = portalParam(query, 'view') === 'kanban', search = portalParam(query, 'q').trim().slice(0, 100);
   const labels = getStageLabels(access.client.portalStages);
   const base = portalPath(access.id, 'leads');
-  const rows = await prisma.capturedLead.findMany({ where: { ...portalScope(access), ...(search ? { OR: [{ name: { contains: search, mode: 'insensitive' } }, { campaign: { contains: search, mode: 'insensitive' } }] } : {}) },
-    select: { id: true, name: true, status: true, portalStage: true, source: true, gclid: true, fbclid: true, campaign: true, createdAt: true },
-    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * pageSize, take: pageSize + 1 });
-  const list = rows.slice(0, pageSize);
+  const { list, more, columns, selected } = await leadRows(access, search, page, kanban, kanban ? '' : portalParam(query, 'stage'));
   const rowContent = (lead: typeof list[number]) => <><Link prefetch={false} href={`${base}/${encodeURIComponent(lead.id)}`} className="break-words font-semibold text-primary hover:underline">{lead.name}</Link>
     <p className="break-words text-xs text-foreground-muted">{leadOrigin(lead)}{lead.campaign ? ` / ${lead.campaign}` : ''}</p>
     <time className="text-xs text-foreground-muted" dateTime={lead.createdAt.toISOString()}>{timestamp.format(lead.createdAt)}</time></>;
@@ -39,19 +36,21 @@ export async function PortalLeadsList({ access, query }: { access: PortalAccess;
   </nav></PortalTitle>
     <form method="get" className="portal-card portal-toolbar portal-lead-search"><input type="hidden" name="view" value={kanban ? 'kanban' : 'list'} />
       <Input label="Nome ou campanha" name="q" defaultValue={search} maxLength={100} />
+      {!kanban && <Select name="stage" label="Etapa" defaultValue={selected ?? ''} options={[{ value: '', label: 'Todas' }, ...commercialStageKeys.map(value => ({ value, label: labels[value] }))]} />}
       <Button type="submit" className="gap-2"><Search size={16} aria-hidden="true" />Buscar</Button>
     </form>
-    {!list.length ? <PortalEmpty>{search ? 'Nenhum lead corresponde à busca.' : 'Nenhum lead recebido nesta página.'}</PortalEmpty> : kanban ?
+    {!list.length ? <PortalEmpty>{!kanban && page > 1 ? 'Fim da lista. Volte à página anterior.' : 'Nenhum lead corresponde aos filtros.'}</PortalEmpty> : kanban ?
       <div className="portal-scroll grid auto-cols-[minmax(13rem,1fr)] grid-flow-col gap-3 overflow-x-auto pb-3" role="region" aria-label="Kanban de leads" tabIndex={0}>
-        {commercialStageKeys.map(stage => <section key={stage} className="portal-subtle rounded-lg p-3"><h2 className="mb-2 text-sm font-semibold">{labels[stage]}</h2>
+        {columns.map(({ stage, count }) => <section key={stage} className="portal-subtle rounded-lg p-3"><h2 className="mb-2 text-sm font-semibold">{labels[stage]} ({count})</h2>
           <ul className="space-y-2">{list.filter(lead => resolveCommercialStage(lead) === stage).map(lead => <li key={lead.id} className="space-y-1 rounded bg-surface p-3">{rowContent(lead)}</li>)}</ul>
+          {count > 5 && <Link prefetch={false} className="text-sm font-semibold text-primary hover:underline" href={`${base}?${new URLSearchParams({ stage, q: search })}`}>Ver todos ({count})</Link>}
         </section>)}
       </div> : <ul className="portal-lead-list divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface">
         {list.map(lead => <li key={lead.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
           <div className="min-w-0 space-y-1">{rowContent(lead)}</div><span className="portal-stage">{labels[resolveCommercialStage(lead)]}</span>
         </li>)}
       </ul>}
-    <PortalPager base={base} page={page} more={rows.length > pageSize} query={query} />
+    {!kanban && <PortalPager base={base} page={page} more={more} query={query} />}
   </>;
 }
 
@@ -83,6 +82,7 @@ export async function PortalLeadDetail({ access, id }: { access: PortalAccess; i
           <Select label="Etapa" name="stage" defaultValue={resolveCommercialStage(lead)} options={commercialStageKeys.map(value => ({ value, label: labels[value] }))} />
           <Select label="Qualidade do contato" name="quality" defaultValue={lead.quality ?? ''} placeholder="Sem classificação" options={Object.entries(leadQuality).map(([value, label]) => ({ value, label }))} />
           <label className="flex gap-2 text-sm"><input name="contact" type="checkbox" />Consegui falar com o lead</label>
+          <p className="text-xs text-foreground-muted">Ao confirmar o contato, o retorno atual será encerrado. Para agendar outro, altere a data ou a descrição.</p>
           <Textarea label="Nova observação" name="note" rows={3} maxLength={2000} />
           <Input label="Motivo da perda (se perdido)" name="lossReason" defaultValue={lead.lossReason ?? ''} maxLength={240} />
           <Input label="Valor da venda em BRL (se convertido)" name="saleValue" inputMode="decimal" defaultValue={lead.saleValue?.toFixed(2) ?? ''} maxLength={16} />

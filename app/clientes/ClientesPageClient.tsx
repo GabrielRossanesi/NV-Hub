@@ -1,5 +1,6 @@
 'use client';
 
+import { useWriteIntent } from '../../hooks/useWriteIntent';
 import { useOperationNotifications } from '../../hooks/useOperationNotifications';
 
 import { useFormOrganization } from '../../hooks/useFormOrganization';
@@ -79,6 +80,7 @@ export default function ClientesPageClient({
 }) {
   const mounted = useMounted();
   const expectedOrg = useFormOrganization();
+  const intent = useWriteIntent();
   const canWrite = useWritePermission('clients');
   const isDatabaseMode = isDatabaseDataMode;
 
@@ -248,6 +250,7 @@ export default function ClientesPageClient({
   };
 
   const handleOpenCreateModal = () => {
+    intent.reset();
     setFormError('');
     setFormChecked(false);
     setEditingClient(null);
@@ -359,7 +362,7 @@ export default function ClientesPageClient({
             return;
           }
         } else {
-          const res = await createClient(payload, expectedOrg);
+          const res = await createClient(payload, expectedOrg, intent.key());
           if (!res.success) {
             setFormError(res.error || 'Não foi possível cadastrar o cliente.');
             return;

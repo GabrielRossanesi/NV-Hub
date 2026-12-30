@@ -118,7 +118,7 @@ async function googleReport(accountId: string, credentials: AdCredentials, daily
   const parse = (value: unknown) => {
     const item = parseGoogleCampaign(value), type = str(row(row(value).campaign).advertisingChannelType);
     const conversionValue = row(row(value).metrics).conversionsValue;
-    return { ...item, ...(daily && type ? { campaignType: type } : {}), ...(daily && Number(conversionValue) > 0 ? { conversionValue: number(conversionValue) } : {}) };
+    return { ...item, ...(daily && type ? { campaignType: type } : {}), ...(daily && conversionValue != null && conversionValue !== '' ? { conversionValue: number(conversionValue) } : {}) };
   };
   const merged = new Map(inventory.map(value => { const item = parse(value); return [item.externalId, item]; }));
   for (const value of metrics) { const item = parse(value); merged.set(item.externalId, item); }

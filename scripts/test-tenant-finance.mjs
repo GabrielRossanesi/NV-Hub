@@ -34,12 +34,16 @@ assert.deepEqual(Array.from(finance.monthlyTitles(75, finance.financeDate('2026-
 assert.throws(() => finance.monthlyTitles(1, finance.financeDate('2026-12-01'), 2, 'split'));
 assert.throws(() => finance.monthlyTitles(100, finance.financeDate('2100-12-01'), 2, 'repeat'));
 const entry = { dueDate: '2026-12-02', amountCents: 100, settledCents: 30, cancelledAt: null };
-assert.equal(finance.financeStatus(entry, '2026-12-02'), 'partial');
-assert.equal(finance.financeStatus(entry, '2026-12-03'), 'overdue');
-assert.equal(finance.financeStatus({ ...entry, settledCents: 100 }, '2026-12-03'), 'settled');
-assert.equal(finance.financeStatus({ ...entry, cancelledAt: new Date() }, '2026-12-03'), 'cancelled');
+assert.equal(finance.financeStatus(entry, '2026-12-02').payment, 'partial');
+assert.equal(finance.financeStatus(entry, '2026-12-03').label, 'Parcial · Vencido');
+assert.equal(finance.financeStatus({ ...entry, settledCents: 100 }, '2026-12-03').payment, 'settled');
+assert.equal(finance.financeStatus({ ...entry, cancelledAt: new Date() }, '2026-12-03').payment, 'cancelled');
 assert.equal(finance.financeFilters({ mes: '2026-13' }, '2026-12-02').month, '2026-12');
-assert.equal(finance.financeFilters({ mes: 'todos', situacao: 'overdue', tipo: 'receivable' }, '2026-12-02').status, 'overdue');
+assert.equal(finance.financeFilters({ mes: 'todos', situacao: 'overdue', tipo: 'receivable' }, '2026-12-02').due, 'overdue');
+const combined = finance.financeFilters({ situacao: 'partial', vencimento: 'overdue' }, '2026-12-03');
+assert.equal(combined.status, 'partial');
+assert.equal(finance.financeParams(combined).get('vencimento'), 'overdue');
+assert.equal(finance.financeStatus({ ...entry, settledCents: 100 }, '2026-12-03').overdue, false);
 assert.match(finance.financeCsv(['Título'], [['=1+1'], ['  +SUM(1)'], ['-42,15'], ['A " B']]), /"\x27=1\+1"\r\n"\x27  \+SUM\(1\)"\r\n"-42,15"\r\n"A "" B"/);
 
 assert(policy.permissionDecision('owner', 'financial.write').allowed);

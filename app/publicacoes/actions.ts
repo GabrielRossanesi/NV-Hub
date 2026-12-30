@@ -1,5 +1,6 @@
 'use server';
 
+import { claimIntent } from '../../lib/write-intent';
 import { requireTenantFeature, resolveResponsible, requireClientRelation } from '../../lib/authorization';
 import { decisionHistory } from '../../lib/publication-history';
 import { writeInContext, expectedCompany } from '../../lib/write-context';
@@ -265,7 +266,7 @@ async function validatePublicationMutation(data: PublicationMutation, previous?:
   }
 }
 
-export async function createRealPublication(data: PublicationMutation, expectedOrg: string): Promise<{ success: boolean; data?: Publication; error?: string }> {
+export async function createRealPublication(data: PublicationMutation, expectedOrg: string, intent: string): Promise<{ success: boolean; data?: Publication; error?: string }> {
   if (!isDatabaseDataMode) {
     return { success: false, error: 'Database mode not active.' };
   }
@@ -282,12 +283,18 @@ export async function createRealPublication(data: PublicationMutation, expectedO
     const finalChannels = data.channels && data.channels.length > 0 ? data.channels : [firstPlatform];
 
     const dbPub = await writeInContext({ session, expectedOrg, membership, clientId: data.clientId }, async tx => {
+      const receipt = await claimIntent(tx, activeOrgId, session.user.id, 'publication', intent, data);
+      if (receipt.replay) return tx.publication.findFirstOrThrow({
+        where: { id: receipt.resultId, organizationId: activeOrgId, clientId: data.clientId },
+        include: { creatives: { select: publicationCreativeSelect } },
+      });
       const canonicalClient = await requireClientRelation(activeOrgId, data.clientId, tx);
       const responsible = await resolveResponsible(activeOrgId, data.responsibleUser, tx);
       const owner = { organizationId: activeOrgId, userId: membership.userId };
       const resolved = data.creativeInputs !== undefined ? await resolveCreativeInputs(tx, owner, data.creativeInputs, null, data.postType) : null;
       const record = await tx.publication.create({
         data: {
+          id: receipt.resultId,
           organizationId: activeOrgId,
           clientId: data.clientId,
           clientName: canonicalClient.contactName || '',

@@ -4,8 +4,8 @@ import type { AdBreakdownKind, AdBreakdownRow, AdCredentials, PortalCampaignMetr
 import { providerValue } from './ads-validation';
 import { civilDate } from './civil-date';
 import { activePortalClient, openPortalServices, type PortalAccess } from './portal-access';
-import { portalScope } from './portal-data';
-import type { portalPeriod } from './portal-period';
+import { portalAdAccounts, portalScope } from './portal-data';
+import { portalPeriod } from './portal-period';
 import prisma from './prisma';
 import { serializable } from './transaction';
 import { logServerError } from './action-errors';
@@ -61,9 +61,10 @@ export function aggregatePortalCampaigns(days: { campaigns: unknown }[]) {
     const data = adPayload(day.campaigns).campaigns;
     for (const record of data) {
       const previous = rows.get(record.externalId);
-      const conversionValue = (record.conversionValue ?? 0) + (previous?.conversionValue ?? 0);
+      const conversionValue = record.conversionValue == null || (previous && previous.conversionValue == null)
+        ? undefined : record.conversionValue + (previous?.conversionValue ?? 0);
       rows.set(record.externalId, { ...record, spend: record.spend + (previous?.spend ?? 0), impressions: record.impressions + (previous?.impressions ?? 0),
-        clicks: record.clicks + (previous?.clicks ?? 0), conversions: record.conversions + (previous?.conversions ?? 0), ...(conversionValue ? { conversionValue } : {}) });
+        clicks: record.clicks + (previous?.clicks ?? 0), conversions: record.conversions + (previous?.conversions ?? 0), conversionValue });
     }
   }
   return [...rows.values()].sort((a, b) => b.spend - a.spend);
@@ -88,24 +89,78 @@ function aggregateAdBreakdown(snapshots: { campaigns: unknown }[], kind: AdBreak
   return [...grouped.values()].sort((a, b) => b.clicks - a.clicks);
 }
 
-export async function portalAdHistory(access: Pick<PortalAccess, 'organizationId' | 'clientId'>, provider: 'meta' | 'google', connectionId: string, period: ReturnType<typeof portalPeriod>, breakdown?: AdBreakdownKind) {
+type AdQuery = Record<string, string | string[] | undefined>;
+
+export function adWindow(query: AdQuery, timezone: string | null, now = new Date()) {
+  let zone = timezone;
+  let yesterday: string;
+  try {
+    if (!zone) throw new Error();
+    yesterday = reportingPeriod(zone, now).periodEnd;
+  } catch {
+    zone = null;
+    yesterday = reportingPeriod('UTC', now).periodEnd;
+  }
+  const last = civilDate(yesterday);
+  const today = new Date(last.getTime() + 86_400_000);
+  const requested = portalPeriod(query, today);
+  const rolling = ['last7', 'last15', 'last30'].includes(requested.preset);
+  const period = rolling ? portalPeriod({ period: requested.preset }, last) : requested;
+  const valid = !!zone && (query.period !== 'custom' || requested.preset === 'custom');
+  return { period, zone, valid, complete: valid && period.end <= yesterday };
+}
+
+export const campaignTotals = (rows: PortalCampaignMetric[]) => rows.reduce((sum, row) => ({
+  spend: sum.spend + row.spend, clicks: sum.clicks + row.clicks,
+  impressions: sum.impressions + row.impressions, conversions: sum.conversions + row.conversions,
+}), { spend: 0, clicks: 0, impressions: 0, conversions: 0 });
+
+export async function portalAdHistory(access: Pick<PortalAccess, 'organizationId' | 'clientId'>, provider: 'meta' | 'google', connectionId: string,
+  window: ReturnType<typeof adWindow>, breakdown?: AdBreakdownKind, summary = false) {
+  const { period, zone, valid, complete } = window;
   const currentStart = civilDate(period.start), currentEnd = civilDate(period.end);
   const previousStart = civilDate(period.previousStart), previousEnd = civilDate(period.previousEnd);
   const connections = await prisma.adConnection.findMany({ where: { ...portalScope(access), provider, id: connectionId }, take: 1,
     select: { id: true, accountName: true, currency: true, timezone: true, periodStart: true, periodEnd: true, lastSyncAt: true, lastError: true, portalSyncFailures: true,
       campaigns: { select: { externalId: true, name: true, status: true, spend: true, impressions: true, clicks: true, conversions: true }, orderBy: { spend: 'desc' } },
-      portalSnapshots: { where: { day: { gte: previousStart, lte: currentEnd } }, orderBy: { day: 'asc' }, select: { day: true, currency: true, timezone: true, campaigns: true, accountReach: true, syncedAt: true } } } });
+      portalSnapshots: { where: { day: { gte: summary ? currentStart : previousStart, lte: currentEnd } }, orderBy: { day: 'asc' }, select: { day: true, currency: true, timezone: true, campaigns: true, accountReach: true, syncedAt: true } } } });
   return connections.map(({ portalSnapshots, campaigns, ...account }) => {
     const current = portalSnapshots.filter(day => day.day >= currentStart);
     const previous = portalSnapshots.filter(day => day.day <= previousEnd);
-    const currenciesAgree = (rows: typeof current) => rows.every(day => day.currency === account.currency && day.timezone === account.timezone);
+    const usable = valid && account.timezone === zone && !!account.currency;
+    const currenciesAgree = (rows: typeof current) => usable && rows.every(day =>
+      day.currency === account.currency && day.timezone === zone && (Array.isArray(day.campaigns) ||
+        (day.campaigns && typeof day.campaigns === 'object' && 'campaigns' in day.campaigns && Array.isArray(day.campaigns.campaigns))));
     const covered = current.length === period.days && currenciesAgree(current);
     const comparable = covered && previous.length === period.days && currenciesAgree(previous);
-    const fallback = !covered && !!account.lastSyncAt && !!account.periodStart && !!account.periodEnd && !!account.currency;
-    return { ...account, covered, fallback, reach: covered && period.days === 1 ? current[0].accountReach : null, details: covered && breakdown ? aggregateAdBreakdown(current, breakdown) : null,
+    const fallback = !covered && usable && !!account.lastSyncAt && account.periodStart === period.start && account.periodEnd === period.end;
+    const source = covered ? 'Diário' : fallback ? 'Consolidado' : 'Indisponível';
+    const lastDailySync = current.reduce<Date | null>((last, row) => !last || row.syncedAt > last ? row.syncedAt : last, null);
+    const syncedAt = covered ? lastDailySync : fallback ? account.lastSyncAt : [lastDailySync, account.lastSyncAt]
+      .reduce<Date | null>((last, date) => date && (!last || date > last) ? date : last, null);
+    const freshness = syncedAt && zone ? syncedAt.toLocaleString('pt-BR', { timeZone: zone }) : 'Sem sincronização';
+    const timing = !valid ? 'Confira o fuso e as datas' : complete ? 'Dias completos' : 'Inclui dia em andamento';
+    return { ...account, covered, fallback, source, syncedAt, freshness, timing, zone, period, reach: covered && period.days === 1 ? current[0].accountReach : null, details: covered && breakdown ? aggregateAdBreakdown(current, breakdown) : null,
       current: covered ? aggregatePortalCampaigns(current) : fallback ? campaigns.map(row => ({ ...row, spend: Number(row.spend), impressions: Number(row.impressions), clicks: Number(row.clicks) } as PortalCampaignMetric)) : [],
-      series: covered ? current.map(day => ({ day: day.day.toISOString().slice(0, 10), count: aggregatePortalCampaigns([day]).reduce((value, row) => value + row.clicks, 0) })) : [],
+      series: covered && !summary ? current.map(day => ({ day: day.day.toISOString().slice(0, 10), count: aggregatePortalCampaigns([day]).reduce((value, row) => value + row.clicks, 0) })) : [],
       previousSpend: comparable ? aggregatePortalCampaigns(previous).reduce((value, row) => value + row.spend, 0) : null,
-      availableDays: current.length, lastDailySync: current.at(-1)?.syncedAt ?? null };
+      availableDays: current.length, lastDailySync };
   });
+}
+
+export async function portalAdSummaries(access: Pick<PortalAccess, 'organizationId' | 'clientId'>, providers: ('meta' | 'google')[],
+  query: AdQuery, now = new Date()) {
+  return Promise.all(providers.map(async provider => {
+    const accounts = await portalAdAccounts(access, provider);
+    const summaries = await Promise.all(accounts.map(async account => {
+      const window = adWindow(query, account.timezone, now);
+      const [row] = await portalAdHistory(access, provider, account.id, window, undefined, true);
+      if (!row) return null;
+      const totals = row.covered || row.fallback ? campaignTotals(row.current) : null;
+      return { id: row.id, provider, label: row.accountName, currency: row.currency, totals, source: row.source,
+        zone: row.zone, period: row.period, syncedAt: row.syncedAt, freshness: row.freshness, timing: row.timing,
+        failed: !!(row.lastError || row.portalSyncFailures) };
+    }));
+    return { provider, accounts: summaries.filter(row => row !== null) };
+  }));
 }
