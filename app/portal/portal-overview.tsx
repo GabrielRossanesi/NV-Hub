@@ -57,13 +57,13 @@ export default async function PortalOverviewPage({ access, period, query, previe
       </li>)}</ul>
       {adSummaries.map(account => {
         const metrics = account.totals;
-        const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: account.currency ?? 'XXX' });
+        const money = metrics && account.currency ? new Intl.NumberFormat('pt-BR', { style: 'currency', currency: account.currency }) : null;
         return <div className="space-y-2 border-t border-border pt-3" key={account.id}><h3 className="text-sm font-semibold">{portalModules[account.provider]} · {account.label || 'Conta de anúncios'}</h3>
-          <DateRange start={account.period.start} end={account.period.end} />
+          {account.valid && <DateRange start={account.period.start} end={account.period.end} />}
           <p className="text-xs text-foreground-muted">{account.source} · {account.timing} · {account.zone ?? 'Fuso indisponível'} · {account.currency ?? 'Moeda indisponível'}</p>
           <p className="text-xs text-foreground-muted">{account.failed && 'Falha na última tentativa · '}Última sincronização · {account.freshness}</p>
           {!preview && <Link prefetch={false} className="text-sm font-semibold text-primary hover:underline" href={details(account.provider, account.id)}>Detalhar conta</Link>}
-          {metrics ? <dl className="portal-metric-grid"><Metric title="Investimento" value={money.format(metrics.spend)} /><Metric title="Impressões" value={metrics.impressions} />
+          {metrics && money ? <dl className="portal-metric-grid"><Metric title="Investimento" value={money.format(metrics.spend)} /><Metric title="Impressões" value={metrics.impressions} />
             <Metric title="Cliques" value={metrics.clicks} /><Metric title="Conversões atribuídas" value={metrics.conversions} />
             <Metric title="Taxa de cliques" value={percentage(metrics.clicks, metrics.impressions)} /><Metric title="Custo por clique" value={metrics.clicks ? money.format(metrics.spend / metrics.clicks) : null} />
             <Metric title="Custo por mil impressões" value={metrics.impressions ? money.format(metrics.spend * 1000 / metrics.impressions) : null} />

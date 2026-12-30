@@ -49,6 +49,7 @@ export async function stageTwo({ admin, left, right, post, test, memory, report 
   await test('B07 calendário 28/29 e dia com mais de uma página', async () => {
     const create = (n, day) => ({ ...post, ...scope, id: 'cal-'+n, scheduledDate: '2028-01-'+String(day).padStart(2,'0') });
     await admin.publication.createMany({ data: Array.from({ length: 28 }, (_, i) => create(i+1,i+1)) });
+    await admin.publication.create({ data: { ...create(80,29), organizationId:'B', clientId:'clientB' } });
     const month = page => groups.calendarRows(scope, '2028-01-01','2028-01-31',page,false);
     assert.equal((await month(1)).records.length,28);
     await admin.publication.create({ data: create(29,29) });
@@ -63,6 +64,7 @@ export async function stageTwo({ admin, left, right, post, test, memory, report 
   await test('B07 B15 quadro 30/31, busca, prazo e leitura independente', async () => {
     const make = n => ({ ...scope, id: 'lead-'+n, externalId: String(n), name: 'Pessoa '+n, createdAt: new Date(Date.UTC(2026,11,30-n)) });
     await admin.capturedLead.createMany({ data: Array.from({length:30}, (_,i)=>make(i+1)) });
+    await admin.capturedLead.create({data:{...make(99),organizationId:'B',clientId:'clientB',status:'won'}});
     const board = q => groups.leadRows(scope,q,1,true,'');
     const won = rows => rows.columns.find(c=>c.stage==='won').count;
     assert.equal(won(await board('')),0);
@@ -108,6 +110,10 @@ export async function stageTwo({ admin, left, right, post, test, memory, report 
       const summary=(await ads.portalAdSummaries(scope,[provider],query,now))[0].accounts[0];
       assert.equal(summary.totals.spend,290);
       assert.equal(summary.source,'Diário');
+      assert.deepEqual(ads.adCsvRows(summary)[0].slice(2,9),['290','BRL','2026-11-29','2026-12-28','Atual','Diário',timezone]);
+      assert.equal(ads.aggregatePortalCampaigns([{campaigns:[metric]}])[0].conversionValue,undefined);
+      const noAccess = await ads.portalAdHistory({ organizationId:'B',clientId:'clientB' },provider,id,ads.adWindow(query,timezone,now));
+      assert.equal(noAccess.length,0);
       const zero=await view({period:'custom',from:'2026-12-27',to:'2026-12-27'});
       assert.equal(zero.current[0].spend,0);
       assert.equal(zero.current[0].conversionValue,0);
@@ -122,6 +128,7 @@ export async function stageTwo({ admin, left, right, post, test, memory, report 
     assert.equal(ads.adWindow(query,'Asia/Tokyo',now).period.end,'2026-12-28');
     await admin.adConnection.create({data:{...scope,id:'usd',accountId:'usd',provider:'google',timezone,currency:'USD',credentials:'fixture'}});
     const usd=(await ads.portalAdSummaries(scope,['google'],query,now))[0].accounts.find(row=>row.id==='usd');
+    assert.deepEqual(ads.adCsvRows(usd)[0].slice(2,4),['Indisponível','USD']);
     assert.equal(usd.currency,'USD'); assert.equal(usd.totals,null);
   });
   await test('B09 interseção de pagamento e atraso sem duplicação', async () => {

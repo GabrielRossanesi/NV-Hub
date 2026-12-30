@@ -4,6 +4,7 @@ import type { AdBreakdownKind, AdBreakdownRow, AdCredentials, PortalCampaignMetr
 import { providerValue } from './ads-validation';
 import { civilDate } from './civil-date';
 import { activePortalClient, openPortalServices, type PortalAccess } from './portal-access';
+import { portalModules } from './portal-policy';
 import { portalAdAccounts, portalScope } from './portal-data';
 import { portalPeriod } from './portal-period';
 import prisma from './prisma';
@@ -127,7 +128,7 @@ export async function portalAdHistory(access: Pick<PortalAccess, 'organizationId
   return connections.map(({ portalSnapshots, campaigns, ...account }) => {
     const current = portalSnapshots.filter(day => day.day >= currentStart);
     const previous = portalSnapshots.filter(day => day.day <= previousEnd);
-    const usable = valid && account.timezone === zone && !!account.currency;
+    const usable = valid && account.timezone === zone && !!account.currency && /^[A-Z]{3}$/.test(account.currency);
     const currenciesAgree = (rows: typeof current) => usable && rows.every(day =>
       day.currency === account.currency && day.timezone === zone && (Array.isArray(day.campaigns) ||
         (day.campaigns && typeof day.campaigns === 'object' && 'campaigns' in day.campaigns && Array.isArray(day.campaigns.campaigns))));
@@ -140,7 +141,7 @@ export async function portalAdHistory(access: Pick<PortalAccess, 'organizationId
       .reduce<Date | null>((last, date) => date && (!last || date > last) ? date : last, null);
     const freshness = syncedAt && zone ? syncedAt.toLocaleString('pt-BR', { timeZone: zone }) : 'Sem sincronização';
     const timing = !valid ? 'Confira o fuso e as datas' : complete ? 'Dias completos' : 'Inclui dia em andamento';
-    return { ...account, covered, fallback, source, syncedAt, freshness, timing, zone, period, reach: covered && period.days === 1 ? current[0].accountReach : null, details: covered && breakdown ? aggregateAdBreakdown(current, breakdown) : null,
+    return { ...account, covered, fallback, source, valid, syncedAt, freshness, timing, zone, period, reach: covered && period.days === 1 ? current[0].accountReach : null, details: covered && breakdown ? aggregateAdBreakdown(current, breakdown) : null,
       current: covered ? aggregatePortalCampaigns(current) : fallback ? campaigns.map(row => ({ ...row, spend: Number(row.spend), impressions: Number(row.impressions), clicks: Number(row.clicks) } as PortalCampaignMetric)) : [],
       series: covered && !summary ? current.map(day => ({ day: day.day.toISOString().slice(0, 10), count: aggregatePortalCampaigns([day]).reduce((value, row) => value + row.clicks, 0) })) : [],
       previousSpend: comparable ? aggregatePortalCampaigns(previous).reduce((value, row) => value + row.spend, 0) : null,
@@ -157,10 +158,24 @@ export async function portalAdSummaries(access: Pick<PortalAccess, 'organization
       const [row] = await portalAdHistory(access, provider, account.id, window, undefined, true);
       if (!row) return null;
       const totals = row.covered || row.fallback ? campaignTotals(row.current) : null;
-      return { id: row.id, provider, label: row.accountName, currency: row.currency, totals, source: row.source,
+      return { id: row.id, provider, label: row.accountName, currency: row.currency, totals, valid: row.valid, source: row.source,
         zone: row.zone, period: row.period, syncedAt: row.syncedAt, freshness: row.freshness, timing: row.timing,
         failed: !!(row.lastError || row.portalSyncFailures) };
     }));
     return { provider, accounts: summaries.filter(row => row !== null) };
   }));
+}
+
+type AdSummary = Awaited<ReturnType<typeof portalAdSummaries>>[number]['accounts'][number];
+
+export function adCsvRows(account: AdSummary) {
+  const name = [portalModules[account.provider], account.label || 'Conta de anúncios'].join(' / ');
+  const metrics = account.totals;
+  return ([['Investimento', metrics?.spend], ['Impressões', metrics?.impressions],
+    ['Cliques', metrics?.clicks], ['Conversões atribuídas', metrics?.conversions]] as const).map(([label, value]) => [
+    name, label, value == null ? 'Indisponível' : String(value), account.currency ?? '',
+    account.valid ? account.period.start : '', account.valid ? account.period.end : '', 'Atual', account.source,
+    account.zone ?? '', account.timing, account.syncedAt?.toISOString() ?? '',
+    account.failed ? 'Falha na última tentativa' : account.syncedAt ? 'Sincronizado' : 'Aguardando',
+  ]);
 }
