@@ -401,6 +401,50 @@ export async function run({ admin, left, right, memory, report }) {
     assert.equal((await getTask(original.id)).title,'Mais recente');
     assert.equal((await getTask(original.id)).description,draft.description);
   });
+  await test('B13 legado ativo e arquivado, vínculo anterior, homônimos e empresas', async () => {
+    const clients = await admin.client.findMany({where:{id:{in:['old-ca','old-cb']}},orderBy:{id:'asc'}});
+    assert.deepEqual(clients.map(c=>c.responsibleUserId),['ra','rb']);
+    const rows = await admin.publication.findMany({where:{id:{startsWith:'prior-'}}});
+    assert.equal(rows.length,39);
+    for (const row of rows) {
+      assert.equal(row.responsibleUserId,row.responsibleUser==='Rosa'?'ra':null);
+      assert.equal(row.revision,1);
+      assert.equal(row.approvalToken,'prior-token-'+row.id.slice(6));
+      assert.equal(row.updatedAt.toISOString(),'2024-01-01T00:00:00.000Z');
+    }
+  });
+  await test('B13 filtros por ID e nome legado, paginação e planner sem mistura', async () => {
+    const org='legacy-a', day='2032-01-05';
+    await admin.organization.update({where:{id:org},data:{planId:'pro'}});
+    await admin.session.create({data:{id:'ra',userId:'ra',token:'fixture-ra',activeOrganizationId:org,expiresAt:new Date(Date.now()+3600000)}});
+    const actor=actions(left,'ra');
+    const page=(person,status='all',n=1)=>actor.pub.publicationPage({org,filters:{person,status,search:'Anterior'},focused:''},n);
+    const active=await page('id:ra');
+    assert.equal(active.total,3);
+    assert.equal(active.counts.archived,30);
+    const all=[...active.rows,...(await page('id:ra','archived')).rows,...(await page('id:ra','archived',2)).rows];
+    assert.equal(new Set(all.map(row=>row.id)).size,33);
+    assert.equal((await page('Rosa','archived')).total,30);
+    assert.equal((await page('id:rb')).total,0);
+    assert.equal((await page('id:ra1')).total,0);
+    assert(!active.legacy.some(o=>o.label==='Somente B'));
+    const legacy=active.legacy.find(o=>o.label==='Dani').value;
+    assert.equal((await page(legacy)).rows[0].id,'prior-1');
+    assert.equal((await page(legacy,'archived')).rows[0].id,'prior-6');
+    assert.equal((await page('Dani')).total,1);
+    assert.equal((await page('legacy:'+'0'.repeat(64))).total,0);
+    const planner=actor.load('app/tarefas/planner-actions');
+    const agenda=responsible=>planner.plannerPage({org,today:day,selectedDate:day,period:'week',scope:'day',
+      kind:'publication',search:'Anterior',client:'all',responsible,showDone:true},1);
+    assert.equal((await agenda('id:ra')).total,3);
+    assert.equal((await agenda('id:ra2')).total,0);
+    assert.equal((await agenda(legacy)).total,1);
+    await admin.publication.update({where:{id:'prior-1'},data:{responsibleUserId:'ra2'}});
+    assert.equal((await page(legacy)).total,0);
+    assert.equal((await page('id:ra2')).total,1);
+    assert.equal((await page('id:ra1')).total,0);
+    assert.equal((await agenda('id:ra2')).total,1);
+  });
   await test('B13 vínculos por ID, filtro, homônimos e empresa externa', async () => {
     await admin.user.update({where:{id:'bravo'},data:{name:'alpha'}});
     const client = { companyName:'QA A', name:'Contato', commercialStatus:'active', responsibleUser:'id:bravo' };

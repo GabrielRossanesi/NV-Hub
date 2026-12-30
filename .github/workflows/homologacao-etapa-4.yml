@@ -73,8 +73,10 @@ jobs:
           files=(prisma/migrations/*/migration.sql)
           test "${#files[@]}" = 25
           test "${files[21]}" = prisma/migrations/20261229163000_review_and_task_integrity/migration.sql
+          test "${files[24]}" = prisma/migrations/20261231100000_responsible_members/migration.sql
           for file in "${files[@]}"; do
             if [[ "$file" = "${files[21]}" ]]; then sql < scripts/etapa1/legacy.sql; fi
+            if [[ "$file" = "${files[24]}" ]]; then sql < scripts/etapa1/responsibles.sql; fi
             sql < "$file"
           done
           sql < scripts/etapa1/verify.sql
@@ -91,7 +93,7 @@ jobs:
             -v "nvhub_socket_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}:/var/run/postgresql:ro" \
             node:24-bookworm node scripts/etapa1/runner.mjs --native | tee -a "$RUNNER_TEMP/etapa1-results"
           test "$(grep -c '^OK B0[1-79]' "$RUNNER_TEMP/etapa1-results")" = 53
-          test "$(grep -Ec '^OK B(08|1[1-4]) ' "$RUNNER_TEMP/etapa1-results")" = 5
+          test "$(grep -Ec '^OK B(08|1[1-4]) ' "$RUNNER_TEMP/etapa1-results")" = 7
           test "$(grep -c '^OK B10' "$RUNNER_TEMP/etapa1-results")" = 5
           test "$(grep -c '^OK barreira' "$RUNNER_TEMP/etapa1-results")" = 25
 

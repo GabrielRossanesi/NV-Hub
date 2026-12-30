@@ -1,5 +1,6 @@
 'use server';
 
+import { publicationResponsibles } from '../../lib/publication-responsibles';
 import { Prisma } from '@prisma/client';
 import prisma from '../../lib/prisma';
 import { literal, pageScope, windowFor } from '../../lib/page-query';
@@ -22,6 +23,14 @@ export async function plannerPage(q: Query, requested: number) {
   // Each activity may appear in its calendar day and in a global pending queue.
   // Rank after filtering, before limiting previews. Media and notes are detail-only.
   async function read(withPublications: boolean) {
+    const legacy = withPublications ? await publicationResponsibles(prisma, q.org, false) : [];
+    const name = legacy.find(option => option.value === responsible)?.label;
+    const personFilter = responsible === 'all' ? Prisma.empty
+      : responsible.startsWith('id:') ? Prisma.sql`AND "responsibleUserId"=${responsible.slice(3)}`
+      : /^legacy:[a-f0-9]{64}$/.test(responsible)
+        ? name === undefined ? Prisma.sql`AND false`
+          : Prisma.sql`AND kind='publication' AND "responsibleUserId" IS NULL AND "responsibleUser"=${name}`
+        : Prisma.sql`AND "responsibleUser"=${responsible === 'none' ? '' : responsible}`;
     const publications = withPublications ? Prisma.sql`UNION ALL
       SELECT 'publication:' || p.id, 'publication', coalesce(nullif(left(split_part(trim(p.caption), chr(10), 1), 110),''),'Publicação sem legenda'),
         CASE WHEN p."scheduledDate" ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}($|T)' THEN left(p."scheduledDate",10) ELSE '' END,
@@ -56,7 +65,7 @@ export async function plannerPage(q: Query, requested: number) {
         WHERE bucket IS NOT NULL AND (${q.showDone === true} OR NOT done)
           ${kind === 'all' ? Prisma.empty : Prisma.sql`AND kind=${kind}`}
           ${client === 'all' ? Prisma.empty : Prisma.sql`AND "clientId"=${client === 'none' ? '' : client}`}
-          ${responsible === 'all' ? Prisma.empty : responsible.startsWith('id:') ? Prisma.sql`AND "responsibleUserId"=${responsible.slice(3)}` : Prisma.sql`AND "responsibleUser"=${responsible === 'none' ? '' : responsible}`}
+          ${personFilter}
           ${search ? Prisma.sql`AND concat_ws(' ',title,"clientName","responsibleUser",details) ILIKE ${'%' + literal(search.slice(0, 140)) + '%'}` : Prisma.empty}
         WINDOW w AS (PARTITION BY bucket)
       )
@@ -72,7 +81,7 @@ export async function plannerPage(q: Query, requested: number) {
       if (group.items.length < 3) group.items.push(row);
       if (row.bucket === bucket && row.pos > info.skip) agenda.push(row);
     }
-    return { ...info, groups, agenda, finished: rows[0]?.finished ?? 0, dayTotal: rows[0]?.dayTotal ?? 0,
+    return { ...info, groups, agenda, legacy, finished: rows[0]?.finished ?? 0, dayTotal: rows[0]?.dayTotal ?? 0,
       publicationError: features.publications && !withPublications };
   }
   if (!features.publications) return read(false);

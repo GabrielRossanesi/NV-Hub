@@ -31,6 +31,7 @@ async function ephemeral() {
   assert.equal(dirs.at(-1), '20261231100000_responsible_members');
   for (const dir of dirs) {
     if (dir === '20261229163000_review_and_task_integrity') await embedded.exec(sql('legacy.sql'));
+    if (dir === dirs.at(-1)) await embedded.exec(sql('responsibles.sql'));
     await embedded.exec(sql('../../prisma/migrations/' + dir + '/migration.sql'));
   }
   await embedded.exec(sql('verify.sql'));

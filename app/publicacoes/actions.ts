@@ -1,5 +1,6 @@
 'use server';
 
+import { publicationResponsibles, publicationResponsibleFilter } from '../../lib/publication-responsibles';
 import { literal, newest, pageScope, windowFor } from '../../lib/page-query';
 import { approvalStatuses, type ViewFilters, viewFilters } from '../../lib/workspace-views';
 import { claimIntent } from '../../lib/write-intent';
@@ -183,10 +184,11 @@ export async function publicationPage(query: { org: string; filters: ViewFilters
   const canShare = writableFeatures?.includes('publications') === true;
   const { search, status, person } = viewFilters('publications', query.filters);
   const term = { contains: literal(search), mode: 'insensitive' as const };
-  const where = { organizationId: org, ...(focused && typeof focused === 'string' ? { id: focused } : {}),
-    ...(person !== 'all' && (person.startsWith('id:') ? { responsibleUserId: person.slice(3) } : { responsibleUser: person })),
-    ...(search && { OR: [{ companyName: term }, { clientName: term }, { caption: term }] }) };
   return prisma.$transaction(async tx => {
+    const legacy = await publicationResponsibles(tx, org, true);
+    const where = { organizationId: org, ...(focused && typeof focused === 'string' ? { id: focused } : {}),
+      ...publicationResponsibleFilter(person, legacy),
+      ...(search && { OR: [{ companyName: term }, { clientName: term }, { caption: term }] }) };
     const groups = await tx.publication.groupBy({ by: ['status'], where: { ...where, archivedAt: null }, _count: true });
     const counts: Record<string, number> = { all: 0, awaiting_approval: 0, archived: 0 };
     for (const group of groups) {
@@ -200,7 +202,7 @@ export async function publicationPage(query: { org: string; filters: ViewFilters
       : { archivedAt: null, status: status === 'all' ? { not: 'archived' } : status === 'awaiting_approval' ? { in: approvalStatuses } : status };
     const rows = await tx.publication.findMany({ where: { AND: [where, state] }, skip: info.skip, take: info.take,
       orderBy: [...newest()], include: { creatives: { select: publicationCreativeSelect } } });
-    return { ...info, counts, rows: rows.map(row => mapDbPubToPub(row, canShare)) };
+    return { ...info, counts, legacy, rows: rows.map(row => mapDbPubToPub(row, canShare)) };
   }, { isolationLevel: 'RepeatableRead' });
 }
 
