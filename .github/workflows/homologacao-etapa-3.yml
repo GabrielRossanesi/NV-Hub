@@ -175,7 +175,7 @@ jobs:
             GRANT INSERT, UPDATE, DELETE ON session,verification,rate_limit TO nvhub_homolog_runtime;
             GRANT INSERT ON audit_log TO nvhub_homolog_runtime;
             GRANT UPDATE ("updatedAt") ON public."user" TO nvhub_homolog_runtime;
-            SQL
+          SQL
             port="$(docker port nvbench 5432/tcp | cut -d: -f2)"
             (cd "$dir" && B10_PORT="$port" node bench.mjs "$version")
             docker rm -f nvbench
