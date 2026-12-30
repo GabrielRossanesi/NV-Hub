@@ -1,3 +1,4 @@
+import { choiceLabel } from '../../../lib/choice-label';
 import ModuleUnavailable from '../../../components/module-unavailable';
 import { PageHeader } from '../../../components/ui/page-header';
 import prisma from '../../../lib/prisma';
@@ -17,6 +18,6 @@ export default async function NewFinancePage() {
   }) : [];
   return <div className="mx-auto max-w-4xl space-y-5">
     <PageHeader title="Novo lançamento" variant="operational" description="Cadastre uma conta a pagar ou a receber." />
-    <TitleForm workspaceId={workspaceId} clients={clients.map(client => ({ value: client.id, label: client.companyName }))} today={taskDay(operationalToday())} />
+    <TitleForm workspaceId={workspaceId} clients={clients.map(client => ({ value: client.id, label: choiceLabel(client.companyName, client.id) }))} today={taskDay(operationalToday())} />
   </div>;
 }

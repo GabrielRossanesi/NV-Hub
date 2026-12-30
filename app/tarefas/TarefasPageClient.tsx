@@ -1,4 +1,6 @@
 'use client';
+import { useUnsaved } from '../../hooks/useUnsaved';
+import { choiceLabel } from '../../lib/choice-label';
 import { useWriteIntent } from '../../hooks/useWriteIntent';
 import { notify } from '../../lib/notifications';
 
@@ -126,7 +128,10 @@ export default function TarefasPageClient({
   };
   const dbTasks = page.data?.rows ?? [];
   const stats = page.data?.stats;
-  const byName = new Map(stats?.map(row => [row.name, row]));
+  const byId = new Map(stats?.map(row => [row.id, row]));
+
+  const [taskDirty, setTaskDirty] = useState(false);
+  useUnsaved(isModalOpen && taskDirty);
 
   if (!mounted) {
     return (
@@ -143,18 +148,23 @@ export default function TarefasPageClient({
   const activePublications = isDatabaseMode ? [] : sandboxStore.publications;
   const publicationsEnabled = isDatabaseMode ? dbPublicationsEnabled : sandboxStore.currentFeatures.publications;
   const closeNewTask = () => {
-    if (isLoading || ((taskTitle.trim() || taskDesc.trim()) && !window.confirm('Descartar a tarefa ainda não salva?'))) return;
+    if (isLoading || ((taskDirty || taskTitle.trim() || taskDesc.trim()) && !window.confirm('Descartar a tarefa ainda não salva?'))) return;
+    setTaskDirty(false);
+    setTaskDueDate('');
+    setTaskPriority('medium');
+    setSelectedClientId('');
     setTaskTitle('');
     setTaskDesc('');
     setIsModalOpen(false);
   };
   const openNewTask = (date?: string) => {
     intent.reset();
+    setTaskDirty(false);
     setTaskChecked(false);
     setTaskError('');
     if (date) setTaskDueDate(date);
     if (!isDatabaseMode && !selectedClientId) setSelectedClientId(activeClients[0]?.id || '');
-    setTaskResp(activeTeamMembers[0]?.name || '');
+    setTaskResp(isDatabaseMode && activeTeamMembers[0] ? 'id:' + activeTeamMembers[0].id : activeTeamMembers[0]?.name || '');
     setIsModalOpen(true);
   };
 
@@ -269,9 +279,6 @@ export default function TarefasPageClient({
         refreshTasks();
         intent.reset(taskId);
         notify.success('Alteração salva.');
-      } catch (err) {
-        notify.error(err instanceof Error ? err.message : 'Erro ao adicionar observação.');
-        return false;
       } finally {
         finishSaving();
         setIsLoading(false);
@@ -362,10 +369,10 @@ export default function TarefasPageClient({
   // Leaderboard statistics mapping
   const teamStats = activeTeamMembers.map((m) => {
     const memberTasks = stats ? [] : activeTasks.filter(t => t.responsibleUser === m.name && t.status !== 'archived');
-    const completed = byName.get(m.name)?.completed ?? memberTasks.filter(t => t.status === 'completed').length;
-    const total = byName.get(m.name)?.total ?? memberTasks.length;
+    const completed = byId.get(m.id)?.completed ?? memberTasks.filter(t => t.status === 'completed').length;
+    const total = byId.get(m.id)?.total ?? memberTasks.length;
     return {
-      name: m.name,
+      name: choiceLabel(m.name, m.id),
       role: m.role,
       completed,
       total,
@@ -373,8 +380,8 @@ export default function TarefasPageClient({
     };
   });
 
-  const clientOptions = activeClients.map(c => ({ value: c.id, label: c.companyName }));
-  const teamOptions = activeTeamMembers.map(m => ({ value: m.name, label: m.name }));
+  const clientOptions = activeClients.map(c => ({ value: c.id, label: choiceLabel(c.companyName, c.id) }));
+  const teamOptions = activeTeamMembers.map(m => ({ value: isDatabaseMode ? 'id:' + m.id : m.name, label: choiceLabel(m.name, m.id) }));
 
   const priorityOptions = [
     { value: 'low', label: 'Baixa' },
@@ -459,7 +466,7 @@ export default function TarefasPageClient({
           </Card>
 
           {/* Responsible Filter */}
-          <MobileDisclosure title="Filtro por Equipe" summary={respFilter === 'all' ? 'Toda a equipe' : respFilter} className="p-4 space-y-3" contentClassName="space-y-1">
+          <MobileDisclosure title="Filtro por Equipe" summary={respFilter === 'all' ? 'Toda a equipe' : teamOptions.find(item => item.value === respFilter)?.label ?? (respFilter.startsWith('id:') ? 'Indisponível' : respFilter)} className="p-4 space-y-3" contentClassName="space-y-1">
               <button
                 onClick={() => setRespFilter('all')}
                 className={`w-full text-left px-3 py-2 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
@@ -473,14 +480,14 @@ export default function TarefasPageClient({
               {activeTeamMembers.map((m) => (
                 <button
                   key={m.id || m.name}
-                  onClick={() => setRespFilter(m.name)}
+                  onClick={() => setRespFilter(isDatabaseMode ? 'id:' + m.id : m.name)}
                   className={`w-full text-left px-3 py-2 text-xs font-semibold rounded-lg transition-all flex items-center justify-between cursor-pointer ${
-                    respFilter === m.name
+                    respFilter === (isDatabaseMode ? 'id:' + m.id : m.name)
                       ? 'bg-primary/10 text-primary'
                       : 'text-muted-foreground hover:text-foreground hover:bg-muted/30'
                   }`}
                 >
-                  <span>{m.name}</span>
+                  <span>{choiceLabel(m.name, m.id)}</span>
                 </button>
               ))}
           </MobileDisclosure>
@@ -586,7 +593,7 @@ export default function TarefasPageClient({
                                 <div className="font-semibold text-foreground" title={task.description || task.title}>{task.title}</div>
                                 <div className="mt-0.5 text-caption text-foreground-muted">{task.clientName || 'Sem cliente'}</div>
                               </TableCell>
-                              <TableCell className="text-xs text-foreground font-medium">{task.responsibleUser || 'Não atribuído'}</TableCell>
+                              <TableCell className="text-xs text-foreground font-medium">{choiceLabel(task.responsibleUser, task.responsibleUserId) || 'Não atribuído'}</TableCell>
                               <TableCell className="text-xs text-muted-foreground py-4.5">
                                 <div className="flex items-center gap-1">
                                   <Clock className="h-3.5 w-3.5" />
@@ -602,7 +609,7 @@ export default function TarefasPageClient({
                                       variant="outline"
                                       size="sm"
                                       onClick={() => handleUpdateTaskStatus(task.id, 'completed')}
-                                      className="h-8 text-xs gap-1 border-success/30 hover:bg-success/5 text-success-foreground"
+                                      className="h-9 text-xs gap-1 task-complete hover:bg-success/5"
                                     >
                                       <Check className="h-3.5 w-3.5 text-success" /> Concluir
                                     </Button>
@@ -624,7 +631,7 @@ export default function TarefasPageClient({
                                           variant="outline"
                                           size="sm"
                                           onClick={() => handleRestoreTask(task.id)}
-                                          className="h-8 text-xs gap-1 border-success/30 hover:bg-success/5 text-success-foreground"
+                                          className="h-8 text-xs gap-1 task-complete hover:bg-success/5"
                                         >
                                           Restaurar
                                         </Button>
@@ -678,7 +685,7 @@ export default function TarefasPageClient({
                             <div className="flex items-center gap-1 text-muted-foreground">
                               <Clock className="h-3.5 w-3.5" aria-hidden="true" /> {formatDateBR(task.dueDate) || 'Sem prazo'}
                             </div>
-                            <span className="min-w-0 break-words font-medium text-foreground">{task.responsibleUser || 'Sem responsável'}</span>
+                            <span className="min-w-0 break-words font-medium text-foreground">{choiceLabel(task.responsibleUser, task.responsibleUserId) || 'Sem responsável'}</span>
                           </div>
 
                           <div className="flex gap-2 pt-1">
@@ -687,7 +694,7 @@ export default function TarefasPageClient({
                                 variant="outline"
                                 size="sm"
                                 onClick={() => handleUpdateTaskStatus(task.id, 'completed')}
-                                className="h-9 flex-1 justify-center text-xs gap-1.5 border-success/30 hover:bg-success/5 text-success-foreground"
+                                className="h-9 flex-1 justify-center text-xs gap-1.5 task-complete hover:bg-success/5"
                               >
                                 <Check className="h-3.5 w-3.5 text-success" /> Concluir
                               </Button>
@@ -747,7 +754,8 @@ export default function TarefasPageClient({
           <Button type="button" variant="outline" disabled={isLoading} onClick={closeNewTask}>Cancelar</Button>
           <Button form="task-editor" disabled={!canWrite} type="submit" isLoading={isLoading}>Gravar tarefa</Button></>}
       >
-        <form id="task-editor" onSubmit={handleCreateTask} noValidate className="space-y-4 pt-2">
+        <form id="task-editor" onChangeCapture={() => setTaskDirty(true)} onSubmit={handleCreateTask} noValidate>
+          <fieldset disabled={isLoading} className="min-w-0 space-y-4 pt-2">
           {(!isDatabaseMode && !sandboxStore.checkLimit('tasks')) && (
             <div className="p-3 bg-danger/10 border border-danger/20 text-danger text-xs font-semibold rounded-lg">
               Aviso: O limite de tarefas do seu plano foi atingido. Faça o upgrade nas Configurações para continuar.
@@ -794,7 +802,7 @@ export default function TarefasPageClient({
           <DatePicker
             label={isDatabaseMode ? "Prazo de Entrega (Opcional)" : "Prazo de Entrega"}
             value={taskDueDate}
-            onChange={(e) => setTaskDueDate(e.target.value)}
+            onChange={(e) => { setTaskDirty(true); setTaskDueDate(e.target.value); }}
             error={taskChecked && !isDatabaseMode && !taskDueDate ? 'Selecione um prazo.' : undefined}
             required={!isDatabaseMode}
           />
@@ -808,6 +816,7 @@ export default function TarefasPageClient({
           />
 
 
+          </fieldset>
         </form>
       </Modal>
     </div>

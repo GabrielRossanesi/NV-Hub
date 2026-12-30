@@ -1,5 +1,8 @@
 'use client';
 
+import { choiceLabel } from '../../lib/choice-label';
+import { useUnsaved } from '../../hooks/useUnsaved';
+
 import { useEffect, useId, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, ImagePlus, Link2, LoaderCircle, X } from 'lucide-react';
 import Button from '../../components/ui/button';
@@ -50,7 +53,7 @@ export default function PublicationEditor({ publication, recoverIndex, date, cli
   recoverIndex?: number;
   date?: string;
   clients: Client[];
-  members: { name: string }[];
+  members: { id?: string; name: string }[];
   prepare?: Prepare;
   onClose: () => void;
   onSave: (payload: PublicationFormPayload) => Promise<PublicationActionResult>;
@@ -66,7 +69,12 @@ export default function PublicationEditor({ publication, recoverIndex, date, cli
   const [channels, setChannels] = useState<string[]>(publication?.channels?.length ? publication.channels : [publication?.platform || 'instagram']);
   const [postType, setPostType] = useState(publication?.postType || 'single_image');
   const [scheduledDate, setScheduledDate] = useState(publication?.scheduledDate || date || '');
-  const [responsible, setResponsible] = useState(publication?.responsibleUser ?? members[0]?.name ?? '');
+  const [responsible, setResponsible] = useState(() => {
+    if (!prepare) return publication?.responsibleUser ?? members[0]?.name ?? '';
+    if (!publication) return members[0] ? 'id:' + members[0].id : '';
+    if (publication.responsibleUserId && members.some(m => m.id === publication.responsibleUserId)) return 'id:' + publication.responsibleUserId;
+    return publication.responsibleUser ? 'keep' : '';
+  });
   const [caption, setCaption] = useState(publication?.caption ?? '');
   const [media, setMedia] = useState(() => initialMedia(publication));
   const [source, setSource] = useState<'upload' | 'external_url'>(recoverIndex !== undefined ? 'external_url' : 'upload');
@@ -82,6 +90,7 @@ export default function PublicationEditor({ publication, recoverIndex, date, cli
   const [discard, setDiscard] = useState(false);
   const [mediaError, setMediaError] = useState('');
   const [formError, setFormError] = useState('');
+  useUnsaved(dirty || !!busy);
   const options = useClientOptions(!!prepare, clientId);
   const available = prepare ? options.rows : clients;
   const client = available.find(item => item.id === clientId);
@@ -264,7 +273,7 @@ export default function PublicationEditor({ publication, recoverIndex, date, cli
       <fieldset disabled={saving} className="min-w-0 space-y-5">
         <legend className="pb-3 text-base font-semibold">Configuração</legend>
         <div>{options.tools}<Select label="Cliente" value={clientId} onChange={event => setClientId(event.target.value)}
-          options={[{ value: '', label: 'Selecione o cliente' }, ...available.map(item => ({ value: item.id, label: item.companyName }))]} required /></div>
+          options={[{ value: '', label: 'Selecione o cliente' }, ...available.map(item => ({ value: item.id, label: choiceLabel(item.companyName, item.id) }))]} required /></div>
         <fieldset className="min-w-0">
           <legend className="mb-2 text-sm font-medium">Redes sociais</legend>
           <div className="grid grid-cols-2 gap-2">
@@ -282,7 +291,10 @@ export default function PublicationEditor({ publication, recoverIndex, date, cli
           <DatePicker label="Previsão de postagem" value={scheduledDate} onChange={event => { setScheduledDate(event.target.value); setDirty(true); }} />
         </div>
         <Select label="Responsável" value={responsible} onChange={event => setResponsible(event.target.value)}
-          options={[{ value: '', label: 'Sem responsável' }, ...Array.from(new Set([...members.map(item => item.name), ...(responsible ? [responsible] : [])])).map(name => ({ value: name, label: name }))]} />
+          options={[{ value: '', label: 'Sem responsável' }, ...(prepare ? [
+            ...(publication?.responsibleUser ? [{ value: 'keep', label: 'Manter ' + choiceLabel(publication.responsibleUser, publication.responsibleUserId) }] : []),
+            ...members.map(m => ({ value: 'id:' + m.id, label: choiceLabel(m.name, m.id) })),
+          ] : Array.from(new Set([...members.map(item => item.name), ...(responsible ? [responsible] : [])])).map(name => ({ value: name, label: name })))]} />
         <div className="space-y-1">
           <Textarea label="Legenda" value={caption} onChange={event => setCaption(event.target.value)} rows={6} maxLength={10000} required />
           <p className="text-right text-xs tabular-nums text-foreground-muted">{caption.length.toLocaleString('pt-BR')} / 10.000</p>

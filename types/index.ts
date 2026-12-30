@@ -31,6 +31,8 @@ export interface Client {
   phone: string;
   email: string;
   responsibleUser: string;
+  /** Identidade do membro. Registros antigos podem ter apenas o nome. */
+  responsibleUserId?: string;
   commercialStatus: ClientStatus;
   notes?: string;
   createdAt: string;
@@ -174,6 +176,7 @@ export interface Publication {
   approvalLink: string;
   clientComments?: string;
   responsibleUser: string;
+  responsibleUserId?: string;
   createdAt: string;
   // Approval link details
   approvalToken?: string;
@@ -206,6 +209,7 @@ export interface Publication {
  * archivedBy ou imageSource. Ver auditoria de segurança (rota pública).
  */
 export interface PublicApprovalPublication {
+  agencyName?: string;
   revision: number;
   id: string;
   companyName: string;
@@ -247,6 +251,7 @@ export interface TeamTask {
   clientId: string;
   clientName: string;
   responsibleUser: string;
+  responsibleUserId?: string;
   dueDate: string;
   status: TaskStatus;
   priority: TaskPriority;

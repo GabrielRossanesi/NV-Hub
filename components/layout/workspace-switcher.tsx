@@ -1,3 +1,4 @@
+import { choiceLabel } from '../../lib/choice-label';
 import React from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 import type { Organization } from '../../types';
@@ -87,7 +88,7 @@ export function WorkspaceSwitcher({
                 role="menuitemradio"
                 aria-checked={isCurrent}
                 tabIndex={-1}
-                title={organization.name}
+                title={choiceLabel(organization.name, organization.id)}
                 onClick={() => {
                   onChange(organization.id);
                   close(true);
@@ -99,7 +100,7 @@ export function WorkspaceSwitcher({
                 <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-muted text-[0.625rem] font-bold">
                   {getInitials(organization.name)}
                 </span>
-                <span className="min-w-0 flex-1 truncate text-body-small font-medium">{organization.name}</span>
+                <span className="min-w-0 flex-1 wrap-anywhere text-body-small font-medium">{choiceLabel(organization.name, organization.id)}</span>
                 {isCurrent && <Check className="h-3.5 w-3.5" aria-hidden="true" />}
               </button>
             );

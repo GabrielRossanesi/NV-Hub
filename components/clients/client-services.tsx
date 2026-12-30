@@ -6,6 +6,7 @@ import { Layers } from 'lucide-react';
 import { getClientServices, saveClientServices } from '../../app/clientes/service-actions';
 import Button from '../ui/button';
 import Modal from '../ui/modal';
+import { useUnsaved } from '../../hooks/useUnsaved';
 import ClientOnboarding from './client-onboarding';
 
 async function loadServices(organizationId: string, clientId: string) {
@@ -31,6 +32,9 @@ export default function ClientServices({ organizationId, clientId, canPrepareOnb
   const assigned = data?.assigned ?? [];
   const changed = draft && (draft.size !== assigned.length || assigned.some(service => !draft.has(service.id)));
 
+  useUnsaved(!!changed);
+  const discard = () => !changed || window.confirm('Descartar as alterações na seleção de serviços?');
+
   useEffect(() => {
     let mounted = true;
     void loadServices(organizationId, clientId).then(next => { if (mounted) setResult(next); });
@@ -38,6 +42,7 @@ export default function ClientServices({ organizationId, clientId, canPrepareOnb
   }, [organizationId, clientId]);
 
   async function reload() {
+    if (busy || !discard()) return;
     setBusy(true); setError('');
     try {
       const next = await loadServices(organizationId, clientId);
@@ -75,7 +80,7 @@ export default function ClientServices({ organizationId, clientId, canPrepareOnb
   }
 
   function closeSelection() {
-    if (busy) return;
+    if (busy || !discard()) return;
     setMessage(''); setError(''); setDraft(null);
   }
 
@@ -85,7 +90,7 @@ export default function ClientServices({ organizationId, clientId, canPrepareOnb
         <h2 id="servicos-contratados" className="flex items-center gap-2 text-section-title font-semibold">
           <Layers className="size-4 shrink-0 text-primary" aria-hidden="true" /> Serviços contratados
         </h2>
-        {data && !assigned.length && <p className="mt-1 text-sm text-foreground-muted">Nenhum serviço vinculado a este cliente.</p>}
+        {data && !assigned.length && <p className="mt-1 text-sm text-foreground-muted">Nenhum serviço vinculado a este cliente.{canPrepareOnboarding && ' Vincule um serviço para preparar o onboarding.'}</p>}
       </div>
       {data?.canManage && options.length > 0 && <Button type="button" variant="outline" size="sm" onClick={openSelection}>Editar serviços</Button>}
     </div>

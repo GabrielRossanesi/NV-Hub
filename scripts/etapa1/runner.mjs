@@ -25,15 +25,16 @@ async function ephemeral() {
   await embedded.exec(sql('prepare.sql'));
   const migrations = new URL('../../prisma/migrations/', import.meta.url);
   const dirs = readdirSync(migrations, { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name).sort();
-  assert.equal(dirs.length, 24);
-  assert.equal(dirs.at(-2), '20261230030000_write_intents');
-  assert.equal(dirs.at(-1), '20261230140000_workspace_page_indexes');
+  assert.equal(dirs.length, 25);
+  assert.equal(dirs.at(-3), '20261230030000_write_intents');
+  assert.equal(dirs.at(-2), '20261230140000_workspace_page_indexes');
+  assert.equal(dirs.at(-1), '20261231100000_responsible_members');
   for (const dir of dirs) {
     if (dir === '20261229163000_review_and_task_integrity') await embedded.exec(sql('legacy.sql'));
     await embedded.exec(sql('../../prisma/migrations/' + dir + '/migration.sql'));
   }
   await embedded.exec(sql('verify.sql'));
-  report('OK SQL · PGlite · 24 migrations e legado');
+  report('OK SQL · PGlite · 25 migrations e legado');
   socket = new PGLiteSocketServer({ db: embedded, host: '127.0.0.1', port: 0 });
   await socket.start();
   const local = socket.getServerConn();

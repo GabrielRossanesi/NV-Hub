@@ -1,4 +1,7 @@
 'use client';
+
+import { choiceLabel } from '../../lib/choice-label';
+import { useUnsaved } from '../../hooks/useUnsaved';
 import { TaskConflict } from '../../lib/task-command';
 import { useClientOptions } from './client-options';
 import { useServerPage } from './server-page';
@@ -99,9 +102,11 @@ export default function TaskCalendar(props: TaskCalendarProps) {
   const [editPriority, setEditPriority] = useState<TaskPriority>('medium');
   const [editStatus, setEditStatus] = useState<TaskStatus>('pending');
 
+  const selectedMember = (task: TeamTask) => props.org ? (task.responsibleUserId ? 'id:' + task.responsibleUserId : '') : task.responsibleUser;
   const draft = { title: editTitle, description: editDesc, clientId: editClientId,
     responsibleUser: editResponsible, dueDate: editDueDate, priority: editPriority, status: editStatus };
-  const dirty = editing && (Object.keys(draft) as (keyof typeof draft)[]).some(key => draft[key] !== (editing[key] ?? ''));
+  const dirty = editing && (Object.keys(draft) as (keyof typeof draft)[]).some(key => draft[key] !== (key === 'responsibleUser' ? selectedMember(editing) : editing[key] ?? ''));
+  useUnsaved(!!noteContent.trim() || !!dirty);
   const leave = (close = false) => {
     if (isSaving) return false;
     if (((modalView === 'task-edit' && dirty) || (close && noteContent.trim())) &&
@@ -120,7 +125,7 @@ export default function TaskCalendar(props: TaskCalendarProps) {
     if (!keepChanges || editTitle === editing.title) setEditTitle(latest.title);
     if (!keepChanges || editDesc === (editing.description ?? '')) setEditDesc(latest.description ?? '');
     if (!keepChanges || editClientId === editing.clientId) setEditClientId(latest.clientId);
-    if (!keepChanges || editResponsible === editing.responsibleUser) setEditResponsible(latest.responsibleUser);
+    if (!keepChanges || editResponsible === selectedMember(editing)) setEditResponsible(selectedMember(latest));
     if (!keepChanges || editDueDate === editing.dueDate) setEditDueDate(latest.dueDate);
     if (!keepChanges || editPriority === editing.priority) setEditPriority(latest.priority);
     if (!keepChanges || editStatus === editing.status) setEditStatus(latest.status);
@@ -831,6 +836,7 @@ export default function TaskCalendar(props: TaskCalendarProps) {
                 <Textarea
                   label="Nova observação"
                   placeholder="Escreva uma observação..."
+                  readOnly={isSaving}
                   value={noteContent}
                   onChange={(e) => setNoteContent(e.target.value)}
                   rows={2}
@@ -892,7 +898,7 @@ export default function TaskCalendar(props: TaskCalendarProps) {
                         setEditTitle(activeTask.title);
                     setEditDesc(activeTask.description || '');
                     setEditClientId(activeTask.clientId);
-                    setEditResponsible(activeTask.responsibleUser);
+                    setEditResponsible(selectedMember(activeTask));
                     setEditDueDate(activeTask.dueDate.split('T')[0]);
                     setEditPriority(activeTask.priority);
                     setEditStatus(activeTask.status);
@@ -928,7 +934,8 @@ export default function TaskCalendar(props: TaskCalendarProps) {
 
         {/* View 3: Edit Task Form */}
         {modalView === 'task-edit' && activeTask && (
-          <form onSubmit={handleSaveEdit} className="space-y-4 pt-1">
+          <form onSubmit={handleSaveEdit}>
+          <fieldset disabled={isSaving} className="min-w-0 space-y-4 pt-1">
               {conflicted && <section className="space-y-2 rounded-lg border border-border bg-surface-subtle p-3 text-sm" aria-live="polite">
                 {!latest ? <Button type="button" disabled={isSaving} onClick={viewCurrent}>Ver versão atual</Button> : <>
                   <h3 className="font-semibold">Versão atual · {latest.title}</h3>
@@ -954,7 +961,7 @@ export default function TaskCalendar(props: TaskCalendarProps) {
             {options.tools}
             <Select
               label="Cliente Vinculado"
-              options={[...(props.allowUnassigned ? [{ value: '', label: 'Sem cliente' }] : []), ...clients.map(c => ({ value: c.id, label: c.companyName }))]}
+              options={[...(props.allowUnassigned ? [{ value: '', label: 'Sem cliente' }] : []), ...clients.map(c => ({ value: c.id, label: choiceLabel(c.companyName, c.id) }))]}
               value={editClientId}
               onChange={(e) => setEditClientId(e.target.value)}
               required={!props.allowUnassigned}
@@ -964,7 +971,7 @@ export default function TaskCalendar(props: TaskCalendarProps) {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Select
                 label="Responsável"
-                options={[{ value: '', label: 'Sem responsável' }, ...teamMembers.map(m => ({ value: m.name, label: m.name }))]}
+                options={[{ value: '', label: 'Sem responsável' }, ...teamMembers.map(m => ({ value: props.org ? 'id:' + m.id : m.name, label: choiceLabel(m.name, m.id) }))]}
                 value={editResponsible}
                 onChange={(e) => setEditResponsible(e.target.value)}
                 className="text-xs"
@@ -1034,7 +1041,8 @@ export default function TaskCalendar(props: TaskCalendarProps) {
                 Salvar Alterações
               </Button>
             </div>
-          </form>
+            </fieldset>
+        </form>
         )}
       </Modal>
     </div>

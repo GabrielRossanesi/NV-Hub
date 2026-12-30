@@ -1,5 +1,6 @@
 'use client';
 
+import { choiceLabel } from '../../lib/choice-label';
 import { useWriteIntent } from '../../hooks/useWriteIntent';
 import PublicationHistory from '../../components/ui/publication-history';
 import { useEffect, useState, useSyncExternalStore } from 'react';
@@ -59,7 +60,7 @@ interface PublicacoesViewProps {
   org?: string;
   initialPublications: Publication[];
   clients: Client[];
-  members: { name: string }[];
+  members: { id?: string; name: string }[];
   prepare?: (data: FormData) => Promise<{ media?: PreparedPublicationCreative; error?: string }>;
   onCreate: (payload: PublicationFormPayload, intent: string) => Promise<PublicationActionResult>;
   onUpdate: (id: string, payload: PublicationFormPayload) => Promise<PublicationActionResult>;
@@ -339,7 +340,9 @@ export default function PublicacoesView({ org = '', serverPage, savedViews, defa
         <select aria-label="Filtrar por responsável" className="pub-input min-h-10 min-w-0 max-w-full rounded-md border px-2.5 text-sm"
           value={filters.person} onChange={event => applyFilters({ ...filters, person: event.target.value })}>
           <option value="all">Todos os responsáveis</option>
-          {Array.from(new Set([...members.map(item => item.name), ...(filters.person === 'all' ? [] : [filters.person])])).map(name => <option key={name}>{name}</option>)}
+          {org && filters.person !== 'all' && !members.some(m => 'id:' + m.id === filters.person) &&
+            <option value={filters.person}>{filters.person.startsWith('id:') ? 'Responsável indisponível' : filters.person + ' (por nome)'}</option>}
+          {org ? members.map(m => <option key={m.id} value={'id:' + m.id}>{choiceLabel(m.name, m.id)}</option>) : Array.from(new Set([...members.map(item => item.name), ...(filters.person === 'all' ? [] : [filters.person])])).map(name => <option key={name}>{name}</option>)}
         </select>
         {savedViews && <SavedViews module="publications" initial={savedViews} initialDefault={defaultView} filters={filters} onApply={applyFilters} />}
         <div className="pub-segment ml-auto inline-flex rounded-md bg-surface-subtle p-1" role="group" aria-label="Visualização das publicações">

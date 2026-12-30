@@ -1,5 +1,7 @@
 'use client';
 
+import { useUnsaved } from '../../../../hooks/useUnsaved';
+
 import { Suspense, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useParams, useSearchParams } from 'next/navigation';
 import { CalendarDays, Check, CheckCircle2, Clock3, MessageSquareText, Share2 } from 'lucide-react';
@@ -8,7 +10,7 @@ import Button from '../../../../components/ui/button';
 import { useMounted } from '../../../../hooks/useMounted';
 import { isDatabaseDataMode } from '../../../../lib/data-mode';
 import { formatDateBR } from '../../../../lib/date';
-import { publicationChannels, publicationSources, type PublicationChannel } from '../../../../lib/publication-media';
+import { channelLabels, publicationSources } from '../../../../lib/publication-media';
 import { useStore } from '../../../../lib/store';
 import type { PublicApprovalPublication } from '../../../../types';
 import { approvePublicationByTokenAction, readPublicApproval, requestPublicationChangesByTokenAction } from '../../../publicacoes/actions';
@@ -47,8 +49,8 @@ function Loading() {
   return <Frame>
     <main className={styles.layout} aria-busy="true">
       <span className="sr-only" role="status">Carregando publicação…</span>
-      <div className="aspect-square w-full animate-pulse rounded-lg bg-surface" />
-      <div className="h-80 animate-pulse rounded-lg bg-surface" />
+      <div className="aspect-square w-full rounded-lg bg-surface-subtle" />
+      <div className="h-80 rounded-lg bg-surface" />
     </main>
   </Frame>;
 }
@@ -70,18 +72,18 @@ function Notice({ status, title, children }: {
 
 function Details({ publication }: { publication: PublicApprovalPublication }) {
   const { companyName, scheduledDate, channels, platform, approvalLinkExpiresAt } = publication;
-  const selected = channels?.length ? channels : platform ? [platform] : [];
-  const networks = [...new Set(selected)].filter(value => Object.hasOwn(publicationChannels, value))
-    .map(value => publicationChannels[value as PublicationChannel]);
+  const networks = channelLabels(channels, platform);
   const date = formatDateBR(scheduledDate);
   return <section className={styles.details}>
-    <h1 className="text-xl font-semibold tracking-tight text-balance">{companyName || 'Revisão da publicação'}</h1>
-    {publication.revision > 0 && <p className="text-sm text-foreground-muted">Revisão {publication.revision}</p>}
+    <div className="space-y-1">
+      <h1 className="text-xl font-semibold tracking-tight text-balance">{companyName || 'Revisão da publicação'}</h1>
+      <p className="text-sm text-foreground-secondary">{publication.agencyName && <>{publication.agencyName} · </>}Revisão {publication.revision}</p>
+    </div>
     <dl className="grid gap-5">
-      {date && <div>
-        <dt><CalendarDays aria-hidden size={18} />Data programada</dt>
-        <dd><time dateTime={scheduledDate}>{date}</time></dd>
-      </div>}
+      <div>
+        <dt><CalendarDays aria-hidden size={18} />Previsão de postagem</dt>
+        <dd>{date ? <time dateTime={scheduledDate}>{date}</time> : 'A definir'}</dd>
+      </div>
       {networks.length > 0 && <div>
         <dt><Share2 aria-hidden size={18} />{networks.length === 1 ? 'Rede social' : 'Redes sociais'}</dt>
         <dd>{new Intl.ListFormat('pt-BR').format(networks)}</dd>
@@ -107,6 +109,7 @@ function Actions({ decide, ready }: { ready: boolean; decide: (status: Decision,
   const requestButton = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
 
+  useUnsaved(!!comment.trim());
   function toggleForm(open: boolean) {
     if (!open && comment.trim() && !window.confirm('Descartar os ajustes ainda não enviados?')) return;
     if (!open) setComment('');
@@ -177,6 +180,7 @@ function Pending({ publication, decide }: {
   return <Frame status="pending_approval">
     <main className={styles.layout}>
       <div className={styles.reading}>
+        {mobile && details}
         <article className={styles.post} aria-label="Prévia da publicação">
           <Gallery key={media.attempt} sources={sources} report={media.report}
             format={publication.postType} />
@@ -185,10 +189,10 @@ function Pending({ publication, decide }: {
             <p className="whitespace-pre-wrap">{publication.caption}</p>
           </section>}
         </article>
-        {mobile && details}
       </div>
       <aside className={styles.panel} aria-label="Aprovação da publicação">
         {!mobile && details}
+        <p className="mb-2 text-body-small text-foreground-secondary">A aprovação não publica nas redes sociais.</p>
         {media.notice}
         <Actions decide={decide} ready={media.ready} />
       </aside>
@@ -237,6 +241,7 @@ function Approval({ token, id }: { token: string; id?: string }) {
   }
   if (publication.status === 'approved' || publication.approvalLinkStatus === 'approved') {
     return <Notice status="approved" title="Publicação aprovada">
+      <p>A agência ainda precisa publicar nas redes sociais.</p>
       <p>{publication.companyName ? `Aprovação registrada para ${publication.companyName}.` : 'Aprovação registrada.'}</p>
     </Notice>;
   }

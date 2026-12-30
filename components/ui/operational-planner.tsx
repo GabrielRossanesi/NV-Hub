@@ -1,4 +1,5 @@
 'use client';
+import { choiceLabel } from '../../lib/choice-label';
 import PublicationHistory from './publication-history';
 import { useWritePermission } from '../../hooks/useWritePermission';
 
@@ -32,7 +33,7 @@ interface PlannerProps {
   publications: Publication[];
   publicationsEnabled: boolean;
   clients: { id: string; companyName: string }[];
-  members: { name: string }[];
+  members: { id?: string; name: string }[];
   onOpenTask: (id: string) => void;
   onCreateTask: (date: string) => void;
 }
@@ -113,8 +114,8 @@ export default function OperationalPlanner({ org = '', initial, revision = 0, in
         {filtersActive && <Button variant="ghost" onClick={clearFilters}>Limpar filtros</Button>}
       </div>
       {filtersOpen && <div id="planner-filters" className="nv-planner-reveal grid grid-cols-1 gap-4 rounded-md bg-surface-subtle p-4 sm:grid-cols-3">
-        <div>{options.tools}<Select label="Cliente" value={client} onChange={e => setClient(e.target.value)} options={[{ value: 'all', label: 'Todos os clientes' }, { value: 'none', label: 'Sem cliente' }, ...clientOptions.map(([id, name]) => ({ value: id, label: name }))]} /></div>
-        <Select label="Responsável" value={responsible} onChange={e => setResponsible(e.target.value)} options={[{ value: 'all', label: 'Toda a equipe' }, { value: 'none', label: 'Sem responsável' }, ...memberNames.map(name => ({ value: name, label: name }))]} />
+        <div>{options.tools}<Select label="Cliente" value={client} onChange={e => setClient(e.target.value)} options={[{ value: 'all', label: 'Todos os clientes' }, { value: 'none', label: 'Sem cliente' }, ...clientOptions.map(([id, name]) => ({ value: id, label: choiceLabel(name, id) }))]} /></div>
+        <Select label="Responsável" value={responsible} onChange={e => setResponsible(e.target.value)} options={[{ value: 'all', label: 'Toda a equipe' }, { value: 'none', label: 'Sem responsável' }, ...(org ? members.map(m => ({ value: 'id:' + m.id, label: choiceLabel(m.name, m.id) })) : memberNames.map(name => ({ value: name, label: name })))]} />
         <label className="flex min-h-10 cursor-pointer items-center gap-3 self-end text-body-small text-foreground-secondary"><input type="checkbox" checked={showDone} onChange={e => setShowDone(e.target.checked)} className="h-4 w-4 accent-primary" /> Incluir concluídas e publicadas</label>
       </div>}
 

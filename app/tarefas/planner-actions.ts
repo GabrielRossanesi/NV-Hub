@@ -25,15 +25,15 @@ export async function plannerPage(q: Query, requested: number) {
     const publications = withPublications ? Prisma.sql`UNION ALL
       SELECT 'publication:' || p.id, 'publication', coalesce(nullif(left(split_part(trim(p.caption), chr(10), 1), 110),''),'Publicação sem legenda'),
         CASE WHEN p."scheduledDate" ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}($|T)' THEN left(p."scheduledDate",10) ELSE '' END,
-        coalesce(p."clientId",''), coalesce(nullif(p."companyName",''),p."clientName",''), p."responsibleUser", p.status,
+        coalesce(p."clientId",''), coalesce(nullif(p."companyName",''),p."clientName",''), p."responsibleUser", p."responsibleUserId", p.status,
         p.status='posted', '', p.channels::jsonb, p.platform, ${search ? Prisma.sql`p.caption` : Prisma.sql`''`}
       FROM publication p WHERE p."organizationId"=${q.org} AND p."archivedAt" IS NULL AND p.status <> 'archived'
         AND (p."scheduledDate" < ${days[days.length - 1] + 'Z'} OR p."scheduledDate" < ${today}
           OR p."scheduledDate" !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}($|T)')` : Prisma.empty;
     const rows = await prisma.$queryRaw<Row[]>`
-      WITH items(id,kind,title,date,"clientId","clientName","responsibleUser",status,done,priority,channels,platform,details) AS (
+      WITH items(id,kind,title,date,"clientId","clientName","responsibleUser","responsibleUserId",status,done,priority,channels,platform,details) AS (
         SELECT 'task:' || t.id, 'task', t.title, coalesce(to_char(t."dueDate",'YYYY-MM-DD'),''),
-          coalesce(t."clientId",''), coalesce(c."companyName",''), coalesce(u.name,''), t.status,
+          coalesce(t."clientId",''), coalesce(c."companyName",''), coalesce(u.name,''), t."assignedUserId", t.status,
           t.status='completed', t.priority, NULL::jsonb, '', ${search ? Prisma.sql`t.description` : Prisma.sql`''`}
         FROM task t LEFT JOIN client c ON c.id=t."clientId" AND c."organizationId"=t."organizationId"
           LEFT JOIN "user" u ON u.id=t."assignedUserId"
@@ -56,7 +56,7 @@ export async function plannerPage(q: Query, requested: number) {
         WHERE bucket IS NOT NULL AND (${q.showDone === true} OR NOT done)
           ${kind === 'all' ? Prisma.empty : Prisma.sql`AND kind=${kind}`}
           ${client === 'all' ? Prisma.empty : Prisma.sql`AND "clientId"=${client === 'none' ? '' : client}`}
-          ${responsible === 'all' ? Prisma.empty : Prisma.sql`AND "responsibleUser"=${responsible === 'none' ? '' : responsible}`}
+          ${responsible === 'all' ? Prisma.empty : responsible.startsWith('id:') ? Prisma.sql`AND "responsibleUserId"=${responsible.slice(3)}` : Prisma.sql`AND "responsibleUser"=${responsible === 'none' ? '' : responsible}`}
           ${search ? Prisma.sql`AND concat_ws(' ',title,"clientName","responsibleUser",details) ILIKE ${'%' + literal(search.slice(0, 140)) + '%'}` : Prisma.empty}
         WINDOW w AS (PARTITION BY bucket)
       )

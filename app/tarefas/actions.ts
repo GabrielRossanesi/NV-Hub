@@ -35,6 +35,7 @@ function mapDbTaskToTeamTask(dbTask: {
   createdAt: Date;
   clientId: string | null;
   client?: { companyName: string } | null;
+  assignedUserId?: string | null;
   assignedUser?: { name: string } | null;
   notes?: {
     id: string;
@@ -51,6 +52,7 @@ function mapDbTaskToTeamTask(dbTask: {
     title: dbTask.title,
     clientId: dbTask.clientId || '',
     clientName: dbTask.client?.companyName || '',
+    responsibleUserId: dbTask.assignedUserId || undefined,
     responsibleUser: dbTask.assignedUser?.name || '',
     dueDate: dbTask.dueDate ? dbTask.dueDate.toISOString().split('T')[0] : '',
     status: dbTask.status as TaskStatus,
@@ -75,22 +77,22 @@ export async function taskPage(query: { org: string; filters: ViewFilters; calen
   const late = { status: { in: openTaskStatuses }, OR: [{ status: 'overdue' }, { dueDate: { lt: today } }] };
   const filter = status === 'overdue' ? late : { status: status === 'all' ? { not: 'archived' } : status === 'open' ? { in: openTaskStatuses } : status };
   const where = { organizationId: org, AND: [filter],
-    ...(person !== 'all' && { assignedUser: { name: person } }),
+    ...(person !== 'all' && (person.startsWith('id:') ? { assignedUserId: person.slice(3) } : { assignedUser: { name: person } })),
     ...(search && { OR: [{ title: term }, { description: term }, { client: { companyName: term } }] }) };
   if (calendar && plannerDate(calendar) !== calendar) throw new Error('Período inválido.');
   return prisma.$transaction(async tx => {
-    const stats = await tx.$queryRaw<{ name: string | null; total: number; completed: number; late: number }[]>`
-      SELECT u.name, count(*)::int total, count(*) FILTER (WHERE t.status='completed')::int completed,
+    const stats = await tx.$queryRaw<{ id: string | null; name: string | null; total: number; completed: number; late: number }[]>`
+      SELECT u.id, u.name, count(*)::int total, count(*) FILTER (WHERE t.status='completed')::int completed,
         count(*) FILTER (WHERE t.status='overdue' OR (t.status IN ('pending','in_progress','in_review') AND t."dueDate" < ${today}))::int late
       FROM task t LEFT JOIN "user" u ON u.id=t."assignedUserId"
-      WHERE t."organizationId"=${org} AND t.status<>'archived' GROUP BY u.name`;
+      WHERE t."organizationId"=${org} AND t.status<>'archived' GROUP BY u.id, u.name`;
     const total = stats.reduce((sum, row) => sum + row.total, 0);
     const info = windowFor(!search && status === 'all' && person === 'all' ? total : await tx.task.count({ where }), requested);
     const rows = await tx.task.findMany({
       where: { ...where, ...(calendar && { dueDate: { gte: new Date(calendar), lt: new Date(moveDate(calendar, 42)) } }) },
       ...(!calendar && { take: info.take, skip: info.skip }), orderBy: [...newest()],
       select: { id: true, organizationId: true, version: true, title: true, description: true, priority: true, status: true,
-        dueDate: true, completedAt: true, createdAt: true, clientId: true, client: { select: { companyName: true } }, assignedUser: { select: { name: true } } },
+        assignedUserId: true, dueDate: true, completedAt: true, createdAt: true, clientId: true, client: { select: { companyName: true } }, assignedUser: { select: { name: true } } },
     });
     return { ...info, rows: rows.map(mapDbTaskToTeamTask), stats, all: total,
       completed: stats.reduce((sum, row) => sum + row.completed, 0), late: stats.reduce((sum, row) => sum + row.late, 0) };

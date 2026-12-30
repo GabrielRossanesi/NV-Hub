@@ -105,17 +105,22 @@ export async function getClientOnboardingModels(workspaceId: string, clientId: s
         select: { userId: true, user: { select: { name: true } } },
       }),
     ]) : [[], []];
+    const configured = models.length > 0 || !!await prisma.clientService.findFirst({
+      where: { organizationId, clientId, client: { archivedAt: null, status: { in: ['active', 'onboarding'] } },
+        service: { archivedAt: null } }, select: { serviceId: true },
+    });
     const generated = new Set(runs.map(run => run.key));
     const names = new Map(members.map(member => [member.userId, member.user.name]));
     return { ok: true as const, data: {
-      today: taskDay(operationalToday()),
+      today: taskDay(operationalToday()), configured,
+      members: members.map(m => ({ id: m.userId, name: m.user.name })),
       models: models.map(model => {
         const parsed = parseTemplate(model);
         return {
           id: model.id, name: parsed.name, serviceName: model.service?.name ?? '', revision: templateRevision(model.serviceId, parsed),
           generated: generated.has(onboardingKey(clientId, model.id)),
           steps: parsed.steps.map(step => ({
-            title: step.title, description: step.description, offset: step.offset, priority: step.priority,
+            assignedUserId: step.assignedUserId, title: step.title, description: step.description, offset: step.offset, priority: step.priority,
             responsible: names.get(step.assignedUserId) ?? (step.assignedUserId ? 'Responsável indisponível' : 'Sem responsável'),
             unavailable: Boolean(step.assignedUserId) && !names.has(step.assignedUserId),
           })),
@@ -128,7 +133,8 @@ export async function getClientOnboardingModels(workspaceId: string, clientId: s
   }
 }
 
-export async function generateClientOnboarding(input: { workspaceId: string; clientId: string; templateId: string; date: string; revision: string }) {
+export async function generateClientOnboarding(input: { workspaceId: string; clientId: string; templateId: string; date: string; revision: string;
+  overrides?: { assignedUserId: string; description: string; offset: number }[] }) {
   return perform(input.workspaceId, async (tx, organizationId, userId, audit) => {
     if (typeof input.clientId !== 'string' || !input.clientId || input.clientId.length > 64
       || typeof input.templateId !== 'string' || !input.templateId || input.templateId.length > 64) {
@@ -147,9 +153,17 @@ export async function generateClientOnboarding(input: { workspaceId: string; cli
     if (templateRevision(template.serviceId, parsed) !== input.revision) {
       throw new Error('O modelo mudou. Atualize a prévia antes de gerar.');
     }
+    const changes = input.overrides;
+    if (changes !== undefined && (!Array.isArray(changes) || changes.length !== parsed.steps.length)) {
+      throw new Error('Confira as etapas da prévia.');
+    }
+    // Keep the title, priority, number and order from the current template revision.
+    const steps = !changes ? parsed.steps : parseTemplate({ name: parsed.name, steps: parsed.steps.map((step, i) => ({
+      ...step, description: changes[i]?.description, assignedUserId: changes[i]?.assignedUserId, offset: changes[i]?.offset,
+    })) }).steps;
     return generateTemplateTasks(tx, {
       organizationId, authorId: userId, templateId: template.id, key, clientId: input.clientId,
-      steps: parsed.steps, date: civilDate(input.date), auditAction: audit('TASK_CREATED'),
+      steps, date: civilDate(input.date), auditAction: audit('TASK_CREATED'),
     });
   }, { clientAccess: true });
 }

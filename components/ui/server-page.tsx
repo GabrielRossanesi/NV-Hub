@@ -33,7 +33,11 @@ export function useServerPage<Q, T extends WindowInfo>(initial: T | undefined, q
     }, cursor.page === 1 && cursor.revision > 0 ? 160 : 0);
     return () => { current = false; clearTimeout(timer); };
   }, [pending, cursor, request]);
-  const data = enabled ? result.data : undefined;
+  // Keep filters mounted while typing, but never reuse a record across scopes.
+  const previous = JSON.parse(result.cursor.key);
+  const next = JSON.parse(key);
+  const sameScope = ['org', 'clientId', 'id', 'tab'].every(field => previous?.[field] === next?.[field]);
+  const data = enabled && sameScope ? result.data : undefined;
   const go = (page: number) => setCursor(prev => ({ ...prev, page, revision: prev.revision + 1 }));
   const reload = () => setCursor(prev => ({ ...prev, revision: prev.revision + 1 }));
   const controls = !enabled ? null : pending ? <p role="status">Atualizando…</p> : result.error ?

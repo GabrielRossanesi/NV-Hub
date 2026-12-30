@@ -1,0 +1,130 @@
+name: Homologação NV Hub Etapa 4
+on:
+  push:
+    branches: ['test/homologacao-etapa-4']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nvhub-etapa4
+  cancel-in-progress: false
+
+jobs:
+  integrity:
+    if: github.repository == 'GabrielRossanesi/NV-Hub' && github.event.repository.private == false && github.ref == 'refs/heads/test/homologacao-etapa-4' && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-bookworm
+        env:
+          POSTGRES_DB: nvhub_ci_ephemeral
+          POSTGRES_PASSWORD: fixture-admin-only
+          POSTGRES_INITDB_ARGS: --auth-local=scram-sha-256 --auth-host=scram-sha-256
+        volumes:
+          - nvhub_socket_${{ github.run_id }}_${{ github.run_attempt }}:/var/run/postgresql
+        options: >-
+          --tmpfs /var/lib/postgresql/data:rw,size=768m
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d nvhub_ci_ephemeral"
+          --health-interval 3s --health-timeout 4s --health-retries 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Instalar pelo lockfile em diretório descartável
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/etapa1"
+          mkdir "$dir"
+          git archive HEAD package.json package-lock.json prisma/schema.prisma | tar -x -C "$dir"
+          docker pull node:24-bookworm
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CHECKPOINT_DISABLE=1 \
+            -e PRISMA_GENERATE_SKIP_AUTOINSTALL=1 -v "$dir:/work" -w /work node:24-bookworm \
+            sh -ec 'npm ci --ignore-scripts --no-audit --no-fund && node_modules/.bin/prisma generate'
+          git archive HEAD app lib types scripts/etapa1 | tar -x -C "$dir"
+
+      - name: Conferir serviço, aplicar SQL e validar legado fictício
+        shell: bash
+        env:
+          PG_ID: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          test "$(docker inspect -f '{{.State.Health.Status}}' "$PG_ID")" = healthy
+          # Sem porta publicada. O cliente usa exclusivamente o volume de socket Unix.
+          for network in $(docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}' "$PG_ID"); do
+            docker network disconnect "$network" "$PG_ID"
+          done
+          sql() {
+            docker exec -i "$PG_ID" sh -ec 'export PGPASSWORD="$POSTGRES_PASSWORD"
+              exec psql -X -q -v ON_ERROR_STOP=1 -h /var/run/postgresql -U postgres -d nvhub_ci_ephemeral'
+          }
+          sql <<'SQL'
+          DO $$ BEGIN
+            IF current_database() <> 'nvhub_ci_ephemeral' OR inet_server_addr() IS NOT NULL
+              OR current_setting('server_version_num')::int / 10000 <> 17
+              OR EXISTS (SELECT FROM pg_tables WHERE schemaname = 'public')
+            THEN RAISE EXCEPTION 'Serviço inesperado'; END IF;
+          END $$;
+          SQL
+          sql < scripts/etapa1/prepare.sql
+          files=(prisma/migrations/*/migration.sql)
+          test "${#files[@]}" = 25
+          test "${files[21]}" = prisma/migrations/20261229163000_review_and_task_integrity/migration.sql
+          for file in "${files[@]}"; do
+            if [[ "$file" = "${files[21]}" ]]; then sql < scripts/etapa1/legacy.sql; fi
+            sql < "$file"
+          done
+          sql < scripts/etapa1/verify.sql
+          echo 'OK SQL · PostgreSQL 17 · 25 migrations e legado' >> "$RUNNER_TEMP/etapa1-results"
+
+      - name: Testar ações e concorrência sem acesso à rede
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            -e HOME=/tmp -e CHECKPOINT_DISABLE=1 \
+            --user "$(id -u):$(id -g)" --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+            -v "$RUNNER_TEMP/etapa1:/work:ro" -w /work \
+            -v "nvhub_socket_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}:/var/run/postgresql:ro" \
+            node:24-bookworm node scripts/etapa1/runner.mjs --native | tee -a "$RUNNER_TEMP/etapa1-results"
+          test "$(grep -c '^OK B0[1-79]' "$RUNNER_TEMP/etapa1-results")" = 53
+          test "$(grep -Ec '^OK B(08|1[1-4]) ' "$RUNNER_TEMP/etapa1-results")" = 5
+          test "$(grep -c '^OK B10' "$RUNNER_TEMP/etapa1-results")" = 5
+          test "$(grep -c '^OK barreira' "$RUNNER_TEMP/etapa1-results")" = 25
+
+      - name: Conferir dependências, tipos e build da candidata
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/etapa1"
+          git archive HEAD components hooks public proxy.ts tsconfig.json next.config.ts postcss.config.mjs | tar -x -C "$dir"
+          # Sem o socket do banco, arquivos de ambiente, tokens ou configurações de deploy.
+          docker run --rm --user "$(id -u):$(id -g)" -v "$dir:/work" -w /work \
+            -e HOME=/tmp -e CHECKPOINT_DISABLE=1 -e NEXT_TELEMETRY_DISABLED=1 \
+            -e PRISMA_GENERATE_SKIP_AUTOINSTALL=1 -e NEXT_PUBLIC_DATA_MODE=database \
+            -e DATABASE_URL=postgresql://fixture:fixture@127.0.0.1:1/nvhub_ci_ephemeral \
+            -e DIRECT_URL=postgresql://fixture:fixture@127.0.0.1:1/nvhub_ci_ephemeral \
+            -e BETTER_AUTH_URL=http://127.0.0.1:3000 -e NEXT_PUBLIC_APP_URL=http://127.0.0.1:3000 \
+            -e BETTER_AUTH_SECRET="$(openssl rand -hex 32)" \
+            node:24-bookworm sh -ec 'npm ls --depth=0 && node_modules/.bin/tsc --noEmit && npm run build'
+          echo 'OK dependências, TypeScript e build Linux' >> "$RUNNER_TEMP/etapa1-results"
+
+      - name: Relatório da homologação
+        if: always()
+        env:
+          RESULT: ${{ job.status }}
+        run: |
+          {
+            echo "### NV Hub Etapa 4 · $RESULT"
+            echo "Revisão $GITHUB_SHA"
+            echo
+            echo 'Casos não listados permanecem pendentes.'
+            echo '~~~'
+            if test -f "$RUNNER_TEMP/etapa1-results"; then
+              grep -E '^(OK|FALHA|PENDENTE) ' "$RUNNER_TEMP/etapa1-results" || true
+            fi
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"

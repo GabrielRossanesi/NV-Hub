@@ -22,6 +22,15 @@ export const publicationChannels = {
 
 export type PublicationChannel = keyof typeof publicationChannels;
 
+export function channelLabels(channels: unknown, platform?: string) {
+  if (typeof channels === 'string') {
+    try { channels = JSON.parse(channels); } catch { channels = null; }
+  }
+  const keys = Array.isArray(channels) && channels.length ? channels : [platform];
+  return [...new Set(keys)].flatMap(key => typeof key === 'string' && Object.hasOwn(publicationChannels, key)
+    ? [publicationChannels[key as PublicationChannel]] : []);
+}
+
 export type PublicationCreative = {
   url: string;
   originalUrl?: string;

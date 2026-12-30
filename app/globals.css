@@ -701,3 +701,16 @@ html[data-density="compact"] .nv-task-mobile-list > div { padding-block:0.625rem
 .dark {
   --nv-brand-ink: var(--brand-white);
 }
+
+:is(button, a[href], input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.nv-tabs-list .nv-tab-trigger:focus-visible { outline-offset: -3px; }
+:is(input:not([type="hidden"]), textarea, select):enabled:not([aria-invalid="true"]):not(:focus) {
+  border-color: color-mix(in srgb, var(--foreground) 53%, var(--surface));
+}
+.nv-button.task-complete { color: var(--success); border-color: var(--success); }
+@media (pointer: coarse) {
+  .nv-button, button[aria-label], .nv-tab-trigger { min-height: 2.75rem; min-width: 2.75rem; }
+}

@@ -1,5 +1,6 @@
 'use client';
 
+import { choiceLabel } from '../../lib/choice-label';
 import { ArrowUpRight, ChartNoAxesCombined, CircleAlert, Users } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -54,7 +55,7 @@ export default function TrafficOverview({ rows, clients, selected }: { rows: Tra
     <PageHeader variant="operational" title="Tráfego pago" description="Acompanhe as campanhas e o orçamento das contas de anúncios dos seus clientes."
       actions={<><Link href={leadQueueForClient(selected?.id)} className="nv-button inline-flex min-h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-primary">Atendimento de leads <ArrowUpRight className="size-4" aria-hidden="true" /></Link><div className="w-full sm:w-64">
         <Select label="Filtrar por cliente" value={selected?.id ?? ''} disabled={pending || !clients.length} placeholder="Todos os clientes"
-          options={clients.map(client => ({ value: client.id, label: client.companyName }))}
+          options={clients.map(client => ({ value: client.id, label: choiceLabel(client.companyName, client.id) }))}
           onChange={event => {
             const id = event.target.value;
             startTransition(() => router.push(id ? clientHref(id) : '/trafego', { scroll: false }));

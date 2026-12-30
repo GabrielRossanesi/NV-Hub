@@ -1,5 +1,8 @@
 'use client';
 
+import { choiceLabel } from '../../lib/choice-label';
+import { useUnsaved } from '../../hooks/useUnsaved';
+
 import { useWriteIntent } from '../../hooks/useWriteIntent';
 import { useOperationNotifications } from '../../hooks/useOperationNotifications';
 
@@ -103,7 +106,7 @@ export default function ClientesPageClient({
   const [actionError, setActionError] = useState('');
   const [feedback, setFeedback] = useState('');
 
-  useOperationNotifications({ busy: isSaving, error: formError || actionError, success: feedback });
+  useOperationNotifications({ busy: isSaving });
 
   // Form States
   const [nome, setNome] = useState('');
@@ -138,6 +141,8 @@ export default function ClientesPageClient({
   const dbClients = page.data?.rows ?? [];
   const signals: Record<string, ClientSignal> = page.data?.signals ?? {};
   const isLoading = page.pending;
+
+  useUnsaved(isModalOpen && formDirty);
 
   if (!mounted && !isDatabaseMode) {
     return <PageLoadingSkeleton variant="table" />;
@@ -204,7 +209,10 @@ export default function ClientesPageClient({
     setCnpjSearchMessage({ text: 'Dados de teste preenchidos.', success: true });
   };
 
+  const capacity = page.data ?? initialClients;
+  const full = isDatabaseMode && !!capacity && capacity.used >= capacity.limit;
   const handleOpenCreateModal = () => {
+    if (full) return;
     intent.reset();
     setFormError('');
     setFormChecked(false);
@@ -215,7 +223,7 @@ export default function ClientesPageClient({
     setTelefone('');
     setEmail('');
     const defaultResponsavel = isDatabaseMode
-      ? (dbMembers[0]?.name || '')
+      ? (dbMembers[0] ? 'id:' + dbMembers[0].id : '')
       : 'Ana Silva';
     setResponsavel(defaultResponsavel);
     setStatus('lead');
@@ -234,7 +242,8 @@ export default function ClientesPageClient({
     setCnpj(client.cnpj);
     setTelefone(client.phone);
     setEmail(client.email);
-    setResponsavel(client.responsibleUser);
+    setResponsavel(!isDatabaseMode ? client.responsibleUser : client.responsibleUserId && dbMembers.some(m => m.id === client.responsibleUserId)
+      ? 'id:' + client.responsibleUserId : client.responsibleUser ? 'keep' : '');
     setStatus(client.commercialStatus);
     setObservacoes(client.notes || '');
     setCnpjSearchMessage(null);
@@ -360,9 +369,9 @@ export default function ClientesPageClient({
   };
 
   const teamOptions = isDatabaseMode
-    ? (dbMembers.length > 0
-        ? dbMembers.map(m => ({ value: m.name, label: m.name }))
-        : [{ value: '', label: 'Nenhum usuário encontrado nesta empresa' }])
+    ? [{ value: '', label: 'Sem responsável' },
+        ...(editingClient?.responsibleUser ? [{ value: 'keep', label: 'Manter ' + choiceLabel(editingClient.responsibleUser, editingClient.responsibleUserId) }] : []),
+        ...dbMembers.map(m => ({ value: 'id:' + m.id, label: choiceLabel(m.name, m.id) }))]
     : sandboxStore.teamMembers.map(m => ({ value: m.name, label: m.name }));
   const statusOptions = isDatabaseMode
     ? [
@@ -389,9 +398,14 @@ export default function ClientesPageClient({
         variant="operational"
         title="Clientes"
         actions={
-          <Button disabled={!canWrite} onClick={handleOpenCreateModal} className="gap-2">
+          <div className="flex flex-wrap items-center gap-3">
+          {canWrite && capacity && <p role="status" className="text-body-small text-foreground-secondary">
+            {capacity.used} de {capacity.limit} clientes · {full ? 'Limite atingido' : `${capacity.limit - capacity.used} vagas disponíveis`}
+          </p>}
+          <Button disabled={!canWrite || full} onClick={handleOpenCreateModal} className="gap-2">
             <Plus className="h-4 w-4" aria-hidden="true" /> Novo cliente
           </Button>
+          </div>
         }
       />
       {feedback && <p role="status" className="rounded-md border border-success/20 bg-success-subtle px-4 py-3 text-body-small text-success">{feedback}</p>}
@@ -460,7 +474,7 @@ export default function ClientesPageClient({
               ? 'Ajuste a busca ou limpe os filtros.'
               : (page.data?.counts.archived ?? activeClients.length) > 0 ? 'Consulte o filtro Arquivados.' : undefined}
             actionLabel={hasActiveFilters ? 'Limpar filtros' : 'Cadastrar cliente'}
-            onAction={hasActiveFilters ? clearFilters : canWrite ? handleOpenCreateModal : undefined}
+            onAction={hasActiveFilters ? clearFilters : canWrite && !full ? handleOpenCreateModal : undefined}
             icon={<Building2 className="h-5 w-5" aria-hidden="true" />}
           />
         ) : (
@@ -500,7 +514,7 @@ export default function ClientesPageClient({
                         {client.cnpj || 'Não informado'}
                       </TableCell>
                       <TableCell className="hidden truncate text-body-small font-medium text-foreground-secondary xl:table-cell" title={client.responsibleUser}>
-                        {client.responsibleUser || 'Não atribuído'}
+                        {choiceLabel(client.responsibleUser, client.responsibleUserId) || 'Não atribuído'}
                       </TableCell>
                       <TableCell>
                         <StatusBadge type="client" status={client.commercialStatus} />
@@ -576,7 +590,7 @@ export default function ClientesPageClient({
                           </div>
                           <div className="min-w-0">
                             <dt className="text-[0.625rem] font-semibold uppercase tracking-[0.1em] text-foreground-muted">Responsável</dt>
-                            <dd className="mt-0.5 truncate text-foreground-secondary">{client.responsibleUser || 'Não atribuído'}</dd>
+                            <dd className="mt-0.5 truncate text-foreground-secondary">{choiceLabel(client.responsibleUser, client.responsibleUserId) || 'Não atribuído'}</dd>
                           </div>
                           <div className="min-w-0">
                             <dt className="text-[0.625rem] font-semibold uppercase tracking-[0.1em] text-foreground-muted">{isDatabaseMode ? 'Documento' : 'CNPJ'}</dt>
@@ -640,7 +654,8 @@ export default function ClientesPageClient({
           </Button>
         </>}
       >
-        <form id="client-editor" onChange={() => setFormDirty(true)} onSubmit={handleSaveClient} noValidate className="space-y-4 pt-2" aria-busy={isSaving}>
+        <form id="client-editor" onChange={() => setFormDirty(true)} onSubmit={handleSaveClient} noValidate aria-busy={isSaving}>
+          <fieldset disabled={isSaving} className="min-w-0 space-y-4 pt-2">
           {(!isDatabaseMode && !sandboxStore.checkLimit('clients')) && (
             <div className="p-3 bg-danger/10 border border-danger/20 text-danger text-xs font-semibold rounded-lg">
               Aviso: O limite de clientes do seu plano foi atingido. Faça o upgrade nas Configurações para continuar.
@@ -744,6 +759,7 @@ export default function ClientesPageClient({
           />
 
 
+          </fieldset>
         </form>
       </Modal>
 

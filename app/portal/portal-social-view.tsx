@@ -1,6 +1,6 @@
 import { DecisionList } from '../../components/ui/publication-history';
 import { decisionHistory } from '../../lib/publication-history';
-import { publicationSources } from '../../lib/publication-media';
+import { channelLabels, publicationSources } from '../../lib/publication-media';
 import PortalReview from './portal-review';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -17,8 +17,7 @@ import { operationalToday, taskDay } from '../../lib/task-template-plan';
 import { PortalEmpty, PortalPager, PortalTitle } from './portal-ui';
 
 const labels: Record<string, string> = { pending_approval: 'Aguardando aprovação', approved: 'Aprovada', changes_requested: 'Ajustes solicitados', scheduled: 'Programada', in_production: 'Em produção', posted: 'Publicada', published: 'Publicada' };
-import { publicationChannels } from '../../lib/publication-media';
-const networks: Record<string, string> = publicationChannels;
+
 type Query = Record<string, string | string[] | undefined>;
 import { calendarRows } from '../../lib/portal-groups';
 
@@ -45,7 +44,7 @@ export async function PortalSocialList({ access, query }: { access: PortalAccess
   const { records, more, counts } = await calendarRows(access, range.start, range.end, page, list);
   const item = (row: typeof records[number], compact = false) => <li key={row.id} className={compact ? 'rounded bg-surface p-2 text-xs' : 'space-y-1 px-4 py-3 text-sm'}>
     <Link prefetch={false} href={`${base}/${encodeURIComponent(row.id)}`} className="line-clamp-2 wrap-anywhere font-semibold text-primary hover:underline">{row.caption}</Link>
-    <p className="text-xs text-foreground-muted">{!compact && `${formatDateBR(row.scheduledDate)} · `}{networks[row.platform] || row.platform} · {labels[row.status]}</p>
+    <p className="text-xs text-foreground-muted">{!compact && `${formatDateBR(row.scheduledDate)} · `}{channelLabels(row.channels, row.platform).join(', ')} · {labels[row.status]}</p>
   </li>;
   return <><PortalTitle title="Publicações" />
     <form method="get" className="portal-card flex flex-wrap items-end gap-3">
@@ -84,10 +83,13 @@ export async function PortalPublicationDetail({ access, id, query }: { query: Qu
     return item.stored || item.url.startsWith('data:')
       ? `/api/portal/${encodeURIComponent(access.id)}/media/${encodeURIComponent(id)}/${index}?revision=${row.revision}` : item.url;
   });
-  const channels = Array.isArray(row.channels) && row.channels.length ? row.channels.map(String) : [row.platform];
-  return <><PortalTitle title="Detalhes da publicação"><Link className="text-sm font-semibold text-primary hover:underline" href={portalPath(access.id, 'social')}>Voltar às publicações</Link></PortalTitle>
-    <p className="text-sm text-foreground-muted">Revisão {row.revision} · {formatDateBR(row.scheduledDate)} · {channels.map(value => networks[value] || value).join(', ')} · {labels[row.status]}</p>
-    <PortalReview key={id + ':' + row.revision} sources={sources} revision={row.revision} carousel={row.postType === 'carousel'}
+  const channels = channelLabels(row.channels, row.platform);
+  return <><PortalTitle title={access.client.companyName}><Link className="text-sm font-semibold text-primary hover:underline" href={portalPath(access.id, 'social')}>Voltar às publicações</Link></PortalTitle>
+    <div className="space-y-1 text-sm text-foreground-secondary wrap-anywhere">
+      <p>{access.client.organization.name} · Revisão {row.revision} · {labels[row.status]}</p>
+      <p>Previsão de postagem · {formatDateBR(row.scheduledDate) || 'A definir'} · {channels.join(', ')}</p>
+    </div>
+    <PortalReview key={JSON.stringify([access.id, access.clientId, id, row.revision])} sources={sources} revision={row.revision} carousel={row.postType === 'carousel'}
       caption={row.caption} pending={row.status === 'pending_approval'} canApprove={access.grants.approve} accessId={access.id} id={id} />
     <section className="portal-card space-y-3"><h2 className="font-semibold">Histórico de aprovação</h2>
       <DecisionList rows={history.rows} />

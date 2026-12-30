@@ -1,3 +1,4 @@
+import { choiceLabel } from './choice-label';
 import prisma from './prisma';
 import { newest } from './page-query';
 import { approvalStatuses, openTaskStatuses } from './workspace-views';
@@ -18,20 +19,20 @@ export async function clientMetrics(organizationId: string) {
 
 export async function taskMetrics(organizationId: string, today: Date, showTeam: boolean) {
   const [groups, tasks] = await Promise.all([
-    prisma.$queryRaw<{ name: string | null; open: number; completed: number; late: number }[]>`
-      SELECT CASE WHEN ${showTeam} THEN u.name END AS name,
+    prisma.$queryRaw<{ id: string | null; name: string | null; open: number; completed: number; late: number }[]>`
+      SELECT CASE WHEN ${showTeam} THEN u.name END AS name, u.id,
         count(*) FILTER (WHERE t.status <> 'completed')::int AS open,
         count(*) FILTER (WHERE t.status = 'completed')::int AS completed,
         count(*) FILTER (WHERE t.status = 'overdue' OR (t.status <> 'completed' AND t."dueDate" < ${today}))::int AS late
       FROM task t LEFT JOIN "user" u ON ${showTeam} AND u.id = t."assignedUserId"
-      WHERE t."organizationId"=${organizationId} AND t.status IN ('pending','in_progress','in_review','overdue','completed') GROUP BY 1`,
+      WHERE t."organizationId"=${organizationId} AND t.status IN ('pending','in_progress','in_review','overdue','completed') GROUP BY 1, 2`,
     prisma.task.findMany({ where: { organizationId, status: { in: openTaskStatuses } },
       orderBy: [{ dueDate: 'asc' }, ...newest()], take: 5,
       select: { id: true, title: true, dueDate: true, status: true, priority: true,
         client: { select: { companyName: true } }, assignedUser: { select: { name: true } } } }),
   ]);
   return { open: groups.reduce((n, g) => n + g.open, 0), late: groups.reduce((n, g) => n + g.late, 0),
-    team: groups.flatMap(g => g.name ? [{ name: g.name, total: g.open + g.completed, completed: g.completed }] : []),
+    team: groups.flatMap(g => g.name ? [{ name: choiceLabel(g.name, g.id ?? undefined), total: g.open + g.completed, completed: g.completed }] : []),
     rows: tasks.map(t => ({ id: t.id, title: t.title, dueDate: t.dueDate?.toISOString().slice(0, 10) ?? '',
       priority: t.priority as TaskPriority, status: t.status as TaskStatus, clientName: t.client?.companyName ?? '',
       responsibleUser: t.assignedUser?.name ?? '' })) };

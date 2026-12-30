@@ -1,3 +1,4 @@
+import { choiceLabel } from '../../../lib/choice-label';
 import { ArrowLeft } from 'lucide-react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -45,7 +46,7 @@ export default async function FinanceTitlePage({ params, searchParams }: {
       select: { id: true, companyName: true }, orderBy: { companyName: 'asc' } }) : [];
     return <div className="mx-auto max-w-4xl space-y-5">
       <PageHeader variant="operational" title="Editar lançamento" description={title.title} />
-      <TitleForm key={title.version} workspaceId={workspaceId} clients={clients.map(client => ({ value: client.id, label: client.companyName }))}
+      <TitleForm key={title.version} workspaceId={workspaceId} clients={clients.map(client => ({ value: client.id, label: choiceLabel(client.companyName, client.id) }))}
         today={today} entry={{ id, version: title.version }}
         initial={{ kind: title.kind, title: title.title, category: title.category, counterparty: title.counterparty ?? '', clientId: title.clientId ?? '',
           amount: financeAmount(title.amountCents), due, notes: title.notes ?? '' }} />

@@ -1,3 +1,4 @@
+import { choiceLabel } from '../../../lib/choice-label';
 import { ArrowLeft, ArrowUpRight, Inbox } from 'lucide-react';
 import Link from 'next/link';
 import type { Prisma } from '@prisma/client';
@@ -77,11 +78,11 @@ export default async function LeadQueuePage({ searchParams }: { searchParams: Pr
     <MobileDisclosure title="Filtros da fila" summary={filtered ? 'Filtros aplicados' : undefined} className="p-4" contentClassName="pt-3">
     <form key={JSON.stringify([clientId, person, stage, due, search])} action={leadQueueHref} method="get" className="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-3">
       <Input label="Buscar lead" name="busca" defaultValue={search} maxLength={120} placeholder="Nome, contato ou campanha" />
-      <Select label="Cliente" name="cliente" defaultValue={clientId} placeholder="Todos os clientes" options={clients.map(client => ({ value: client.id, label: client.companyName }))} />
+      <Select label="Cliente" name="cliente" defaultValue={clientId} placeholder="Todos os clientes" options={clients.map(client => ({ value: client.id, label: choiceLabel(client.companyName, client.id) }))} />
       <Select label="Etapa" name="etapa" defaultValue={stage} placeholder="Todas as etapas" options={Object.entries(leadStages).map(([value, label]) => ({ value, label }))} />
       <Select label="Responsável" name="responsavel" defaultValue={person} placeholder="Todos os responsáveis" options={[
         { value: 'mine', label: 'Meus leads' }, { value: 'unassigned', label: 'Sem responsável' },
-        ...members.map(member => ({ value: member.userId, label: member.user.name })),
+        ...members.map(member => ({ value: member.userId, label: choiceLabel(member.user.name, member.userId) })),
       ]} />
       <Select label="Prazo de retorno" name="retorno" defaultValue={due} placeholder="Todos os prazos" options={[{ value: 'atrasados', label: 'Retornos vencidos' }, { value: 'hoje', label: 'Vencem hoje' }]} />
       <div className="flex flex-wrap items-center gap-3"><Button type="submit">Filtrar</Button>{filtered && <Link href={leadQueueHref} className={linkStyle}>Limpar filtros</Link>}</div>
