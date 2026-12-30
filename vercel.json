@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": { "deploymentEnabled": { "test/homologacao-etapa-3": false } },
   "regions": ["gru1"],
   "crons": [
     { "path": "/api/cron/task-schedules", "schedule": "0 8 * * *" },
