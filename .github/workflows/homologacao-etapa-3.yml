@@ -71,14 +71,14 @@ jobs:
           SQL
           sql < scripts/etapa1/prepare.sql
           files=(prisma/migrations/*/migration.sql)
-          test "${#files[@]}" = 23
+          test "${#files[@]}" = 24
           test "${files[21]}" = prisma/migrations/20261229163000_review_and_task_integrity/migration.sql
           for file in "${files[@]}"; do
             if [[ "$file" = "${files[21]}" ]]; then sql < scripts/etapa1/legacy.sql; fi
             sql < "$file"
           done
           sql < scripts/etapa1/verify.sql
-          echo 'OK SQL · PostgreSQL 17 · 23 migrations e legado' >> "$RUNNER_TEMP/etapa1-results"
+          echo 'OK SQL · PostgreSQL 17 · 24 migrations e legado' >> "$RUNNER_TEMP/etapa1-results"
 
       - name: Testar ações e concorrência sem acesso à rede
         shell: bash

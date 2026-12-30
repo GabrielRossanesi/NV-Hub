@@ -65,12 +65,13 @@ function getClientInitials(companyName: string) {
 }
 
 export default function ClientesPageClient({
-  initialClients,
+  org = '', initialClients,
   initialMembers,
   initialFilters = emptyFilters,
   savedViews = [],
   defaultView,
 }: {
+  org?: string;
   initialClients?: Awaited<ReturnType<typeof clientPage>>;
   initialMembers?: { id: string; name: string }[];
   initialFilters?: ViewFilters;
@@ -132,20 +133,20 @@ export default function ClientesPageClient({
   const [cnpjSearchMessage, setCnpjSearchMessage] = useState<{ text: string; success: boolean } | null>(null);
 
   // Load clients in database mode
-  const page = useServerPage(initialClients, { org: expectedOrg, filters: { search: searchTerm, status: statusFilter, person: 'all' } }, clientPage);
+  const page = useServerPage(initialClients, { org, filters: { search: searchTerm, status: statusFilter, person: 'all' } }, clientPage);
   const loadClients = page.reload;
   const dbClients = page.data?.rows ?? [];
   const signals: Record<string, ClientSignal> = page.data?.signals ?? {};
   const isLoading = page.pending;
 
-  if ((!mounted && !isDatabaseMode) || (isDatabaseMode && isLoading && dbClients.length === 0)) {
+  if (!mounted && !isDatabaseMode) {
     return <PageLoadingSkeleton variant="table" />;
   }
 
   // Active client list based on mode
   const activeClients = isDatabaseMode ? dbClients : sandboxStore.clients;
 
-  // Filter clients locally
+  // Only the demo store needs local filtering.
   const search = searchTerm.trim().toLocaleLowerCase('pt-BR');
   const documentSearch = /^[\d.\-\/\s]+$/.test(search) ? search.replace(/\D/g, '') : '';
   const filteredClients = page.data ? dbClients : activeClients.filter((client) => {
@@ -450,14 +451,14 @@ export default function ClientesPageClient({
       <section aria-labelledby="client-list-title" className="space-y-3">
         <h2 id="client-list-title" className="text-section-title font-semibold text-foreground">Carteira de clientes</h2>
 
-        {page.error ? null : filteredClients.length === 0 ? (
+        {page.error || page.pending ? null : filteredClients.length === 0 ? (
           <EmptyState
             title={hasActiveFilters
               ? 'Nenhum cliente para os filtros selecionados'
-              : activeClients.length > 0 ? 'Nenhum cliente na carteira' : 'Nenhum cliente cadastrado'}
+              : (page.data?.counts.archived ?? activeClients.length) > 0 ? 'Nenhum cliente na carteira' : 'Nenhum cliente cadastrado'}
             description={hasActiveFilters
               ? 'Ajuste a busca ou limpe os filtros.'
-              : activeClients.length > 0 ? 'Consulte o filtro Arquivados.' : undefined}
+              : (page.data?.counts.archived ?? activeClients.length) > 0 ? 'Consulte o filtro Arquivados.' : undefined}
             actionLabel={hasActiveFilters ? 'Limpar filtros' : 'Cadastrar cliente'}
             onAction={hasActiveFilters ? clearFilters : canWrite ? handleOpenCreateModal : undefined}
             icon={<Building2 className="h-5 w-5" aria-hidden="true" />}

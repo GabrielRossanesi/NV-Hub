@@ -103,6 +103,8 @@ export default function TarefasPageClient({
   const [taskError, setTaskError] = useState('');
 
   const handleSetViewMode = (mode: 'list' | 'calendar' | 'planner') => {
+    if (mode === 'planner' && viewMode !== mode) setRevision(value => value + 1);
+    if (viewMode === mode) return;
     setViewMode(mode);
     if (typeof window !== 'undefined') {
       localStorage.setItem('nv_hub_tasks_planner_view', mode);
@@ -115,10 +117,13 @@ export default function TarefasPageClient({
   first.setDate(1 - first.getDay());
   const options = useClientOptions(isDatabaseMode && isModalOpen, selectedClientId);
   const query = { org, filters: { search: searchTerm, status: statusFilter, person: respFilter },
-    calendar: viewMode === 'calendar' ? dateKey(first) : '', revision, mode: viewMode };
+    calendar: viewMode === 'calendar' ? dateKey(first) : '', mode: viewMode };
   const page = useServerPage(initialTasks, query, taskPage, !!org && viewMode !== 'planner',
     { ...query, calendar: '', mode: 'list' });
-  const refreshTasks = () => setRevision(value => value + 1);
+  const refreshTasks = () => {
+    setRevision(value => value + 1);
+    if (viewMode !== 'planner') page.reload();
+  };
   const dbTasks = page.data?.rows ?? [];
   const stats = page.data?.stats;
   const byName = new Map(stats?.map(row => [row.name, row]));
@@ -408,7 +413,7 @@ export default function TarefasPageClient({
       {viewMode === 'planner' && <OperationalPlanner org={org} initialDay={initialDay} revision={revision} initial={initialPlanner} tasks={activeTasks} publications={activePublications} publicationsEnabled={publicationsEnabled} clients={activeClients} members={activeTeamMembers} onOpenTask={setPlannerTaskId} onCreateTask={openNewTask} />}
       {plannerTaskId && <TaskCalendar org={org} revision={revision} key={plannerTaskId} allowUnassigned={isDatabaseMode} detailTaskId={plannerTaskId} onDetailClose={() => setPlannerTaskId(null)} tasks={activeTasks} updateTaskStatus={handleUpdateTaskStatus} clients={activeClients} teamMembers={activeTeamMembers} updateTask={handleUpdateTask} addTaskNote={handleAddTaskNote} />}
 
-      {viewMode !== 'planner' && <>
+      {viewMode !== 'planner' && org && !page.data ? page.controls : viewMode !== 'planner' && <>
 
       <dl aria-label="Resumo das tarefas" className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border md:grid-cols-4">
         {[

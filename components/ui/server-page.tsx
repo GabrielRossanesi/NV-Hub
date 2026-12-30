@@ -13,6 +13,12 @@ export function useServerPage<Q, T extends WindowInfo>(initial: T | undefined, q
   const [cursor, setCursor] = useState({ key: JSON.stringify(initialQuery), page: 1, revision: 0 });
   if (cursor.key !== key) setCursor({ key, page: 1, revision: cursor.revision + 1 });
   const [result, setResult] = useState({ cursor, data: initial, error: false });
+  const [seed, setSeed] = useState(initial);
+  if (seed !== initial) {
+    setSeed(initial);
+    if (cursor.revision === 0 && cursor.page === 1) setResult({ cursor, data: initial, error: false });
+    else setCursor({ ...cursor, revision: cursor.revision + 1 });
+  }
   const pending = enabled && (result.cursor !== cursor || (!result.data && !result.error));
   useEffect(() => {
     if (!pending) return;
@@ -24,7 +30,7 @@ export function useServerPage<Q, T extends WindowInfo>(initial: T | undefined, q
       } catch {
         if (current) setResult({ cursor, data: undefined, error: true });
       }
-    }, 180);
+    }, cursor.page === 1 && cursor.revision > 0 ? 160 : 0);
     return () => { current = false; clearTimeout(timer); };
   }, [pending, cursor, request]);
   const data = enabled ? result.data : undefined;

@@ -374,7 +374,7 @@ export async function getTenantMembers(feature: 'clients' | 'publications' = 'cl
     const tenantContext = await getCurrentDatabaseTenantContext();
     if (!tenantContext) throw new Error('Unauthorized tenant context.');
     const activeOrgId = tenantContext.organization.id;
-    await requireTenantFeature(activeOrgId, feature);
+    if (!['clients', 'publications'].includes(feature) || !tenantContext.features[feature]) throw new Error('Acesso indisponível.');
 
     const members = await measureServerTiming('members/query', () =>
       prisma.member.findMany({
@@ -430,6 +430,7 @@ export async function getClientById(clientId: string): Promise<Client | null> {
 
 export async function clientChoices({ org, search, selected }: { org: string; search: string; selected: string }, requested: number) {
   await pageScope(org, 'clients');
+  if (typeof selected !== 'string') throw new Error('Cliente inválido.');
   const base = { organizationId: org, archivedAt: null, status: { not: 'archived' } };
   const where = { ...base, companyName: { contains: literal(search.trim().slice(0, 140)), mode: 'insensitive' as const } };
   const select = { id: true, companyName: true, contactName: true };
@@ -504,6 +505,7 @@ export async function profileMembers({ org }: { org: string }) {
 
 export async function profileSummary({ org, clientId }: ProfileKey) {
   const { features } = await pageScope(org, 'clients');
+  if (!clientId || typeof clientId !== 'string') throw new Error('Cliente inválido.');
   const today = operationalToday();
   const where = { organizationId: org, archivedAt: null };
   const record = await prisma.client.findFirst({
@@ -532,6 +534,7 @@ export async function profileSummary({ org, clientId }: ProfileKey) {
 
 export async function profileHeader(key: ProfileKey) {
   const { org, clientId } = key;
+  if (!clientId || typeof clientId !== 'string') throw new Error('Cliente inválido.');
   const { features } = await pageScope(org, 'clients');
   const [client, summary] = await Promise.all([
     prisma.client.findFirstOrThrow({ where: { id: clientId, organizationId: org, archivedAt: null },

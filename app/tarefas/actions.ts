@@ -440,7 +440,7 @@ export async function getOrganizationMembers() {
   if (!tenantContext) {
     throw new Error('Não autorizado.');
   }
-  await requireTenantFeature(tenantContext.organization.id, 'tasks');
+  if (!tenantContext.features.tasks) throw new Error('Acesso indisponível.');
 
   const members = await prisma.member.findMany({
     where: { organizationId: tenantContext.organization.id, disabledAt: null, user: { disabledAt: null } },

@@ -7,7 +7,7 @@ import { monthDates, plannerDate, weekDates, type PlannerItem } from '../../lib/
 
 type Query = { org: string; selectedDate: string; today: string; period: string; scope: string;
   search: string; kind: string; client: string; responsible: string; showDone: boolean };
-type Row = PlannerItem & { bucket: string; n: number; tasks: number; finished: number; dayTotal: number;
+type Row = PlannerItem & { pos: bigint; bucket: string; n: number; tasks: number; finished: number; dayTotal: number;
   priority: string; channels: string[] | null; platform: string };
 
 export async function plannerPage(q: Query, requested: number) {
@@ -60,16 +60,17 @@ export async function plannerPage(q: Query, requested: number) {
           ${search ? Prisma.sql`AND concat_ws(' ',title,"clientName","responsibleUser",details) ILIKE ${'%' + literal(search.slice(0, 140)) + '%'}` : Prisma.empty}
         WINDOW w AS (PARTITION BY bucket)
       )
-      SELECT * FROM ranked WHERE pos<=3 OR (bucket=${bucket} AND pos BETWEEN
+      SELECT * FROM ranked WHERE pos<=3 /* previews */ OR (bucket=${bucket} AND pos BETWEEN
         least(${page - 1}, (n-1)/${size}::int)*${size}+1 AND (least(${page - 1}, (n-1)/${size}::int)+1)*${size})
       ORDER BY bucket, pos`;
     const groups: Record<string, { n: number; tasks: number; items: Row[] }> = {};
     const info = windowFor(rows.find(row => row.bucket === bucket)?.n ?? 0, page);
     const agenda: Row[] = [];
+    // SQL returns at most three previews per bucket plus the requested agenda page.
     for (const row of rows) {
       const group = groups[row.bucket] ??= { n: row.n, tasks: row.tasks, items: [] };
       if (group.items.length < 3) group.items.push(row);
-      if (row.bucket === bucket && (info.page === 1 || group.items[2] && !group.items.includes(row))) agenda.push(row);
+      if (row.bucket === bucket && row.pos > info.skip) agenda.push(row);
     }
     return { ...info, groups, agenda, finished: rows[0]?.finished ?? 0, dayTotal: rows[0]?.dayTotal ?? 0,
       publicationError: features.publications && !withPublications };

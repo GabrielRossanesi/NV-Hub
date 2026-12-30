@@ -24,6 +24,6 @@ export default async function ClientesPage({ searchParams }: { searchParams: Pro
   const defaultId = personal.defaultViews.clients;
   const defaultFilters = !hasFilterParams(params) ? personal.views.clients?.find(view => view.id === defaultId)?.filters : undefined;
   const clients = await clientPage({ org: context.organization.id, filters: defaultFilters ?? filters }, 1);
-  return <ClientesPageClient key={context.organization.id + intent + JSON.stringify(defaultFilters)} initialClients={clients} initialMembers={members}
+  return <ClientesPageClient key={context.organization.id + intent + JSON.stringify(defaultFilters)} org={context.organization.id} initialClients={clients} initialMembers={members}
     initialFilters={defaultFilters ?? filters} savedViews={personal.views.clients} defaultView={defaultId} />;
 }

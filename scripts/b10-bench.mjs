@@ -65,6 +65,52 @@ async function sample(path, storageState) {
     return result;
   }finally{await context.close();}
 }
+async function exercise(storageState) {
+  const ctx = await browser.newContext({ storageState, viewport:{width:1440,height:900}, timezoneId:'America/Sao_Paulo',locale:'pt-BR' });
+  try {
+    await ctx.route('https://**', route => route.abort());
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(10000);
+    const ready = async path => {
+      await page.goto(origin+'/'+path);
+      await page.waitForTimeout(600);
+    };
+    const visible = text => page.getByText(text, { exact:true }).filter({visible:true}).first().waitFor();
+    for(const [path,label,prefix] of [['clientes','Buscar clientes','Empresa'],['tarefas?status=open','Buscar tarefas','Tarefa'],['publicacoes','Buscar publicações','Peça']]){
+      phase='pagination '+path;
+      await ready(path);
+      const nav = page.getByRole('navigation',{name:'Paginação'});
+      await nav.getByText('Próxima',{exact:true}).click();
+      await visible(prefix+' 0025');
+      phase='last record '+path;
+      const input=page.getByRole('searchbox',{name:label,exact:true});
+      await input.fill('inexistente');
+      await input.fill(prefix+' 1000');
+      await visible(prefix+' 1000');
+      await nav.waitFor({state:'hidden'});
+      await input.fill('');
+      await visible(prefix+' 0001');
+      await nav.getByText('Anterior',{exact:true}).waitFor();
+    }
+    phase='agenda';
+    await page.evaluate(() => localStorage.removeItem("nv_hub_tasks_planner_view"));
+    await ready('tarefas');
+    await page.getByText(/2000 atividades/).first().waitFor();
+    await page.getByRole('searchbox',{name:'Buscar no planner'}).fill('Tarefa 1000');
+    await page.locator('.nv-planner-reveal').getByText('Tarefa 1000',{exact:true}).first().click();
+    await page.getByRole('dialog').getByText('Tarefa 1000',{exact:true}).first().waitFor();
+    phase='profile tabs';
+    await ready('clientes/c1');
+    await page.getByRole('button',{name:/Tarefas \(1\)/}).first().click();
+    await visible('Tarefa 0001');
+    await page.getByRole('button',{name:'Publicações',exact:true}).last().click();
+    await visible('Peça 0001');
+    await page.getByRole('button',{name:'Linha do tempo',exact:true}).click();
+    await visible('Sem eventos registrados.');
+    tag('UI OK');
+  } finally { await ctx.close(); }
+}
+
 async function seed(from,to) {
   for(let i=from;i<=to;i+=100){
     const ids=Array.from({length:Math.min(100,to-i+1)},(_,n)=>i+n);
@@ -86,11 +132,9 @@ async function plan() {
       const plan=(await db.$queryRawUnsafe(statement))[0]['QUERY PLAN'][0];
       return [plan.Plan.Plans[0]['Node Type'],plan.Plan['Shared Hit Blocks'],plan['Execution Time']];
     };
-    const first=await explain();
-    await db.$executeRawUnsafe('CREATE INDEX b10_candidate ON public.'+table+' ("organizationId",'+order+')');
-    const second=await explain();
-    await db.$executeRawUnsafe('DROP INDEX public.b10_candidate');
-    tag(JSON.stringify({table,first,second}));
+    const runs = await Promise.all([explain(),explain(),explain()]);
+    const plan = runs.sort((a,b)=>a[2]-b[2])[1];
+    tag(JSON.stringify({table,plan}));
   }
 }
 try {
@@ -127,6 +171,7 @@ try {
     }
   }
   phase='plan';await plan();
+  if(version==='depois')await exercise(state);
 } catch(e) {
   tag('failure '+phase+' '+e.name+' '+(e.code||'')+' '+String(e.message).slice(0,120).replace(/[^a-z0-9 .:/_-]/gi,' '));
   process.exitCode=1;
