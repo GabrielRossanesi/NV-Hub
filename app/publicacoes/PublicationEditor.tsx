@@ -233,7 +233,10 @@ export default function PublicationEditor({ publication, recoverIndex, date, cli
       const images = prepare ? [] : await Promise.all(media.map(item => item.file ? toDataUrl(item.file) : item.url));
       const result = await onSave({
         clientId, clientName: client.name, companyName: client.companyName, caption, postType, scheduledDate,
-        responsibleUser: responsible, channels, platform: channels[0], imageUrl: images[0] || '', images,
+        responsibleUser: responsible, channels,
+        platform: publication?.platform && publication.channels?.length === channels.length &&
+          channels.every((value, index) => publication.channels?.[index] === value) ? publication.platform : channels[0],
+        imageUrl: images[0] || '', images,
         imageSource: media[0].source, imageFileName: media[0].name, imageSize: media[0].bytes,
         imageMimeType: media[0].bytes ? 'image/webp' : undefined,
         creativeInputs: prepare ? media.map(item => item.input) : undefined, expectedVersion: publication?.updatedAt,
@@ -344,6 +347,7 @@ export default function PublicationEditor({ publication, recoverIndex, date, cli
         <div className="space-y-2 pt-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-semibold">Prévia aproximada</h3>
+            {publication?.revision && <p className="text-xs text-foreground-muted">Revisão {publication.revision}. Salvar cria outra revisão e invalida o link anterior.</p>}
             {channels.length > 1 && <select aria-label="Rede social da prévia" className="pub-input min-h-9 max-w-full rounded-md border px-2 text-xs"
               value={channels.includes(platform) ? platform : channels[0]} onChange={event => setPlatform(event.target.value)}>
               {channels.map(item => <option key={item} value={item}>{channelName(item)}</option>)}

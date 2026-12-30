@@ -2,6 +2,7 @@
 
 import { useOperationNotifications } from '../../hooks/useOperationNotifications';
 
+import { useFormOrganization } from '../../hooks/useFormOrganization';
 import { useWritePermission } from '../../hooks/useWritePermission';
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
@@ -77,6 +78,7 @@ export default function ClientesPageClient({
   defaultView?: string;
 }) {
   const mounted = useMounted();
+  const expectedOrg = useFormOrganization();
   const canWrite = useWritePermission('clients');
   const isDatabaseMode = isDatabaseDataMode;
 
@@ -92,6 +94,7 @@ export default function ClientesPageClient({
   // Common UI States
   const [searchTerm, setSearchTerm] = useState(initialFilters.search);
   const [statusFilter, setStatusFilter] = useState<ClientFilter>(initialFilters.status as ClientFilter);
+  const [formDirty, setFormDirty] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingClient, setEditingClient] = useState<Client | null>(null);
   const [archivingClient, setArchivingClient] = useState<Client | null>(null);
@@ -260,6 +263,7 @@ export default function ClientesPageClient({
     setStatus('lead');
     setObservacoes('');
     setCnpjSearchMessage(null);
+    setFormDirty(false);
     setIsModalOpen(true);
   };
 
@@ -276,6 +280,7 @@ export default function ClientesPageClient({
     setStatus(client.commercialStatus);
     setObservacoes(client.notes || '');
     setCnpjSearchMessage(null);
+    setFormDirty(false);
     setIsModalOpen(true);
   };
 
@@ -285,7 +290,7 @@ export default function ClientesPageClient({
     setFeedback('');
     setIsSaving(true);
     try {
-      const res = await archiveClient(archivingClient.id);
+      const res = await archiveClient(archivingClient.id, expectedOrg);
       if (!res.success) {
         setFormError(res.error || 'Não foi possível arquivar o cliente.');
         return;
@@ -306,7 +311,7 @@ export default function ClientesPageClient({
     setFeedback('');
     setIsSaving(true);
     try {
-      const res = await restoreClient(id);
+      const res = await restoreClient(id, expectedOrg);
       if (!res.success) {
         setActionError(res.error || 'Não foi possível restaurar o cliente.');
         return;
@@ -319,6 +324,10 @@ export default function ClientesPageClient({
       setIsSaving(false);
     }
   };
+
+  function closeClientForm() {
+    if (!isSaving && (!formDirty || window.confirm('Descartar as alterações ainda não salvas?'))) setIsModalOpen(false);
+  }
 
   const handleSaveClient = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -344,13 +353,13 @@ export default function ClientesPageClient({
         };
 
         if (editingClient) {
-          const res = await updateClient(editingClient.id, payload);
+          const res = await updateClient(editingClient.id, payload, expectedOrg);
           if (!res.success) {
             setFormError(res.error || 'Não foi possível atualizar o cliente.');
             return;
           }
         } else {
-          const res = await createClient(payload);
+          const res = await createClient(payload, expectedOrg);
           if (!res.success) {
             setFormError(res.error || 'Não foi possível cadastrar o cliente.');
             return;
@@ -668,17 +677,18 @@ export default function ClientesPageClient({
       {/* Register/Edit Client Modal */}
       <Modal
         isOpen={isModalOpen}
-        onClose={() => { if (!isSaving) setIsModalOpen(false); }}
+        onClose={closeClientForm}
         title={editingClient ? 'Editar cliente' : 'Novo cliente'}
         size="lg"
         footer={<>
-          <Button type="button" variant="outline" disabled={isSaving} onClick={() => setIsModalOpen(false)}>Cancelar</Button>
+          {formError && <p role="alert" className="w-full self-center text-sm text-danger sm:mr-auto sm:w-auto">{formError}</p>}
+          <Button type="button" variant="outline" disabled={isSaving} onClick={closeClientForm}>Cancelar</Button>
           <Button form="client-editor" disabled={!canWrite || isCnpjSearching} isLoading={isSaving} type="submit">
             {isSaving ? 'Salvando…' : editingClient ? 'Salvar alterações' : 'Cadastrar cliente'}
           </Button>
         </>}
       >
-        <form id="client-editor" onSubmit={handleSaveClient} noValidate className="space-y-4 pt-2" aria-busy={isSaving}>
+        <form id="client-editor" onChange={() => setFormDirty(true)} onSubmit={handleSaveClient} noValidate className="space-y-4 pt-2" aria-busy={isSaving}>
           {(!isDatabaseMode && !sandboxStore.checkLimit('clients')) && (
             <div className="p-3 bg-danger/10 border border-danger/20 text-danger text-xs font-semibold rounded-lg">
               Aviso: O limite de clientes do seu plano foi atingido. Faça o upgrade nas Configurações para continuar.
@@ -781,7 +791,7 @@ export default function ClientesPageClient({
             rows={4}
           />
 
-          {formError && <p role="alert" className="rounded-md bg-danger-subtle px-3 py-2 text-body-small text-danger">{formError}</p>}
+
         </form>
       </Modal>
 

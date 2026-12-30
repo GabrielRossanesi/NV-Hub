@@ -8,7 +8,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     if (!/^\d{1,2}$/.test(index) || Number(index) > 11 || !/^[a-f0-9]{64}$/.test(signature)) return missingPublicationImage();
     const position = Number(index);
     const row = await prisma.publication.findUnique({ where: { id }, select: {
-      id: true, approvalToken: true, createdAt: true, status: true, archivedAt: true,
+      id: true, clientId: true, client: { select: { status: true, archivedAt: true } }, approvalToken: true, createdAt: true, status: true, archivedAt: true,
       organization: { select: { isActive: true, archivedAt: true, planId: true, features: { select: { publications: true } } } },
     } });
     if (!row || !validApprovalCreativeSignature(row, position, signature)) return missingPublicationImage();

@@ -49,7 +49,7 @@ let modulesActive = ['social', 'leads'], permissions = ['social', 'approve', 'le
 let lead = { id: 'lead-a', organizationId: 'org-a', clientId: 'client-a', version: 0, status: 'new', portalStage: null, quality: null, lossReason: null,
   saleValue: null, convertedAt: null, nextAction: null, nextActionDate: null, firstContactAt: null, lastContactAt: null };
 let postStatus = 'pending_approval';
-const activities = [], audits = [];
+const activities = [], audits = [], decisions = [];
 const db = {
   clientPortalAccess: { findFirst: async ({ where }) => {
     assert.equal(where.user.portalOnly, true);
@@ -70,13 +70,19 @@ const db = {
   } },
   publication: { findFirst: async ({ where }) => {
     assert.equal(where.organizationId, 'org-a'); assert.equal(where.clientId, 'client-a');
-    return where.id === 'post-a' ? { id: where.id } : null;
+    return where.id === 'post-a' ? { id: where.id, organizationId: 'org-a', clientId: 'client-a', status: postStatus,
+      revision: 2, archivedAt: null, imageUrl: 'https://example.invalid/image.png' } : null;
   }, updateMany: async ({ where, data }) => {
     assert.equal(where.organizationId, 'org-a'); assert.equal(where.clientId, 'client-a'); assert.equal(where.status, 'pending_approval');
+    assert.equal(where.revision, 2);
     if (postStatus !== where.status) return { count: 0 };
     postStatus = data.status;
     return { count: 1 };
   } },
+  publicationDecision: {
+    create: async ({ data }) => decisions.push(data),
+    findFirst: async ({ where }) => decisions.find(row => Object.entries(where).every(([key, value]) => row[key] === value)),
+  },
   leadActivity: { create: async ({ data }) => activities.push(data) },
   auditLog: { create: async ({ data }) => audits.push(data) },
 };
@@ -109,9 +115,30 @@ assert.equal(activities.length, 1); assert.equal(activities[0].actorName, 'Pesso
 assert.equal(activities[0].kind, 'update'); assert.equal(activities[0].visibleInPortal, true);
 assert.equal((await savePortalLead('access-a', 'lead-a', leadForm)).success, false);
 const decision = new FormData(); decision.set('decision', 'approved');
+decision.set('revision', '1');
+for (const value of ['approved', 'changes_requested', 'comment']) {
+  decision.set('decision', value);
+  decision.set('comment', 'Texto da revisão anterior');
+  assert.match((await decidePortalPublication('access-a', 'post-a', decision)).error, /atualizada/);
+}
+assert.equal(decisions.length, 0);
+assert.equal(postStatus, 'pending_approval');
+decision.set('revision', '2');
+decision.set('decision', 'approved');
+decision.delete('comment');
+permissions = ['social', 'leads'];
+assert.equal((await decidePortalPublication('access-a', 'post-a', decision)).success, false);
+permissions.push('approve');
+assert.equal((await decidePortalPublication('access-a', undefined, decision)).success, false);
 assert.equal((await decidePortalPublication('access-a', 'post-for-other-client', decision)).success, false);
 assert.equal((await decidePortalPublication('access-a', 'post-a', decision)).success, true);
 assert.equal(postStatus, 'approved');
+assert.equal((await decidePortalPublication('access-a', 'post-a', decision)).success, true);
+assert.equal(decisions.length, 1);
+assert.equal(decisions[0].authorId, 'external-a');
+assert.equal(decisions[0].revision, 2);
+decision.set('decision', 'changes_requested');
+decision.set('comment', 'Decisão incompatível');
 assert.equal((await decidePortalPublication('access-a', 'post-a', decision)).success, false);
 assert.equal(audits.length, 2);
 session = { user: { id: 'external-b' }, session: { id: 'session-b' } };

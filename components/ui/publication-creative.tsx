@@ -10,14 +10,16 @@ type Props = {
   alt?: string;
   priority?: boolean;
   play?: boolean;
+  onReady?: () => void;
   onUnavailable?: () => void;
   emptyLabel?: string;
 };
 
-function CreativeSource({ src, fallback, alt = 'Criativo da publicação', priority, play, onUnavailable, emptyLabel }: Props) {
+function CreativeSource({ src, fallback, alt = 'Criativo da publicação', priority, play, onReady, onUnavailable, emptyLabel }: Props) {
   const [failed, setFailed] = useState<string[]>([]);
   const [loaded, setLoaded] = useState('');
   const url = [src, fallback].find(candidate => candidate && !failed.includes(candidate));
+  const ready = () => { setLoaded(url || ''); onReady?.(); };
   const fail = () => {
     if (!url) return;
     setFailed(current => current.includes(url) ? current : [...current, url]);
@@ -28,7 +30,7 @@ function CreativeSource({ src, fallback, alt = 'Criativo da publicação', prior
   </div>;
   if (isPublicationVideo(url)) return play
     // The publication caption remains available alongside the original video.
-    ? <video src={url} controls preload="metadata" aria-label={alt} onError={fail} className="h-full max-h-full w-full object-contain" />
+    ? <video src={url} onLoadedMetadata={ready} controls preload="metadata" aria-label={alt} onError={fail} className="h-full max-h-full w-full object-contain" />
     : <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-foreground-secondary">
       <Play className="size-6" aria-hidden="true" /><span className="text-xs">Vídeo</span>
     </div>;
@@ -38,10 +40,10 @@ function CreativeSource({ src, fallback, alt = 'Criativo da publicação', prior
     referrerPolicy="no-referrer" className={`h-full max-h-full w-full object-contain ${loaded === url ? '' : 'invisible'}`}
     ref={element => {
       if (!element?.complete) return;
-      if (element.naturalWidth > 0) setLoaded(url);
-      else fail();
+      if (element.naturalWidth > 0 && loaded !== url) ready();
+      else if (!element.naturalWidth) fail();
     }}
-    onLoad={() => setLoaded(url)} onError={fail} />;
+    onLoad={ready} onError={fail} />;
 }
 
 export default function PublicationCreative(props: Props) {

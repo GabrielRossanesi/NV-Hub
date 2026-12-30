@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { changedPublicationContent } from './publication-media';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import {
   Client, ClientStatus,
@@ -2962,7 +2963,7 @@ export const useStore = create<SystemState>()(
                   approvalToken: token,
                   approvalLinkCreatedAt: new Date().toISOString(),
                   approvalLinkExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
-                  approvalLinkStatus: 'active',
+                  approvalLinkStatus: pub.status === 'approved' || pub.status === 'changes_requested' ? pub.status : 'active',
                   approvalLink
                 }
               : pub
@@ -3081,19 +3082,17 @@ export const useStore = create<SystemState>()(
           publications: state.publications.map((p) => {
             if (p.id === id) {
               const updated = { ...p, ...data };
-              if (p.status === 'approved') {
+              if (changedPublicationContent(p, updated)) {
+                updated.revision = (p.revision ?? 1) + 1;
                 updated.status = 'pending_approval';
-                updated.approvalLinkStatus = 'active';
+                updated.approvalLinkStatus = 'not_created';
+                updated.approvalLink = '';
+                updated.approvalToken = undefined;
+                updated.approvalLinkExpiresAt = undefined;
                 updated.approvedAt = undefined;
                 updated.changesRequestedAt = undefined;
                 updated.clientComments = undefined;
                 updated.clientFeedback = undefined;
-              } else if (p.status === 'changes_requested') {
-                updated.status = 'pending_approval';
-                updated.approvalLinkStatus = 'active';
-                updated.clientComments = undefined;
-                updated.clientFeedback = undefined;
-                updated.changesRequestedAt = undefined;
               }
               return updated;
             }

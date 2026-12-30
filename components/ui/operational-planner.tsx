@@ -1,4 +1,5 @@
 'use client';
+import PublicationHistory from './publication-history';
 import { useWritePermission } from '../../hooks/useWritePermission';
 
 import { useMemo, useState } from 'react';
@@ -189,7 +190,8 @@ export default function OperationalPlanner({ tasks, publications, publicationsEn
               alt={`Prévia da publicação de ${selectedPub.companyName || selectedPub.clientName}`} />
           </div>
           <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground-secondary">{selectedPub.caption || 'Nenhuma legenda adicionada.'}</p>
-          {selectedPub.clientFeedback && <div className="rounded-md bg-warning-subtle p-3"><p className="mb-1 text-label font-medium text-warning">Ajustes solicitados pelo cliente</p><p className="whitespace-pre-wrap text-body-small text-foreground-secondary">{selectedPub.clientFeedback}</p></div>}
+          <PublicationHistory item={selectedPub} />
+          {(selectedPub.clientComments || selectedPub.clientFeedback) && <div className="rounded-md bg-warning-subtle p-3"><p className="mb-1 text-label font-medium text-warning">Ajustes solicitados pelo cliente</p><p className="whitespace-pre-wrap text-body-small text-foreground-secondary">{(selectedPub.clientComments || selectedPub.clientFeedback)}</p></div>}
           <div className="flex flex-wrap items-center justify-end gap-3 border-t border-border pt-4"><Button variant="ghost" onClick={() => setSelectedPublicationId(null)}>Fechar</Button><Link href={`/publicacoes?publicacao=${encodeURIComponent(selectedPub.id)}`} className={`inline-flex min-h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-hover ${focusStyle}`}>Gerenciar publicação<ArrowUpRight className="h-4 w-4" aria-hidden="true" /></Link></div>
         </div>}
       </Modal>

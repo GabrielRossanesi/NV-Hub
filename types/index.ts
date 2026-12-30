@@ -159,6 +159,7 @@ export type PublicationStatus =
   | 'archived';
 
 export interface Publication {
+  revision?: number;
   creatives?: import('../lib/publication-media').PublicationCreative[];
   updatedAt?: string;
   id: string;
@@ -205,6 +206,7 @@ export interface Publication {
  * archivedBy ou imageSource. Ver auditoria de segurança (rota pública).
  */
 export interface PublicApprovalPublication {
+  revision: number;
   id: string;
   companyName: string;
   caption: string;
@@ -237,6 +239,8 @@ export interface TaskNote {
 }
 
 export interface TeamTask {
+  completedAt?: string;
+  version?: number;
   id: string;
   organizationId: string; // SaaS Tenant Isolation
   title: string;

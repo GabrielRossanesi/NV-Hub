@@ -18,11 +18,11 @@ const token = () => `approval_${Date.now().toString(36)}_${'a'.repeat(48)}`;
 function reset() {
   Object.assign(state, {
     organizations: ['A', 'B'].map(id => ({ id, name: id, slug: id, planId: 'pro', isActive: true, archivedAt: null, createdAt: date, features: { clients: true, tasks: true, publications: true } })),
-    users: [{ id: 'uA', name: 'Pessoa A', email: 'a@example.invalid', mustChangePassword: false, platformRole: null, profileVersion: 0, image: null }, { id: 'uB', name: 'Pessoa B', email: 'b@example.invalid', mustChangePassword: false, platformRole: null }],
+    users: [{ id: 'uA', portalOnly: false, name: 'Pessoa A', email: 'a@example.invalid', mustChangePassword: false, platformRole: null, profileVersion: 0, image: null }, { id: 'uB', portalOnly: false, name: 'Pessoa B', email: 'b@example.invalid', mustChangePassword: false, platformRole: null }],
     members: [{ id: 'mA', organizationId: 'A', userId: 'uA', role: 'member', disabledAt: null, version: 0 }, { id: 'mB', organizationId: 'B', userId: 'uB', role: 'owner', disabledAt: null, version: 0 }],
     clients: ['A', 'B'].map(org => ({ id: `c${org}`, organizationId: org, companyName: org, contactName: org, status: 'active', archivedAt: null, responsibleUser: null, createdAt: date })),
-    tasks: [{ id: 'tB', organizationId: 'B', title: 'Privada', status: 'pending', priority: 'medium', createdAt: date }],
-    publications: [{ id: 'pA', organizationId: 'A', clientId: 'cA', companyName: 'A', caption: 'Teste', approvalToken: token(), status: 'pending_approval', archivedAt: null, clientComments: null, createdAt: date }],
+    tasks: [{ id: 'tB', version: 0, organizationId: 'B', title: 'Privada', status: 'pending', priority: 'medium', createdAt: date }],
+    decisions: [], publications: [{ id: 'pA', revision: 1, updatedAt: date, imageUrl: 'https://example.invalid/image.png', organizationId: 'A', clientId: 'cA', companyName: 'A', caption: 'Teste', approvalToken: token(), status: 'pending_approval', archivedAt: null, clientComments: null, createdAt: date }],
     sessions: [{ id: 'sA', createdAt: date, userId: 'uA', activeOrganizationId: 'A', expiresAt: new Date(Date.now() + 3600000) }, { id: 'other', createdAt: date, userId: 'uA', activeOrganizationId: 'A', expiresAt: new Date(Date.now() + 3600000) }],
     accounts: [{ userId: 'uA', providerId: 'credential', password: 'old' }],
     personalEvents: [], auditLogs: [], notes: [], failAudit: false, failReads: false, sessionUser: 'uA', omitPlatformRoleFromAuthSession: false, enforceSingleConnection: false,
@@ -41,6 +41,7 @@ function enrich(row, model) {
   if (!row) return null;
   if (model === 'members') return { ...row, user: user(row.userId), organization: org(row.organizationId) };
   if (model === 'users') return { ...row, memberships: state.members.filter(m => m.userId === row.id).map(m => ({ ...m, organization: org(m.organizationId) })) };
+  if (model === 'publications') return { ...row, organization: org(row.organizationId), client: state.clients.find(c => c.id === row.clientId) };
   if (model === 'tasks') return { ...row, client: state.clients.find(c => c.id === row.clientId), assignedUser: user(row.assignedUserId), notes: [] };
   return { ...row, organization: org(row.organizationId) };
 }
@@ -60,11 +61,12 @@ function matches(row, where = {}) {
       if ('gt' in value) return row[key] > value.gt;
       return matches(row[key], value);
     }
+    if (value instanceof Date) return row?.[key]?.getTime() === value.getTime();
     return (row?.[key] ?? null) === value;
   });
 }
 const db = {};
-for (const [model, collection] of Object.entries({ organization: 'organizations', user: 'users', member: 'members', client: 'clients', task: 'tasks', publication: 'publications', session: 'sessions', account: 'accounts', auditLog: 'auditLogs', personalEvent: 'personalEvents', taskNote: 'notes' })) {
+for (const [model, collection] of Object.entries({ organization: 'organizations', user: 'users', member: 'members', client: 'clients', task: 'tasks', publication: 'publications', publicationDecision: 'decisions', session: 'sessions', account: 'accounts', auditLog: 'auditLogs', personalEvent: 'personalEvents', taskNote: 'notes' })) {
   db[model] = {
     async findUnique({ where }) { return enrich((state[collection] || []).find(row => matches(row, where)), collection); },
     async findUniqueOrThrow({ where }) { const row = await this.findUnique({ where }); if (!row) throw new Error('Missing test record'); return row; },
@@ -80,7 +82,8 @@ for (const [model, collection] of Object.entries({ organization: 'organizations'
     async count({ where }) { return (state[collection] || []).filter(row => matches(row, where)).length; },
     async create({ data }) {
       if (collection === 'auditLogs' && state.failAudit) throw Object.assign(new Error('SECRET_DATABASE_URL'), { code: 'P2000' });
-      const row = { id: `${model}-${(state[collection] || []).length}`, createdAt: new Date(), archivedAt: null, ...data };
+      const row = { id: `${model}-${(state[collection] || []).length}`, createdAt: new Date(), archivedAt: null, updatedAt: new Date(),
+        ...(model === 'task' ? { version: 0 } : model === 'publication' ? { revision: 1 } : {}), ...data };
       (state[collection] ||= []).push(row);
       return enrich(row, collection);
     },
@@ -91,12 +94,12 @@ for (const [model, collection] of Object.entries({ organization: 'organizations'
     async update({ where, data }) {
       const row = (state[collection] || []).find(row => matches(row, where));
       if (!row) throw new Error('Missing test record');
-      Object.assign(row, Object.fromEntries(Object.entries(data).map(([key, value]) => [key, value && typeof value === "object" && "increment" in value ? (row[key] || 0) + value.increment : value])));
+      Object.assign(row, Object.fromEntries(Object.entries(data).filter(([,v]) => v !== undefined).map(([key, value]) => [key, value && typeof value === "object" && "increment" in value ? (row[key] || 0) + value.increment : value])));
       return enrich(row, collection);
     },
     async updateMany({ where, data }) {
       const rows = (state[collection] || []).filter(row => matches(row, where));
-      rows.forEach(row => Object.assign(row, Object.fromEntries(Object.entries(data).map(([key, value]) => [key, value && typeof value === "object" && "increment" in value ? (row[key] || 0) + value.increment : value]))));
+      rows.forEach(row => Object.assign(row, Object.fromEntries(Object.entries(data).filter(([,v]) => v !== undefined).map(([key, value]) => [key, value && typeof value === "object" && "increment" in value ? (row[key] || 0) + value.increment : value]))));
       return { count: rows.length };
     },
     async deleteMany({ where }) {
@@ -133,7 +136,12 @@ db.$transaction = async operation => {
   queue = new Promise(resolve => { release = resolve; });
   await previous;
   const snapshot = structuredClone(state);
-  const tx = { ...db, member: { ...db.member, findMany: transactionMemberFindMany } };
+  const tx = { ...db, member: { ...db.member, findMany: transactionMemberFindMany },
+    async $queryRaw(sql) {
+      // Este dublê valida o uso do bloqueio. A concorrência é testada no PostgreSQL.
+      assert.match(sql.join('?'), /FOR SHARE OF s, u, o/);
+      return [{ ok: 1 }];
+    } };
   transactionActive = true;
   try { return await operation(tx); }
   catch (error) { Object.assign(state, snapshot); throw error; }
@@ -199,7 +207,7 @@ const isolation = await load('lib/demo-isolation.ts');
 const { civilDate } = await load('lib/civil-date.ts');
 const { effectiveDatabaseFeatures, getPlanDefaultFeatures } = await load('lib/organization-policy.ts');
 const clientPayload = { name: 'Contato sintético', companyName: 'Empresa sintética', commercialStatus: 'active' };
-const publicationPayload = { clientId: 'cA', clientName: 'forjado', companyName: 'forjado', imageUrl: 'https://example.invalid/image.png', images: ['https://example.invalid/image.png'], postType: 'single_image', caption: 'Legenda', scheduledDate: '2026-10-08', responsibleUser: '', platform: 'instagram', channels: ['instagram'] };
+const publicationPayload = { expectedVersion: date.toISOString(), clientId: 'cA', clientName: 'forjado', companyName: 'forjado', imageUrl: 'https://example.invalid/image.png', images: ['https://example.invalid/image.png'], postType: 'single_image', caption: 'Legenda', scheduledDate: '2026-10-08', responsibleUser: '', platform: 'instagram', channels: ['instagram'] };
 let passed = 0;
 async function test(name, fn) {
   reset();
@@ -245,8 +253,8 @@ await test('falha real de autenticação continua bloqueando e sendo registrada 
 for (const role of ['viewer', 'unrecognized']) await test(`${role}: todas as mutações operacionais recusadas`, async () => {
   state.members[0].role = role;
   state.tasks.push({ ...state.tasks[0], id: 'tA', organizationId: 'A' });
-  for (const operation of [() => clients.createClient(clientPayload), () => clients.updateClient('cA', clientPayload), () => clients.archiveClient('cA'), () => clients.restoreClient('cA'), () => publications.createRealPublication(publicationPayload), () => publications.archivePublication('pA'), () => publications.restorePublication('pA'), () => publications.updatePublicationAction('pA', publicationPayload), () => publications.regeneratePublicationApprovalLinkAction('pA')]) await denyResult(operation);
-  for (const operation of [() => tasks.createTask({ title: 'Tarefa', priority: 'medium' }), () => tasks.updateTask('tA', { title: 'Outra' }), () => tasks.completeTask('tA'), () => tasks.reopenTask('tA'), () => tasks.archiveTask('tA'), () => tasks.restoreTask('tA'), () => tasks.addTaskNote('tA', 'Nota')]) await assert.rejects(operation);
+  for (const operation of [() => clients.createClient(clientPayload, 'A'), () => clients.updateClient('cA', clientPayload, 'A'), () => clients.archiveClient('cA', 'A'), () => clients.restoreClient('cA', 'A'), () => publications.createRealPublication(publicationPayload, 'A'), () => publications.archivePublication('pA', 'A'), () => publications.restorePublication('pA', 'A'), () => publications.updatePublicationAction('pA', publicationPayload, 'A'), () => publications.regeneratePublicationApprovalLinkAction('pA', 'A', 1, date.toISOString())]) await denyResult(operation);
+  for (const operation of [() => tasks.createTask({ title: 'Tarefa', priority: 'medium' }, 'A'), () => tasks.updateTask('tA', { title: 'Outra' }, 0, 'A'), () => tasks.completeTask('tA', 0, 'A'), () => tasks.reopenTask('tA', 0, 'A'), () => tasks.archiveTask('tA', 0, 'A'), () => tasks.restoreTask('tA', 0, 'A'), () => tasks.addTaskNote('tA', 'Nota', 'A')]) await assert.rejects(operation);
   assert.equal(state.auditLogs.length, 0); assert.equal(state.clients.length, 2);
 });
 await test('viewer mantém consulta autorizada nos três módulos', async () => {
@@ -258,28 +266,28 @@ await test('viewer mantém consulta autorizada nos três módulos', async () => 
 });
 for (const role of ['owner', 'admin', 'member']) await test(`${role}: actions autorizadas funcionam com fixtures`, async () => {
   state.members[0].role = role;
-  const client = await clients.createClient({ ...clientPayload, responsibleUser: 'uA' });
+  const client = await clients.createClient({ ...clientPayload, responsibleUser: 'uA' }, 'A');
   assert.equal(client.success, true); assert.equal(client.data.responsibleUser, 'Pessoa A');
-  const task = await tasks.createTask({ title: 'Tarefa permitida', clientId: client.data.id, responsibleUser: 'uA', priority: 'medium', dueDate: '2026-10-08' });
+  const task = await tasks.createTask({ title: 'Tarefa permitida', clientId: client.data.id, responsibleUser: 'uA', priority: 'medium', dueDate: '2026-10-08' }, 'A');
   assert.equal(task.responsibleUser, 'Pessoa A');
-  assert.equal((await tasks.completeTask(task.id)).status, 'completed');
-  assert.equal((await tasks.archiveTask(task.id)).status, 'archived');
-  assert.equal((await tasks.restoreTask(task.id)).status, 'pending');
-  assert.equal((await tasks.addTaskNote(task.id, 'Nota permitida')).content, 'Nota permitida');
-  assert.equal((await publications.createRealPublication({ ...publicationPayload, clientId: client.data.id, responsibleUser: 'uA' })).success, true);
+  assert.equal((await tasks.completeTask(task.id, 0, 'A')).status, 'completed');
+  assert.equal((await tasks.archiveTask(task.id, 1, 'A')).status, 'archived');
+  assert.equal((await tasks.restoreTask(task.id, 2, 'A')).status, 'pending');
+  assert.equal((await tasks.addTaskNote(task.id, 'Nota permitida', 'A')).content, 'Nota permitida');
+  assert.equal((await publications.createRealPublication({ ...publicationPayload, clientId: client.data.id, responsibleUser: 'uA' }, 'A')).success, true);
   assert.equal(state.auditLogs.length, 7);
 });
-await test('sem sessão: não lê e não escreve', async () => { state.sessionUser = null; await assert.rejects(() => clients.getClients()); await denyResult(() => clients.createClient(clientPayload)); });
-await test('sem vínculo: não lê e não escreve', async () => { state.members = state.members.filter(m => m.userId !== 'uA'); await assert.rejects(() => tenant.validateTenantAccess('A')); await denyResult(() => clients.createClient(clientPayload)); });
-await test('organização suspensa bloqueia leitura e escrita', async () => { org('A').isActive = false; await assert.rejects(() => clients.getClients()); await denyResult(() => publications.createRealPublication(publicationPayload)); });
+await test('sem sessão: não lê e não escreve', async () => { state.sessionUser = null; await assert.rejects(() => clients.getClients()); await denyResult(() => clients.createClient(clientPayload, 'A')); });
+await test('sem vínculo: não lê e não escreve', async () => { state.members = state.members.filter(m => m.userId !== 'uA'); await assert.rejects(() => tenant.validateTenantAccess('A')); await denyResult(() => clients.createClient(clientPayload, 'A')); });
+await test('organização suspensa bloqueia leitura e escrita', async () => { org('A').isActive = false; await assert.rejects(() => clients.getClients()); await denyResult(() => publications.createRealPublication(publicationPayload, 'A')); });
 await test('operador simula apenas organização ativa e não ignora suspensão', async () => {
   privilege(); state.sessions[0].supportOrganizationId = 'A'; state.members = state.members.filter(m => m.userId !== 'uA');
   assert.equal((await tenant.validateTenantAccess('A')).viaOperatorBypass, true);
   await assert.rejects(() => tenant.validateTenantAccess('B'));
   org('A').isActive = false; await assert.rejects(() => tenant.validateTenantAccess('A'));
 });
-await test('empresa A não associa publicação ao cliente B', async () => { await denyResult(() => publications.createRealPublication({ ...publicationPayload, clientId: 'cB' })); assert.equal(state.publications.length, 1); });
-await test('empresa A não altera cliente ou tarefa B', async () => { await denyResult(() => clients.updateClient('cB', clientPayload)); await assert.rejects(() => tasks.updateTask('tB', { title: 'Ataque' })); assert.equal(state.tasks[0].title, 'Privada'); });
+await test('empresa A não associa publicação ao cliente B', async () => { await denyResult(() => publications.createRealPublication({ ...publicationPayload, clientId: 'cB' }, 'A')); assert.equal(state.publications.length, 1); });
+await test('empresa A não altera cliente ou tarefa B', async () => { await denyResult(() => clients.updateClient('cB', clientPayload, 'A')); await assert.rejects(() => tasks.updateTask('tB', { title: 'Ataque' }, 0, 'A')); assert.equal(state.tasks[0].title, 'Privada'); });
 await test('leituras de clientes, tarefas e publicações excluem organização B', async () => {
   state.publications.push({ ...state.publications[0], id: 'pB', organizationId: 'B', clientId: 'cB' });
   assert.deepEqual((await clients.getClients()).map(client => client.id), ['cA']);
@@ -289,7 +297,7 @@ await test('leituras de clientes, tarefas e publicações excluem organização 
 });
 await test('IDs de publicação B não permitem editar, arquivar, restaurar ou renovar', async () => {
   state.publications.push({ ...state.publications[0], id: 'pB', organizationId: 'B', clientId: 'cB' });
-  for (const operation of [() => publications.updatePublicationAction('pB', publicationPayload), () => publications.archivePublication('pB'), () => publications.restorePublication('pB'), () => publications.regeneratePublicationApprovalLinkAction('pB')]) await denyResult(operation);
+  for (const operation of [() => publications.updatePublicationAction('pB', publicationPayload, 'A'), () => publications.archivePublication('pB', 'A'), () => publications.restorePublication('pB', 'A'), () => publications.regeneratePublicationApprovalLinkAction('pB', 'A', 1, date.toISOString())]) await denyResult(operation);
   assert.equal(state.auditLogs.length, 0);
 });
 await test('organização ativa manipulada não concede acesso nem permite set-active alheio', async () => {
@@ -297,19 +305,19 @@ await test('organização ativa manipulada não concede acesso nem permite set-a
   assert.equal(response.status, 403);
   state.sessions[0].activeOrganizationId = 'B';
   await assert.rejects(() => clients.getClients());
-  await denyResult(() => clients.createClient(clientPayload));
+  await denyResult(() => clients.createClient(clientPayload, 'A'));
 });
 await test('operador simulando não contorna features dos três módulos', async () => {
   privilege(); state.sessions[0].supportOrganizationId = 'A'; state.members = state.members.filter(member => member.userId !== 'uA');
   org('A').features = { clients: false, tasks: false, publications: false };
-  await denyResult(() => clients.createClient(clientPayload));
-  await assert.rejects(() => tasks.createTask({ title: 'Tarefa', priority: 'medium' }));
-  await denyResult(() => publications.createRealPublication(publicationPayload));
+  await denyResult(() => clients.createClient(clientPayload, 'A'));
+  await assert.rejects(() => tasks.createTask({ title: 'Tarefa', priority: 'medium' }, 'A'));
+  await denyResult(() => publications.createRealPublication(publicationPayload, 'A'));
 });
 await test('responsáveis de outra organização são recusados', async () => {
-  await denyResult(() => publications.createRealPublication({ ...publicationPayload, responsibleUser: 'uB' }));
-  await denyResult(() => clients.createClient({ ...clientPayload, responsibleUser: 'uB' }));
-  await assert.rejects(() => tasks.createTask({ title: 'Tarefa', priority: 'medium', responsibleUser: 'uB' }));
+  await denyResult(() => publications.createRealPublication({ ...publicationPayload, responsibleUser: 'uB' }, 'A'));
+  await denyResult(() => clients.createClient({ ...clientPayload, responsibleUser: 'uB' }, 'A'));
+  await assert.rejects(() => tasks.createTask({ title: 'Tarefa', priority: 'medium', responsibleUser: 'uB' }, 'A'));
 });
 await test('pool de uma conexão reproduz query global dentro da transação', async () => {
   state.enforceSingleConnection = true;
@@ -317,7 +325,7 @@ await test('pool de uma conexão reproduz query global dentro da transação', a
 });
 for (const responsibleUser of ['uA', 'Pessoa A']) await test(`cadastro com responsável por ${responsibleUser === 'uA' ? 'ID' : 'nome'} usa a conexão da transação`, async () => {
   state.enforceSingleConnection = true;
-  const result = await clients.createClient({ ...clientPayload, responsibleUser });
+  const result = await clients.createClient({ ...clientPayload, responsibleUser }, 'A');
   assert.equal(result.success, true, result.error);
   assert.equal(result.data.responsibleUser, 'Pessoa A');
   assert.equal(state.clients.length, 3);
@@ -326,17 +334,17 @@ for (const responsibleUser of ['uA', 'Pessoa A']) await test(`cadastro com respo
 });
 await test('edição com responsável usa a conexão da transação e preserva auditoria', async () => {
   state.enforceSingleConnection = true;
-  const result = await clients.updateClient('cA', { ...clientPayload, responsibleUser: 'Pessoa A' });
+  const result = await clients.updateClient('cA', { ...clientPayload, responsibleUser: 'Pessoa A' }, 'A');
   assert.equal(result.success, true, result.error);
   assert.equal(result.data.responsibleUser, 'Pessoa A');
   assert.equal(state.auditLogs.at(-1).action, 'CLIENT_UPDATED');
 });
 await test('pool único mantém responsável opcional e valida escopo e ambiguidade', async () => {
   state.enforceSingleConnection = true;
-  const result = await clients.createClient(clientPayload);
+  const result = await clients.createClient(clientPayload, 'A');
   assert.equal(result.success, true, result.error);
   assert.equal(result.data.responsibleUser, '');
-  for (const operation of [clients.createClient, data => clients.updateClient('cA', data)]) {
+  for (const operation of [data => clients.createClient(data, 'A'), data => clients.updateClient('cA', data, 'A')]) {
     const before = JSON.stringify({ clients: state.clients, audit: state.auditLogs });
     await denyResult(() => operation({ ...clientPayload, responsibleUser: 'uB' }));
     user('uB').name = 'Pessoa A';
@@ -350,26 +358,26 @@ await test('pool único mantém responsável opcional e valida escopo e ambiguid
 await test('falha na auditoria reverte cliente com responsável em pool único', async () => {
   state.enforceSingleConnection = true; state.failAudit = true;
   const before = JSON.stringify(state.clients);
-  await denyResult(() => clients.createClient({ ...clientPayload, responsibleUser: 'uA' }));
-  await denyResult(() => clients.updateClient('cA', { ...clientPayload, responsibleUser: 'uA' }));
+  await denyResult(() => clients.createClient({ ...clientPayload, responsibleUser: 'uA' }, 'A'));
+  await denyResult(() => clients.updateClient('cA', { ...clientPayload, responsibleUser: 'uA' }, 'A'));
   assert.equal(JSON.stringify(state.clients), before);
   assert.equal(state.auditLogs.length, 0);
 });
 for (const feature of ['clients', 'tasks', 'publications']) await test(`feature ${feature}: bloqueia consulta, criação, arquivo e restauração`, async () => {
   org('A').features[feature] = false;
-  if (feature === 'clients') { await assert.rejects(() => clients.getClients()); for (const fn of [() => clients.createClient(clientPayload), () => clients.updateClient('cA', clientPayload), () => clients.archiveClient('cA'), () => clients.restoreClient('cA')]) await denyResult(fn); }
-  if (feature === 'tasks') for (const fn of [() => tasks.getTasks(), () => tasks.createTask({ title: 'T', priority: 'medium' }), () => tasks.updateTask('tB', {}), () => tasks.archiveTask('tB'), () => tasks.restoreTask('tB')]) await assert.rejects(fn);
-  if (feature === 'publications') { await assert.rejects(() => publications.getRealPublications()); for (const fn of [() => publications.createRealPublication(publicationPayload), () => publications.archivePublication('pA'), () => publications.restorePublication('pA')]) await denyResult(fn); }
+  if (feature === 'clients') { await assert.rejects(() => clients.getClients()); for (const fn of [() => clients.createClient(clientPayload, 'A'), () => clients.updateClient('cA', clientPayload, 'A'), () => clients.archiveClient('cA', 'A'), () => clients.restoreClient('cA', 'A')]) await denyResult(fn); }
+  if (feature === 'tasks') for (const fn of [() => tasks.getTasks(), () => tasks.createTask({ title: 'T', priority: 'medium' }, 'A'), () => tasks.updateTask('tB', {}, 0, 'A'), () => tasks.archiveTask('tB', 0, 'A'), () => tasks.restoreTask('tB', 0, 'A')]) await assert.rejects(fn);
+  if (feature === 'publications') { await assert.rejects(() => publications.getRealPublications()); for (const fn of [() => publications.createRealPublication(publicationPayload, 'A'), () => publications.archivePublication('pA', 'A'), () => publications.restorePublication('pA', 'A')]) await denyResult(fn); }
 });
-await test('feature ausente usa o padrão Starter também nas actions', async () => { org('A').planId = 'starter'; org('A').features = null; await denyResult(() => publications.createRealPublication(publicationPayload)); });
+await test('feature ausente usa o padrão Starter também nas actions', async () => { org('A').planId = 'starter'; org('A').features = null; await denyResult(() => publications.createRealPublication(publicationPayload, 'A')); });
 await test('criação canonicaliza o cliente e não inventa responsável', async () => {
-  const result = await publications.createRealPublication(publicationPayload); assert.equal(result.success, true); assert.equal(result.data.companyName, 'A'); assert.equal(result.data.responsibleUser, ''); assert.equal(state.auditLogs.length, 1);
+  const result = await publications.createRealPublication(publicationPayload, 'A'); assert.equal(result.success, true); assert.equal(result.data.companyName, 'A'); assert.equal(result.data.responsibleUser, ''); assert.equal(state.auditLogs.length, 1);
 });
 await test('link válido aprova sem login e registra autor externo', async () => {
   state.sessionUser = null; const value = state.publications[0].approvalToken;
   const dto = await publications.getPublicationByApprovalToken(value); assert.equal(dto.id, 'pA');
   for (const field of ['organization', 'organizationId', 'clientId', 'clientName', 'responsibleUser', 'archivedBy', 'imageFileName', 'imageSize', 'imageMimeType', 'userId', 'ipAddress']) assert.equal(field in dto, false, `DTO público não deve expor ${field}`);
-  assert.equal((await publications.approvePublicationByTokenAction(value)).success, true); assert.equal(state.publications[0].status, 'approved'); assert.equal(state.auditLogs[0].userId, null);
+  assert.equal((await publications.approvePublicationByTokenAction(value, 1)).success, true); assert.equal(state.publications[0].status, 'approved'); assert.equal(state.auditLogs[0].userId, null);
 });
 for (const condition of ['expired', 'archived', 'suspended', 'disabled', 'invalid']) await test(`link ${condition} não consulta nem decide`, async () => {
   const pub = state.publications[0];
@@ -380,34 +388,34 @@ for (const condition of ['expired', 'archived', 'suspended', 'disabled', 'invali
   if (condition === 'invalid') pub.approvalToken = 'forged';
   assert.equal(await publications.readPublicApproval(pub.approvalToken), condition === 'expired' ? 'expired' : null);
   assert.equal(await publications.getPublicationByApprovalToken(pub.approvalToken), null);
-  await denyResult(() => publications.approvePublicationByTokenAction(pub.approvalToken)); assert.equal(state.auditLogs.length, 0);
+  await denyResult(() => publications.approvePublicationByTokenAction(pub.approvalToken, 1)); assert.equal(state.auditLogs.length, 0);
 });
 await test('reenvio idêntico é idempotente; decisão oposta é recusada', async () => {
   const value = state.publications[0].approvalToken;
-  assert.equal((await publications.requestPublicationChangesByTokenAction(value, 'Ajustar')).success, true);
-  assert.equal((await publications.requestPublicationChangesByTokenAction(value, 'Ajustar')).success, true);
-  await denyResult(() => publications.approvePublicationByTokenAction(value)); assert.equal(state.auditLogs.length, 1);
+  assert.equal((await publications.requestPublicationChangesByTokenAction(value, 'Ajustar', 1)).success, true);
+  assert.equal((await publications.requestPublicationChangesByTokenAction(value, 'Ajustar', 1)).success, true);
+  await denyResult(() => publications.approvePublicationByTokenAction(value, 1)); assert.equal(state.auditLogs.length, 1);
 });
 await test('duas decisões concorrentes produzem apenas uma decisão e um log', async () => {
   const value = state.publications[0].approvalToken;
-  const results = await Promise.all([publications.approvePublicationByTokenAction(value), publications.requestPublicationChangesByTokenAction(value, 'Ajustar')]);
+  const results = await Promise.all([publications.approvePublicationByTokenAction(value, 1), publications.requestPublicationChangesByTokenAction(value, 'Ajustar', 1)]);
   assert.equal(results.filter(r => r.success).length, 1); assert.equal(state.auditLogs.length, 1);
 });
 await test('renovação revoga token anterior', async () => {
   const old = state.publications[0].approvalToken;
-  assert.equal((await publications.regeneratePublicationApprovalLinkAction('pA')).success, true);
-  assert.notEqual(state.publications[0].approvalToken, old); await denyResult(() => publications.approvePublicationByTokenAction(old));
+  assert.equal((await publications.regeneratePublicationApprovalLinkAction('pA', 'A', 1, date.toISOString())).success, true);
+  assert.notEqual(state.publications[0].approvalToken, old); await denyResult(() => publications.approvePublicationByTokenAction(old, 1));
 });
 await test('falha de auditoria desfaz decisão pública', async () => {
-  state.failAudit = true; const result = await denyResult(() => publications.approvePublicationByTokenAction(state.publications[0].approvalToken));
+  state.failAudit = true; const result = await denyResult(() => publications.approvePublicationByTokenAction(state.publications[0].approvalToken, 1));
   assert.equal(state.publications[0].status, 'pending_approval'); assert.equal(result.error.includes('SECRET'), false);
 });
 await test('falha de auditoria desfaz criação de cliente e tarefa', async () => {
-  state.failAudit = true; await denyResult(() => clients.createClient(clientPayload)); assert.equal(state.clients.length, 2);
-  await assert.rejects(() => tasks.createTask({ title: 'Tarefa', priority: 'medium' })); assert.equal(state.tasks.length, 1);
+  state.failAudit = true; await denyResult(() => clients.createClient(clientPayload, 'A')); assert.equal(state.clients.length, 2);
+  await assert.rejects(() => tasks.createTask({ title: 'Tarefa', priority: 'medium' }, 'A')); assert.equal(state.tasks.length, 1);
 });
 await test('erro de banco não vira lista vazia', async () => { state.failReads = true; await assert.rejects(() => clients.getClients(), /carregar/); });
-await test('primeira senha bloqueia chamadas diretas e administração', async () => { user('uA').mustChangePassword = true; privilege(); await denyResult(() => clients.createClient(clientPayload)); await assert.rejects(() => operator.getRealOrganizations()); });
+await test('primeira senha bloqueia chamadas diretas e administração', async () => { user('uA').mustChangePassword = true; privilege(); await denyResult(() => clients.createClient(clientPayload, 'A')); await assert.rejects(() => operator.getRealOrganizations()); });
 await test('provisionamento de empresa exige primeira senha no payload do novo usuário', async () => {
   privilege();
   const result = await operator.createRealOrganization({ name: 'Homologação sintética', slug: 'sintetica', planId: 'pro', isActive: true, features: org('A').features }, { name: 'Novo owner', email: 'owner@example.invalid', passwordRaw: testPassword, role: 'owner' });
@@ -519,58 +527,58 @@ await test('primeiro acesso recusa senha curta sem alterar a conta', async () =>
 });
 await test('arquivamento em massa valida acesso de escrita, sessão e módulo', async () => {
   state.members[0].role = 'viewer';
-  await denyResult(() => publications.archivePublications(['pA']));
+  await denyResult(() => publications.archivePublications(['pA'], 'A'));
   state.members[0].role = 'member'; org('A').features.publications = false;
-  await denyResult(() => publications.archivePublications(['pA']));
+  await denyResult(() => publications.archivePublications(['pA'], 'A'));
   org('A').features.publications = true; state.sessionUser = null;
-  await denyResult(() => publications.archivePublications(['pA']));
+  await denyResult(() => publications.archivePublications(['pA'], 'A'));
   assert.equal(state.publications[0].status, 'pending_approval');
 });
 await test('arquivamento em massa recusa seleção de outra empresa sem alteração parcial', async () => {
   state.publications.push({ ...state.publications[0], id: 'pB', organizationId: 'B' });
-  await denyResult(() => publications.archivePublications(['pA', 'pB']));
+  await denyResult(() => publications.archivePublications(['pA', 'pB'], 'A'));
   assert(state.publications.every(row => row.status === 'pending_approval'));
   assert.equal(state.auditLogs.length, 0);
 });
 await test('arquivamento em massa valida limite e IDs antes de gravar', async () => {
-  for (const ids of [null, [], [''], [1], Array(201).fill('pA'), ['inexistente']]) await denyResult(() => publications.archivePublications(ids));
+  for (const ids of [null, [], [''], [1], Array(201).fill('pA'), ['inexistente']]) await denyResult(() => publications.archivePublications(ids, 'A'));
   assert.equal(state.publications[0].status, 'pending_approval');
 });
 await test('arquivamento em massa é idempotente e audita cada publicação uma vez', async () => {
   state.publications.push({ ...state.publications[0], id: 'pA2' });
-  assert.equal((await publications.archivePublications(['pA', 'pA2', 'pA'])).success, true);
+  assert.equal((await publications.archivePublications(['pA', 'pA2', 'pA'], 'A')).success, true);
   assert(state.publications.every(row => row.status === 'archived' && row.archivedBy === 'uA'));
   const archivedAt = state.publications[0].archivedAt;
   assert.equal(state.auditLogs.length, 2);
-  assert.equal((await publications.archivePublications(['pA', 'pA2'])).success, true);
+  assert.equal((await publications.archivePublications(['pA', 'pA2'], 'A')).success, true);
   assert.equal(state.auditLogs.length, 2);
   assert.equal(state.publications[0].archivedAt, archivedAt);
   assert.equal(await publications.getPublicationByApprovalToken(state.publications[0].approvalToken), null);
 });
 await test('falha de auditoria reverte todo o arquivamento em massa', async () => {
   state.publications.push({ ...state.publications[0], id: 'pA2' }); state.failAudit = true;
-  await denyResult(() => publications.archivePublications(['pA', 'pA2']));
+  await denyResult(() => publications.archivePublications(['pA', 'pA2'], 'A'));
   assert(state.publications.every(row => row.status === 'pending_approval' && row.archivedAt === null));
   assert.equal(state.auditLogs.length, 0);
 });
 await test('restauração em massa exige sessão, escrita e módulo habilitado', async () => {
   state.publications[0].status = 'archived'; state.publications[0].archivedAt = date;
-  state.members[0].role = 'viewer'; await denyResult(() => publications.restorePublications(['pA']));
+  state.members[0].role = 'viewer'; await denyResult(() => publications.restorePublications(['pA'], 'A'));
   state.members[0].role = 'member'; org('A').features.publications = false;
-  await denyResult(() => publications.restorePublications(['pA']));
+  await denyResult(() => publications.restorePublications(['pA'], 'A'));
   org('A').features.publications = true; state.sessionUser = null;
-  await denyResult(() => publications.restorePublications(['pA']));
+  await denyResult(() => publications.restorePublications(['pA'], 'A'));
   assert.equal(state.publications[0].status, 'archived'); assert.equal(state.auditLogs.length, 0);
 });
 await test('restauração em massa recusa seleção alheia ou ausente sem gravação parcial', async () => {
   state.publications[0].status = 'archived'; state.publications[0].archivedAt = date;
   state.publications.push({ ...state.publications[0], id: 'pB', organizationId: 'B' });
-  for (const id of ['pB', 'ausente']) await denyResult(() => publications.restorePublications(['pA', id]));
+  for (const id of ['pB', 'ausente']) await denyResult(() => publications.restorePublications(['pA', id], 'A'));
   assert(state.publications.every(row => row.status === 'archived'));
   assert.equal(state.auditLogs.length, 0);
 });
 await test('restauração em massa recusa IDs inválidos e mais de 200 registros', async () => {
-  for (const ids of [null, [], [''], [1], ['a'.repeat(129)], Array(201).fill('pA')]) await denyResult(() => publications.restorePublications(ids));
+  for (const ids of [null, [], [''], [1], ['a'.repeat(129)], Array(201).fill('pA')]) await denyResult(() => publications.restorePublications(ids, 'A'));
   assert.equal(state.auditLogs.length, 0);
 });
 await test('restauração em massa renova tokens distintos e preserva conteúdo e mídia', async () => {
@@ -578,7 +586,7 @@ await test('restauração em massa renova tokens distintos e preserva conteúdo 
     imageUrl: 'https://example.invalid/original.png', images: ['https://example.invalid/original.png'], channels: ['instagram'] });
   state.publications.push({ ...state.publications[0], id: 'pA2', status: 'approved', archivedAt: date });
   const originals = structuredClone(state.publications);
-  const result = await publications.restorePublications(['pA', 'pA2', 'pA']);
+  const result = await publications.restorePublications(['pA', 'pA2', 'pA'], 'A');
   assert.equal(result.success, true); assert.equal(result.data.length, 2);
   assert.equal(state.auditLogs.length, 2);
   assert.notEqual(state.publications[0].approvalToken, state.publications[1].approvalToken);
@@ -593,31 +601,31 @@ await test('restauração em massa concorrente é idempotente e preserva publica
   state.publications.push({ ...state.publications[0], id: 'pApproved', status: 'approved' });
   state.publications[0].status = 'archived'; state.publications[0].archivedAt = date;
   const approved = structuredClone(state.publications[1]);
-  const results = await Promise.all([publications.restorePublications(['pA', 'pApproved']), publications.restorePublications(['pA'])]);
+  const results = await Promise.all([publications.restorePublications(['pA', 'pApproved'], 'A'), publications.restorePublications(['pA'], 'A')]);
   assert(results.every(result => result.success)); assert.equal(state.auditLogs.length, 1);
   assert.deepEqual(state.publications[1], approved);
   const restoredToken = state.publications[0].approvalToken;
-  assert.equal((await publications.restorePublications(['pA'])).success, true);
+  assert.equal((await publications.restorePublications(['pA'], 'A')).success, true);
   assert.equal(state.publications[0].approvalToken, restoredToken); assert.equal(state.auditLogs.length, 1);
 });
 await test('falha de auditoria reverte restauração em massa e mantém tokens anteriores', async () => {
   Object.assign(state.publications[0], { status: 'archived', archivedAt: date });
   state.publications.push({ ...state.publications[0], id: 'pA2' });
   const before = structuredClone(state.publications); state.failAudit = true;
-  await denyResult(() => publications.restorePublications(['pA', 'pA2']));
+  await denyResult(() => publications.restorePublications(['pA', 'pA2'], 'A'));
   assert.deepEqual(state.publications, before); assert.equal(state.auditLogs.length, 0);
 });
 await test('restauração aceita o limite de 200 publicações com auditorias e tokens distintos', async () => {
   const template = state.publications[0];
   state.publications = Array.from({ length: 200 }, (_, index) => ({ ...template, id: `batch-${index}`, status: 'archived', archivedAt: date }));
-  const result = await publications.restorePublications(state.publications.map(row => row.id));
+  const result = await publications.restorePublications(state.publications.map(row => row.id), 'A');
   assert.equal(result.success, true); assert.equal(result.data.length, 200); assert.equal(state.auditLogs.length, 200);
   assert.equal(new Set(state.publications.map(row => row.approvalToken)).size, 200);
 });
 await test('restaurar cliente respeita limite existente', async () => {
   org('A').planId = 'starter'; state.clients[0].status = 'archived'; state.clients[0].archivedAt = date;
   state.clients.push(...[1, 2, 3].map(n => ({ id: `limit${n}`, organizationId: 'A', status: 'active' })));
-  await denyResult(() => clients.restoreClient('cA')); assert.equal(state.clients[0].status, 'archived');
+  await denyResult(() => clients.restoreClient('cA', 'A')); assert.equal(state.clients[0].status, 'archived');
 });
 await test('store no modo real elimina dados e recusa sucesso fictício', async () => {
   let saved = false;
@@ -641,39 +649,39 @@ await test('produção bloqueia sandbox mesmo com opt-in e host enganoso', async
 });
 await test('decisões idênticas concorrentes são idempotentes', async () => {
   const value = state.publications[0].approvalToken;
-  const results = await Promise.all([publications.approvePublicationByTokenAction(value), publications.approvePublicationByTokenAction(value)]);
+  const results = await Promise.all([publications.approvePublicationByTokenAction(value, 1), publications.approvePublicationByTokenAction(value, 1)]);
   assert.equal(results.every(result => result.success), true); assert.equal(state.auditLogs.length, 1);
 });
 await test('arquivar e restaurar revoga link antigo', async () => {
   const value = state.publications[0].approvalToken;
-  assert.equal((await publications.archivePublication('pA')).success, true);
-  await denyResult(() => publications.approvePublicationByTokenAction(value));
-  assert.equal((await publications.restorePublication('pA')).success, true);
+  assert.equal((await publications.archivePublication('pA', 'A')).success, true);
+  await denyResult(() => publications.approvePublicationByTokenAction(value, 1));
+  assert.equal((await publications.restorePublication('pA', 'A')).success, true);
   assert.notEqual(state.publications[0].approvalToken, value);
-  await denyResult(() => publications.approvePublicationByTokenAction(value));
+  await denyResult(() => publications.approvePublicationByTokenAction(value, 1));
 });
 await test('edição revoga aprovação do conteúdo anterior', async () => {
   const value = state.publications[0].approvalToken;
-  assert.equal((await publications.updatePublicationAction('pA', publicationPayload)).success, true);
-  await denyResult(() => publications.approvePublicationByTokenAction(value));
+  assert.equal((await publications.updatePublicationAction('pA', publicationPayload, 'A')).success, true);
+  await denyResult(() => publications.approvePublicationByTokenAction(value, 1));
 });
 await test('última vaga do plano não permite duas criações concorrentes', async () => {
   org('A').planId = 'starter'; state.clients.push({ id: 'last', organizationId: 'A', status: 'active' });
-  const results = await Promise.all([clients.createClient(clientPayload), clients.createClient(clientPayload)]);
+  const results = await Promise.all([clients.createClient(clientPayload, 'A'), clients.createClient(clientPayload, 'A')]);
   assert.equal(results.filter(result => result.success).length, 1);
   assert.equal(state.clients.filter(client => client.organizationId === 'A').length, 3);
 });
 await test('datas e enums manipulados são recusados no servidor', async () => {
-  await assert.rejects(() => tasks.createTask({ title: 'Tarefa', priority: 'root' }));
-  await assert.rejects(() => tasks.createTask({ title: 'Tarefa', priority: 'medium', dueDate: '2026-02-30' }));
-  await denyResult(() => clients.createClient({ ...clientPayload, commercialStatus: 'root' }));
-  await denyResult(() => publications.createRealPublication({ ...publicationPayload, scheduledDate: '' }));
+  await assert.rejects(() => tasks.createTask({ title: 'Tarefa', priority: 'root' }, 'A'));
+  await assert.rejects(() => tasks.createTask({ title: 'Tarefa', priority: 'medium', dueDate: '2026-02-30' }, 'A'));
+  await denyResult(() => clients.createClient({ ...clientPayload, commercialStatus: 'root' }, 'A'));
+  await denyResult(() => publications.createRealPublication({ ...publicationPayload, scheduledDate: '' }, 'A'));
 });
 await test('upload incompatível e payload excessivo são recusados', async () => {
   const singleUpload = { ...publicationPayload, imageUrl: 'data:image/png;base64,' + Buffer.alloc(500 * 1024).toString('base64'), images: [] };
   assert.ok(Buffer.byteLength(JSON.stringify(singleUpload)) < 1024 * 1024, 'Upload anunciado deve caber na Server Action de 1 MB');
-  await denyResult(() => publications.createRealPublication({ ...publicationPayload, imageUrl: 'data:image/svg+xml;base64,PHN2Zz4=', images: [] }));
-  await denyResult(() => publications.createRealPublication({ ...publicationPayload, imageUrl: 'data:image/png;base64,' + 'a'.repeat(800000), images: [] }));
+  await denyResult(() => publications.createRealPublication({ ...publicationPayload, imageUrl: 'data:image/svg+xml;base64,PHN2Zz4=', images: [] }, 'A'));
+  await denyResult(() => publications.createRealPublication({ ...publicationPayload, imageUrl: 'data:image/png;base64,' + 'a'.repeat(800000), images: [] }, 'A'));
 });
 await test('conflito P2034 é repetido com limite', async () => {
   const transaction = db.$transaction; let attempts = 0;
@@ -703,12 +711,12 @@ await test('plataforma não herda suporte pela organização ativa', async () =>
   await support.startCompanySupport('A');
   assert.equal(state.sessions[0].supportOrganizationId, 'A');
   assert.equal((await tenant.validateTenantAccess('A')).role, 'viewer');
-  await denyResult(() => clients.createClient(clientPayload));
+  await denyResult(() => clients.createClient(clientPayload, 'A'));
 });
 await test('suporte do administrador grava com identidade real auditada', async () => {
   privilege('platform_admin'); state.members = [];
   await support.startCompanySupport('A');
-  const created = await clients.createClient(clientPayload); assert.equal(created.success, true);
+  const created = await clients.createClient(clientPayload, 'A'); assert.equal(created.success, true);
   assert.equal(state.auditLogs.at(-1).userId, 'uA'); assert.match(state.auditLogs.at(-1).action, /SIMULACAO_OPERADOR/);
 });
 await test('suporte do operador bloqueia criar e alterar equipe antes de qualquer escrita', async () => {
@@ -745,19 +753,19 @@ await test('empresa suspensa não permite suporte', async () => {
   privilege(); org('B').isActive = false; await assert.rejects(() => support.startCompanySupport('B'));
 });
 await test('vínculo desativado bloqueia leituras, gravações e troca de workspace', async () => {
-  state.members[0].disabledAt = date; await assert.rejects(() => clients.getClients()); await denyResult(() => clients.createClient(clientPayload)); await assert.rejects(() => support.selectWorkspace('A'));
+  state.members[0].disabledAt = date; await assert.rejects(() => clients.getClients()); await denyResult(() => clients.createClient(clientPayload, 'A')); await assert.rejects(() => support.selectWorkspace('A'));
 });
 await test('negação de consulta bloqueia escrita mesmo com exceção permitir', async () => {
   state.members[0].permissionOverrides = { 'clients.read': 'deny', 'clients.write': 'allow' };
-  await assert.rejects(() => clients.getClients()); await denyResult(() => clients.createClient(clientPayload));
+  await assert.rejects(() => clients.getClients()); await denyResult(() => clients.createClient(clientPayload, 'A'));
 });
 await test('exceção de escrita permite leitor e registra ação real', async () => {
   state.members[0].role = 'viewer'; state.members[0].permissionOverrides = { 'clients.write': 'allow' };
-  assert.equal((await clients.createClient(clientPayload)).success, true);
+  assert.equal((await clients.createClient(clientPayload, 'A')).success, true);
 });
 await test('exceção não contorna módulo desabilitado', async () => {
   state.members[0].permissionOverrides = { 'clients.write': 'allow' }; org('A').features.clients = false;
-  await denyResult(() => clients.createClient(clientPayload));
+  await denyResult(() => clients.createClient(clientPayload, 'A'));
 });
 await test('operador não consulta matriz restrita nem cadastra operador', async () => {
   assert.equal(policy.platformDecision('operator', 'permissions'), false); privilege();
@@ -879,7 +887,7 @@ await test('atividade pessoal filtra identidade e pagina sem duplicar', async ()
 });
 await test('conta desativada não lê nem grava operação ou perfil', async () => {
   user('uA').disabledAt = date;
-  await assert.rejects(() => clients.getClients()); await denyResult(() => clients.createClient(clientPayload)); await assert.rejects(() => profile.getPersonalProfile());
+  await assert.rejects(() => clients.getClients()); await denyResult(() => clients.createClient(clientPayload, 'A')); await assert.rejects(() => profile.getPersonalProfile());
 });
 await test('somente administrador altera situação de operador e revoga sessões', async () => {
   privilege('platform_admin'); user('uB').platformRole = 'operator'; user('uB').profileVersion = 0;
@@ -1008,6 +1016,118 @@ await test('diretório usa papel verificado para recuperação de operador', asy
   prepareTeamPasswordReset(); privilege('platform_admin');
   user('uB').platformRole = 'operator'; state.omitPlatformRoleFromAuthSession = true;
   assert.equal((await administration.getUserDirectory()).users.find(u => u.id === 'uB').passwordResetRestriction, null);
+});
+const taskInput = { title: 'Versão inicial', description: 'Anterior', priority: 'medium', clientId: 'cA' };
+await test('duas edições da mesma tarefa preservam a primeira e exigem nova confirmação', async () => {
+  const { id, version } = await tasks.createTask(taskInput, 'A');
+  await assert.rejects(() => tasks.updateTask(undefined, { title: 'Ausente' }, version, 'A'));
+  const results = await Promise.all([
+    tasks.writeTask('A', { kind: 'update', id, version, data: { title: 'Título atual' } }),
+    tasks.writeTask('A', { kind: 'update', id, version, data: { ...taskInput, description: 'Local' } }),
+  ]);
+  assert.equal(results.filter(r => r.success).length, 1);
+  assert.equal(results.filter(r => r.conflict).length, 1);
+  const current = await tasks.getTaskById(id);
+  assert.equal(current.title, 'Título atual');
+  assert.equal(current.description, 'Anterior');
+  await assert.rejects(() => tasks.completeTask(id, version, 'A'), /atualizada/);
+  await tasks.updateTask(id, { description: 'Local' }, current.version, 'A');
+  assert.equal((await tasks.getTaskById(id)).title, 'Título atual');
+});
+await test('transições unificadas com data, evento único, falha de log e revogação', async () => {
+  const { id } = await tasks.createTask(taskInput, 'A');
+  await tasks.updateTask(id, { status: 'completed' }, 0, 'A');
+  await tasks.completeTask(id, 1, 'A');
+  assert(state.tasks.find(t => t.id === id).completedAt instanceof Date);
+  state.failAudit = true;
+  await assert.rejects(() => tasks.reopenTask(id, 1, 'A'));
+  assert.equal(state.tasks.find(t => t.id === id).status, 'completed');
+  state.failAudit = false;
+  await tasks.reopenTask(id, 1, 'A');
+  const row = state.tasks.find(t => t.id === id);
+  assert.equal(row.completedAt, null);
+  assert.equal(row.description, taskInput.description);
+  state.members[0].role = 'viewer';
+  await assert.rejects(() => tasks.updateTask(id, { title: 'Bloqueado' }, 2, 'A'));
+  assert.equal(state.tasks.find(t => t.id === id).version, 2);
+  assert.deepEqual(state.auditLogs.map(r => r.action), ['TASK_CREATED', 'TASK_COMPLETED', 'TASK_REOPENED']);
+});
+await test('duas empresas válidas, aba desatualizada não direciona gravações para outra empresa', async () => {
+  state.members.push({ id: 'mAB', userId: 'uA', organizationId: 'B', role: 'admin', version: 0 });
+  const { id } = await tasks.createTask(taskInput, 'A');
+  state.sessions[0].activeOrganizationId = 'B';
+  const snapshot = structuredClone(state.auditLogs);
+  for (const request of [
+    tasks.writeTask('A', { kind: 'create', data: { title: 'Local', priority: 'medium' } }),
+    tasks.writeTask('A', { kind: 'update', id, version: 0, data: { title: 'Local' } }),
+    clients.createClient(clientPayload, 'A'), clients.updateClient('cA', clientPayload, 'A'),
+    publications.createRealPublication(publicationPayload, 'A'),
+    publications.updatePublicationAction('pA', publicationPayload, 'A'),
+    publications.regeneratePublicationApprovalLinkAction('pA', 'A', 1, date.toISOString()),
+  ]) assert.match((await request).error, /empresa ativa/);
+  await assert.rejects(() => tasks.createTask(taskInput, 'B'), /Cliente inválido/);
+  await assert.rejects(() => tasks.createTask(taskInput));
+  assert.deepEqual(state.auditLogs, snapshot);
+  assert.equal(state.tasks.length, 2);
+  assert.equal(state.clients.length, 2);
+  state.sessions[0].activeOrganizationId = 'A';
+  assert.equal((await clients.createClient(clientPayload, 'A')).success, true);
+  assert.equal(state.clients.at(-1).organizationId, 'A');
+});
+for (const [field, changes] of Object.entries({
+  legenda: { caption: 'Nova' }, canais: { channels: ['instagram','facebook'] },
+  mídia: { imageUrl: 'https://example.invalid/b.png', images: ['https://example.invalid/b.png'] },
+  carrossel: { images: [...publicationPayload.images, 'https://example.invalid/b.png'], postType: 'carousel' },
+})) await test('revisão obsoleta após alterar ' + field, async () => {
+  const initial = (await publications.createRealPublication(publicationPayload, 'A')).data;
+  const changed = await publications.updatePublicationAction(initial.id, {
+    ...publicationPayload, expectedVersion: initial.updatedAt, ...changes,
+  }, 'A');
+  assert.equal(changed.data.revision, 2);
+  const link = changed.data.approvalToken;
+  await denyResult(() => publications.approvePublicationByTokenAction(initial.approvalToken, 1));
+  await denyResult(() => publications.approvePublicationByTokenAction(link, 1));
+  await denyResult(() => publications.requestPublicationChangesByTokenAction(link, 'Antigo', 1));
+  assert.equal(state.decisions.length, 0);
+  assert.equal((await publications.approvePublicationByTokenAction(link, 2)).success, true);
+  assert.equal(state.decisions[0].revision, 2);
+});
+await test('aprovação exige mídia estrutural e cliente disponível, ajustes continuam possíveis', async () => {
+  const pub = state.publications[0];
+  pub.imageUrl = null;
+  await denyResult(() => publications.approvePublicationByTokenAction(pub.approvalToken, 1));
+  state.clients[0].status = 'archived';
+  assert.equal(await publications.readPublicApproval(pub.approvalToken), null);
+  await denyResult(() => publications.requestPublicationChangesByTokenAction(pub.approvalToken, 'Bloqueado', 1));
+  state.clients[0].status = 'active';
+  assert.equal((await publications.requestPublicationChangesByTokenAction(pub.approvalToken, 'Sem imagem', 1)).success, true);
+  assert.equal(state.decisions.length, 1);
+});
+await test('histórico público permanece restrito após renovar, editar, arquivar e restaurar', async () => {
+  await denyResult(() => publications.createRealPublication({ ...publicationPayload, clientId: undefined }, 'A'));
+  const old = state.publications[0].approvalToken;
+  for (let i = 0; i < 2; i++) assert.equal((await publications.requestPublicationChangesByTokenAction(old, 'Ajuste', 1)).success, true);
+  const renewed = await publications.regeneratePublicationApprovalLinkAction('pA', 'A', 1, date.toISOString());
+  assert.equal(renewed.data.revision, 1);
+  assert.equal(renewed.data.status, 'changes_requested');
+  assert.equal(renewed.data.clientComments, 'Ajuste');
+  await denyResult(() => publications.regeneratePublicationApprovalLinkAction('pA', 'A', 1, date.toISOString()));
+  const edited = await publications.updatePublicationAction('pA', { ...publicationPayload, expectedVersion: renewed.data.updatedAt }, 'A');
+  assert.equal(edited.data.revision, 2);
+  assert.equal((await publications.archivePublication('pA', 'A')).success, true);
+  const restored = await publications.restorePublication('pA', 'A');
+  assert.equal(restored.data.revision, 3);
+  assert.equal(restored.data.clientComments, undefined);
+  const { rows } = await publications.getPublicationHistory('pA', 'A', 0, 'cA');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].authorId, null);
+  assert.equal(rows[0].comment, 'Ajuste');
+  assert.equal(rows[0].revision, 1);
+  assert.equal((await publications.getPublicationHistory('pA', 'A', 0, 'cB')).rows.length, 0);
+  assert.equal(await publications.getPublicationHistory('pA', 'B', 0), null);
+  assert(!JSON.stringify(await publications.readPublicApproval(restored.data.approvalToken)).includes('Ajuste'));
+  org('A').features.publications = false;
+  assert.equal(await publications.getPublicationHistory('pA', 'A', 0), null);
 });
 console.log(`${passed} security fixture scenarios passed (no database).`);
 console.error = originalConsoleError;

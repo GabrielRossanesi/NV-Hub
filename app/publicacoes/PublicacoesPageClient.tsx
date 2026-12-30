@@ -5,6 +5,7 @@
 // Server Component (page.tsx), então não há fetch client-side no mount nem
 // flash de "Nenhuma publicação encontrada".
 
+import { useFormOrganization } from '../../hooks/useFormOrganization';
 import PublicacoesView, { PublicationFormPayload } from './PublicacoesView';
 import {
   createRealPublication,
@@ -38,6 +39,7 @@ export default function PublicacoesPageClient({
   savedViews,
   defaultView,
 }: PublicacoesPageClientProps) {
+  const expectedOrg = useFormOrganization();
   return (
     <PublicacoesView
       key={JSON.stringify(plannerIntent)}
@@ -48,14 +50,14 @@ export default function PublicacoesPageClient({
       members={initialMembers}
       savedViews={savedViews}
       defaultView={defaultView}
-      prepare={preparePublicationCreative}
-      onCreate={(payload: PublicationFormPayload) => createRealPublication(payload)}
-      onUpdate={(id: string, payload: PublicationFormPayload) => updatePublicationAction(id, payload)}
-      onArchive={(id: string) => archivePublication(id)}
-      onArchiveMany={archivePublications}
-      onRestore={(id: string) => restorePublication(id)}
-      onRestoreMany={restorePublications}
-      onRegenerateLink={(id: string) => regeneratePublicationApprovalLinkAction(id)}
+      prepare={form => preparePublicationCreative(form, expectedOrg)}
+      onCreate={(payload: PublicationFormPayload) => createRealPublication(payload, expectedOrg)}
+      onUpdate={(id: string, payload: PublicationFormPayload) => updatePublicationAction(id, payload, expectedOrg)}
+      onArchive={(id: string) => archivePublication(id, expectedOrg)}
+      onArchiveMany={ids => archivePublications(ids, expectedOrg)}
+      onRestore={(id: string) => restorePublication(id, expectedOrg)}
+      onRestoreMany={ids => restorePublications(ids, expectedOrg)}
+      onRegenerateLink={(id, revision, version) => regeneratePublicationApprovalLinkAction(id, expectedOrg, revision, version)}
     />
   );
 }

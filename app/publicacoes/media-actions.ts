@@ -2,7 +2,8 @@
 
 import { createHmac, randomInt } from 'node:crypto';
 import { requireTenantFeature } from '../../lib/authorization';
-import { getActiveOrganizationId } from '../../lib/tenant';
+import { writeInContext, changedCompany, expectedCompany } from '../../lib/write-context';
+import { getSession } from '../../lib/tenant';
 import { checkRateLimit } from '../../lib/rate-limit';
 import prisma from '../../lib/prisma';
 import { isDatabaseDataMode } from '../../lib/data-mode';
@@ -32,12 +33,14 @@ async function reserveTenantSlot(organizationId: string) {
   return null;
 }
 
-export async function preparePublicationCreative(form: FormData): Promise<{ media?: PreparedPublicationCreative; error?: string }> {
+export async function preparePublicationCreative(form: FormData, expectedOrg: string): Promise<{ media?: PreparedPublicationCreative; error?: string }> {
   if (!isDatabaseDataMode) return { error: 'A captura externa está disponível no ambiente conectado.' };
   let acquired = false;
   let tenantSlot: Awaited<ReturnType<typeof reserveTenantSlot>> = null;
   try {
-    const organizationId = await getActiveOrganizationId();
+    const session = await getSession();
+    if (!session) return { error: 'Entre novamente.' };
+    const organizationId = expectedCompany(session, expectedOrg);
     const membership = await requireTenantFeature(organizationId, 'publications', true);
     const userId = membership.userId;
     if (activeJobs >= 2) return { error: 'Há mídias em processamento. Aguarde e tente novamente.' };
@@ -79,7 +82,7 @@ export async function preparePublicationCreative(form: FormData): Promise<{ medi
       return { error: 'Informe um arquivo ou uma URL.' };
     }
     const source = originalUrl ? 'external_url' : 'upload';
-    const id = await prisma.$transaction(async tx => {
+    const id = await writeInContext({ session, expectedOrg, membership }, async tx => {
       const assetHash = await storePublicationAsset(tx, organizationId, image);
       const draft = await tx.publicationMediaDraft.create({
         data: { organizationId, userId, assetHash, originalUrl, originalBytes, name, source, expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000) },
@@ -90,6 +93,7 @@ export async function preparePublicationCreative(form: FormData): Promise<{ medi
     return { media: { draftId: id, url: `/api/publications/draft/${id}`, source, originalUrl, originalBytes, name,
       bytes: image.content.length, width: image.width, height: image.height } };
   } catch (error) {
+    if (error instanceof Error && error.message === changedCompany) return { error: changedCompany };
     logServerError('publication.media.prepare', error);
     return { error: 'Não foi possível preparar a mídia. Confira seu acesso e tente novamente.' };
   } finally {

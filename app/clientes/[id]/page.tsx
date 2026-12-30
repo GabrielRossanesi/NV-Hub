@@ -1,4 +1,5 @@
 'use client';
+import PublicationHistory from '../../../components/ui/publication-history';
 import { notify } from '../../../lib/notifications';
 
 import { useWritePermission } from '../../../hooks/useWritePermission';
@@ -35,13 +36,15 @@ import { approvalStatuses, openTaskStatuses, publicationHref, taskHref } from '.
 import { operationalToday, taskDay } from '../../../lib/task-template-plan';
 import { isDatabaseDataMode } from '../../../lib/data-mode';
 import { getClientProfileDbData, getTenantMembers } from '../actions';
-import { createTask, updateTask } from '../../tarefas/actions';
+import { useFormOrganization } from '../../../hooks/useFormOrganization';
+import { submitTask } from '../../../lib/task-command';
 import { useCallback } from 'react';
 
 export default function ClientProfilePage() {
   const params = useParams();
   const router = useRouter();
   const mounted = useMounted();
+  const expectedOrg = useFormOrganization();
   const canWriteTasks = useWritePermission('tasks');
   const canManagePortal = useWritePermission('clients');
   const canSharePublications = useWritePermission('publications');
@@ -53,7 +56,7 @@ export default function ClientProfilePage() {
   const [dbTasks, setDbTasks] = useState<TeamTask[]>([]);
   const [dbHistory, setDbHistory] = useState<HistoryEvent[]>([]);
   const [dbMembers, setDbMembers] = useState<{ id: string; name: string }[]>([]);
-  const [dbPublications, setDbPublications] = useState<{ id: string; scheduledDate: string; status: string; caption: string }[]>([]);
+  const [dbPublications, setDbPublications] = useState<{ id: string; revision?: number; scheduledDate: string; status: string; caption: string }[]>([]);
   const [dbFeatures, setDbFeatures] = useState({ tasks: false, publications: false });
   const [portalExpiry, setPortalExpiry] = useState<string | null>(null);
   const [isLoadingDb, setIsLoadingDb] = useState(isDatabaseMode);
@@ -249,6 +252,12 @@ export default function ClientProfilePage() {
     notify.success('Links salvos e atualizados.');
   };
 
+  const closeNewTask = () => {
+    if (isLoadingDb || ((taskTitle.trim() || taskDesc.trim()) && !window.confirm('Descartar a tarefa ainda não salva?'))) return;
+    setTaskTitle('');
+    setTaskDesc('');
+    setIsTaskModalOpen(false);
+  };
   const handleCreateTask = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!taskTitle || !taskDueDate) return;
@@ -257,14 +266,14 @@ export default function ClientProfilePage() {
       const finishSaving = notify.saving();
       try {
         setIsLoadingDb(true);
-        await createTask({
+        await submitTask(expectedOrg, { kind: 'create', data: {
           title: taskTitle,
           clientId: clientId,
           responsibleUser: taskResp,
           dueDate: taskDueDate,
           priority: taskPriority,
           description: taskDesc
-        });
+        } });
         await loadDbData();
         notify.success('Tarefa salva.');
         setTaskTitle('');
@@ -306,7 +315,8 @@ export default function ClientProfilePage() {
       const finishSaving = notify.saving();
       try {
         setIsLoadingDb(true);
-        await updateTask(taskId, { status });
+        await submitTask(expectedOrg, { kind: 'update', id: taskId,
+          version: dbTasks.find(item => item.id === taskId)?.version ?? -1, data: { status } });
         await loadDbData();
         notify.success('Tarefa salva.');
       } catch (err) {
@@ -947,6 +957,7 @@ export default function ClientProfilePage() {
                   <div className="mb-1 flex flex-wrap items-center gap-2"><StatusBadge type="publication" status={publication.status} /><time className="text-caption text-foreground-muted">{formatDateBR(publication.scheduledDate)}</time></div>
                   <p className="line-clamp-2 break-words text-sm">{publication.caption || 'Publicação'}</p>
                 </Link>
+                    <PublicationHistory item={publication} clientId={clientId} />
               </li>)}
             </ul> : <EmptyState title="Nenhuma publicação para este cliente" />) : <>
           <Card>
@@ -1120,13 +1131,17 @@ export default function ClientProfilePage() {
                                 <Button
                                   variant="outline"
                                   size="sm"
+                                  disabled={!canWriteTasks || isLoadingDb}
                                   onClick={() => handleUpdateTaskStatus(task.id, 'completed')}
                                   className="h-8 text-xs gap-1 border-success/35 hover:bg-success/5 text-success-foreground hover:text-success-foreground"
                                 >
                                   <Check className="h-3.5 w-3.5 text-success" /> Concluir
                                 </Button>
-                              ) : (
-                                <span className="text-xs font-semibold text-success flex items-center gap-1 justify-end">
+                              ) : isDatabaseMode ? (
+                            <Button size="sm" variant="outline" disabled={!canWriteTasks || isLoadingDb}
+                              onClick={() => handleUpdateTaskStatus(task.id, 'pending')}>Reabrir</Button>
+                          ) : (
+                            <span className="text-xs font-semibold text-success flex items-center gap-1 justify-end">
                                   <Check className="h-3.5 w-3.5" /> Concluída
                                 </span>
                               )}
@@ -1161,11 +1176,15 @@ export default function ClientProfilePage() {
                             <Button
                               variant="outline"
                               size="sm"
+                              disabled={!canWriteTasks || isLoadingDb}
                               onClick={() => handleUpdateTaskStatus(task.id, 'completed')}
                               className="h-7 text-[10px] gap-1 border-success/35 hover:bg-success/5 text-success-foreground"
                             >
                               <Check className="h-3 w-3" /> Concluir
                             </Button>
+                          ) : isDatabaseMode ? (
+                            <Button size="sm" variant="outline" disabled={!canWriteTasks || isLoadingDb}
+                              onClick={() => handleUpdateTaskStatus(task.id, 'pending')}>Reabrir</Button>
                           ) : (
                             <span className="text-xs font-semibold text-success flex items-center gap-0.5">
                               <Check className="h-3.5 w-3.5" /> Concluída
@@ -1222,7 +1241,7 @@ export default function ClientProfilePage() {
       {/* Task Creation Modal */}
       <Modal
         isOpen={isTaskModalOpen}
-        onClose={() => setIsTaskModalOpen(false)}
+        onClose={closeNewTask}
         title="Cadastrar Tarefa Operacional"
         description="Associe uma nova tarefa para a equipe executar para este cliente."
       >
@@ -1271,7 +1290,7 @@ export default function ClientProfilePage() {
           />
 
           <div className="flex justify-end gap-3 pt-4 border-t border-border/20">
-            <Button type="button" variant="outline" onClick={() => setIsTaskModalOpen(false)}>
+            <Button type="button" variant="outline" onClick={closeNewTask}>
               Cancelar
             </Button>
             <Button disabled={!canWriteTasks} type="submit">

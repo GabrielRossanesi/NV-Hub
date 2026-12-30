@@ -21,7 +21,7 @@ export default async function PortalArea({ params, searchParams }: { params: Pro
   let content: React.ReactNode;
   switch (module) {
     case 'leads': content = id ? <PortalLeadDetail access={access} id={id} /> : <PortalLeadsList access={access} query={query} />; break;
-    case 'social': content = id ? <PortalPublicationDetail access={access} id={id} /> : <PortalSocialList access={access} query={query} />; break;
+    case 'social': content = id ? <PortalPublicationDetail access={access} id={id} query={query} /> : <PortalSocialList access={access} query={query} />; break;
     case 'meta': case 'google': content = <PortalAdsView access={access} provider={module} query={query} />; break;
     case 'reports': content = id === 'resultados' ? <PortalResultsReport access={access} query={query} />
       : id ? <PortalReportDetail access={access} id={id} /> : <PortalReportList access={access} query={query} />; break;

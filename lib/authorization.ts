@@ -25,8 +25,9 @@ export async function resolveResponsible(organizationId: string, value?: string,
   return { id: members[0].userId, name: members[0].user.name };
 }
 
-export async function requireClientRelation(organizationId: string, clientId: string) {
-  const client = await prisma.client.findFirst({ where: { id: clientId, organizationId, archivedAt: null, status: { not: 'archived' } } });
+export async function requireClientRelation(organizationId: string, clientId: string, db: Pick<Prisma.TransactionClient, 'client'> = prisma) {
+  if (typeof clientId !== 'string' || !clientId.trim()) throw new Error('Cliente inválido ou de outra organização.');
+  const client = await db.client.findFirst({ where: { id: clientId, organizationId, archivedAt: null, status: { not: 'archived' } } });
   if (!client) throw new Error('Cliente inválido ou de outra organização.');
   return client;
 }

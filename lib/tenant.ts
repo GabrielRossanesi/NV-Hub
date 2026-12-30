@@ -41,6 +41,7 @@ export interface TenantMembership {
    * "operador simulando" — nunca como membership genuína — e marcar o AuditLog.
    */
   viaOperatorBypass?: boolean;
+  version?: number;
   permissionOverrides?: PermissionOverrides;
 }
 
@@ -167,6 +168,7 @@ export const validateTenantAccess = cache(async (organizationId: string): Promis
       id: true,
       role: true,
       disabledAt: true,
+      version: true,
       permissionOverrides: true,
       organizationId: true,
       userId: true,
@@ -204,6 +206,7 @@ export const validateTenantAccess = cache(async (organizationId: string): Promis
   if (!tenantRoles.has(member.role)) throw new Error('Papel de acesso inválido.');
   return {
     id: member.id,
+    version: member.version,
     permissionOverrides: parseOverrides(member.permissionOverrides),
     role: member.role as TenantMembership['role'],
     organizationId: member.organizationId,

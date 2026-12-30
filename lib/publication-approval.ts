@@ -1,8 +1,58 @@
 import { getPlanDefaultFeatures } from './organization-policy';
 import type { Prisma } from '@prisma/client';
 
-export function applyPublicationDecision(tx: Prisma.TransactionClient, where: Prisma.PublicationWhereInput, status: 'approved' | 'changes_requested', clientComments: string | null) {
-  return tx.publication.updateMany({ where: { ...where, status: 'pending_approval', archivedAt: null }, data: { status, clientComments } });
+import { browserPublicationUrl, publicationSources } from './publication-media';
+
+export const changedReview = 'Esta publicação foi atualizada. Confira a versão mais recente antes de enviar sua decisão.';
+export const missingMedia = 'A mídia está indisponível. Tente carregar novamente ou solicite ajustes.';
+
+export const reviewSelect = {
+  id: true, organizationId: true, clientId: true, revision: true, status: true, archivedAt: true,
+  images: true, imageUrl: true, postType: true,
+  creatives: { select: { position: true, asset: { select: { bytes: true } } } },
+} satisfies Prisma.PublicationSelect;
+
+type Review = Prisma.PublicationGetPayload<{ select: typeof reviewSelect }>;
+type Response = { decision: 'approved' | 'changes_requested' | 'comment'; comment: string | null;
+  revision: number; author?: { id: string; name: string } };
+
+// An external URL can be checked for structure only. No server download is performed.
+export function hasReviewMedia(row: Review) {
+  const sources = publicationSources(row);
+  return sources.length >= (row.postType === 'carousel' ? 2 : 1)
+    && sources.length <= 12
+    && sources.every((value, position) => {
+      const stored = row.creatives?.find(item => item.position === position);
+      return stored ? stored.asset.bytes > 0 : !!browserPublicationUrl(value);
+    });
+}
+
+export async function applyPublicationDecision(tx: Prisma.TransactionClient, row: Review,
+  where: Prisma.PublicationWhereInput, response: Response) {
+  const { revision, decision, comment, author } = response;
+  if (row.revision !== revision || !Number.isSafeInteger(revision) || row.archivedAt) throw new Error(changedReview);
+  const channel = author ? 'portal' : 'public';
+  const scope = { publicationId: row.id, organizationId: row.organizationId, clientId: row.clientId, revision };
+  if (decision !== 'comment') {
+    if (row.status !== 'pending_approval') {
+      const same = row.status === decision && await tx.publicationDecision.findFirst({
+        where: { ...scope, channel, authorId: author?.id ?? null, decision, comment }, select: { id: true },
+      });
+      if (same) return false;
+      throw new Error('Uma decisão já foi registrada. Atualize a página.');
+    }
+    if (decision === 'approved' && !hasReviewMedia(row)) throw new Error(missingMedia);
+    const result = await tx.publication.updateMany({
+      where: { ...where, id: row.id, organizationId: row.organizationId, clientId: row.clientId,
+        revision, status: 'pending_approval', archivedAt: null },
+      data: { status: decision, clientComments: comment },
+    });
+    if (result.count !== 1) throw new Error(changedReview);
+  }
+  await tx.publicationDecision.create({ data: {
+    ...scope, decision, comment, channel, authorId: author?.id ?? null, authorName: author?.name ?? null, createdAt: new Date(),
+  } });
+  return true;
 }
 
 export function approvalUrl(token: string) {
@@ -27,10 +77,12 @@ export function approvalExpiry(row: { approvalToken: string; createdAt: Date }):
 }
 
 export function assertPublicApprovalAvailable(row: {
+  clientId: string | null; client: { status: string; archivedAt: Date | null } | null;
   approvalToken: string; createdAt: Date; archivedAt: Date | null; status: string;
   organization: { isActive: boolean; archivedAt: Date | null; planId: string; features: { publications: boolean } | null };
 }) {
   if (!validApprovalToken(row.approvalToken) || Date.parse(approvalExpiry(row)) <= Date.now()) throw new Error('Link expirado ou inválido.');
+  if (row.clientId && (!row.client || row.client.archivedAt || row.client.status === 'archived')) throw new Error('Cliente indisponível.');
   if (row.archivedAt || !['pending_approval', 'approved', 'changes_requested'].includes(row.status)) throw new Error('Publicação indisponível para aprovação.');
   const org = row.organization;
   if (!org.isActive || org.archivedAt) throw new Error('Organização indisponível.');

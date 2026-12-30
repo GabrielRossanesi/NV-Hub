@@ -5,7 +5,7 @@ import PublicationCreative from '../../../../components/ui/publication-creative'
 import { isPublicationVideo } from '../../../../lib/publication-media';
 import styles from './review.module.css';
 
-export default function Gallery({ sources, format }: { sources: string[]; format?: 'single_image' | 'carousel' }) {
+export default function Gallery({ sources, format, report }: { report: (index: number, ok: boolean) => void; sources: string[]; format?: 'single_image' | 'carousel' }) {
   const [index, setIndex] = useState(0);
   const [expanded, setExpanded] = useState(false);
   const [unavailable, setUnavailable] = useState<Set<number>>(new Set());
@@ -49,7 +49,8 @@ export default function Gallery({ sources, format }: { sources: string[]; format
   function media(inDialog = false) {
     const creative = <PublicationCreative key={index} src={src} priority play
       alt={multiple ? `Mídia ${index + 1} de ${sources.length}` : 'Mídia da publicação'}
-      onUnavailable={() => setUnavailable(previous => new Set(previous).add(index))} />;
+      onReady={() => report(index, true)}
+      onUnavailable={() => { report(index, false); setUnavailable(previous => new Set(previous).add(index)); }} />;
     return <div className={styles.media} onTouchStart={event => {
       start.current = event.touches.length === 1 ? event.touches[0] : null;
     }} onTouchEnd={onTouchEnd} onTouchCancel={() => { start.current = null; }}>

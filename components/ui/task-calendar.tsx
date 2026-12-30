@@ -1,4 +1,6 @@
 'use client';
+import { TaskConflict } from '../../lib/task-command';
+import { getTaskById } from '../../app/tarefas/actions';
 import { notify } from '../../lib/notifications';
 
 import { useWritePermission } from '../../hooks/useWritePermission';
@@ -44,6 +46,10 @@ const MONTH_NAMES = [
 
 const WEEKDAY_NAMES = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
+function revealError(element: HTMLParagraphElement | null) {
+  element?.scrollIntoView({ block: 'center' });
+}
+
 export default function TaskCalendar(props: TaskCalendarProps) {
   const { tasks } = props;
   // Store actions & data
@@ -72,6 +78,10 @@ export default function TaskCalendar(props: TaskCalendarProps) {
   const [isSaving, setIsSaving] = useState(false);
   const [mutationError, setMutationError] = useState('');
 
+  const [editing, setEditing] = useState<TeamTask | null>(null);
+  const [latest, setLatest] = useState<TeamTask | null>(null);
+  const [conflicted, setConflicted] = useState(false);
+
   // Edit Form States
   const [editTitle, setEditTitle] = useState('');
   const [editDesc, setEditDesc] = useState('');
@@ -80,6 +90,48 @@ export default function TaskCalendar(props: TaskCalendarProps) {
   const [editDueDate, setEditDueDate] = useState('');
   const [editPriority, setEditPriority] = useState<TaskPriority>('medium');
   const [editStatus, setEditStatus] = useState<TaskStatus>('pending');
+
+  const draft = { title: editTitle, description: editDesc, clientId: editClientId,
+    responsibleUser: editResponsible, dueDate: editDueDate, priority: editPriority, status: editStatus };
+  const dirty = editing && (Object.keys(draft) as (keyof typeof draft)[]).some(key => draft[key] !== (editing[key] ?? ''));
+  const leave = (close = false) => {
+    if (isSaving) return false;
+    if (((modalView === 'task-edit' && dirty) || (close && noteContent.trim())) &&
+        !window.confirm('Descartar as alterações ainda não salvas?')) return false;
+    if (close) setNoteContent('');
+    setMutationError('');
+    setEditing(null);
+    setConflicted(false);
+    setLatest(null);
+    return true;
+  };
+
+  function reviewCurrent(keepChanges: boolean) {
+    if (!editing || !latest) return;
+    if (!keepChanges && !window.confirm('Descartar sua edição e usar a versão atual?')) return;
+    if (!keepChanges || editTitle === editing.title) setEditTitle(latest.title);
+    if (!keepChanges || editDesc === (editing.description ?? '')) setEditDesc(latest.description ?? '');
+    if (!keepChanges || editClientId === editing.clientId) setEditClientId(latest.clientId);
+    if (!keepChanges || editResponsible === editing.responsibleUser) setEditResponsible(latest.responsibleUser);
+    if (!keepChanges || editDueDate === editing.dueDate) setEditDueDate(latest.dueDate);
+    if (!keepChanges || editPriority === editing.priority) setEditPriority(latest.priority);
+    if (!keepChanges || editStatus === editing.status) setEditStatus(latest.status);
+    setEditing(latest);
+    setLatest(null);
+    setConflicted(false);
+    setMutationError('');
+  }
+
+  async function viewCurrent() {
+    if (!editing || isSaving) return;
+    setIsSaving(true);
+    try {
+      const current = await getTaskById(editing.id);
+      if (!current || current.organizationId !== editing.organizationId) throw new Error();
+      setLatest(current);
+    } catch { setMutationError('Não foi possível consultar a tarefa. Confira a empresa e sua permissão.'); }
+    finally { setIsSaving(false); }
+  }
 
   // Helper to format date to YYYY-MM-DD local string
   const getLocalDateString = (d: Date) => {
@@ -290,6 +342,7 @@ export default function TaskCalendar(props: TaskCalendarProps) {
       if (result === false) setMutationError('Não foi possível salvar. Tente novamente.');
       return result !== false;
     } catch (error) {
+      if (error instanceof TaskConflict) setConflicted(true);
       setMutationError(error instanceof Error ? error.message : 'Não foi possível salvar. Tente novamente.');
       return false;
     } finally {
@@ -305,7 +358,7 @@ export default function TaskCalendar(props: TaskCalendarProps) {
 
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeTaskId || !editTitle.trim() || (!props.allowUnassigned && (!editClientId || !editDueDate))) {
+    if (conflicted || !activeTaskId || !editTitle.trim() || (!props.allowUnassigned && (!editClientId || !editDueDate))) {
       notify.error('Preencha todos os campos obrigatórios.');
       return;
     }
@@ -314,6 +367,7 @@ export default function TaskCalendar(props: TaskCalendarProps) {
     if (editClientId && !client) return;
 
     const saved = await runAction(() => updateTask(activeTaskId, {
+      version: editing?.version,
       title: editTitle.trim(),
       clientId: editClientId,
       clientName: client?.companyName || '',
@@ -324,7 +378,7 @@ export default function TaskCalendar(props: TaskCalendarProps) {
       description: editDesc.trim()
     }));
 
-    if (saved) setModalView('task-detail');
+    if (saved) { setEditing(null); setModalView('task-detail'); }
   };
 
   return (
@@ -563,6 +617,7 @@ export default function TaskCalendar(props: TaskCalendarProps) {
       <Modal
         isOpen={isMainModalOpen}
         onClose={() => {
+          if (!leave(true)) return;
           setIsMainModalOpen(false);
           props.onDetailClose?.();
           setActiveTaskId(null);
@@ -584,13 +639,14 @@ export default function TaskCalendar(props: TaskCalendarProps) {
         }
         size="md"
       >
-        {mutationError && <p role="alert" className="mb-4 rounded-md bg-danger-subtle p-3 text-body-small text-danger">{mutationError}</p>}
+        {mutationError && <p ref={revealError} role="alert" className="mb-4 rounded-md bg-danger-subtle p-3 text-body-small text-danger">{mutationError}</p>}
         {/* Navigation Breadcrumb */}
         {modalView !== 'day-tasks' && activeDateStr && (
           <button
             type="button"
             onClick={() => {
-              if (modalView === 'task-edit') {
+              if (!leave(modalView !== 'task-edit')) return;
+                if (modalView === 'task-edit') {
                 setModalView('task-detail');
               } else {
                 setModalView('day-tasks');
@@ -768,7 +824,7 @@ export default function TaskCalendar(props: TaskCalendarProps) {
                   required
                 />
                 <div className="flex justify-end">
-                  <Button disabled={!canWrite}
+                  <Button disabled={!canWrite || conflicted || isSaving}
                     type="submit" 
                     isLoading={isSaving}
                     size="sm"
@@ -817,7 +873,9 @@ export default function TaskCalendar(props: TaskCalendarProps) {
                   size="sm"
                   onClick={() => {
                     // Populate edit form states
-                    setEditTitle(activeTask.title);
+                    setEditing(activeTask);
+                        setMutationError('');
+                        setEditTitle(activeTask.title);
                     setEditDesc(activeTask.description || '');
                     setEditClientId(activeTask.clientId);
                     setEditResponsible(activeTask.responsibleUser);
@@ -836,7 +894,8 @@ export default function TaskCalendar(props: TaskCalendarProps) {
                 variant="secondary" 
                 size="sm" 
                 onClick={() => {
-                  if (activeDateStr) {
+                    if (!leave(true)) return;
+                    if (activeDateStr) {
                     setModalView('day-tasks');
                   } else {
                     setIsMainModalOpen(false);
@@ -856,6 +915,19 @@ export default function TaskCalendar(props: TaskCalendarProps) {
         {/* View 3: Edit Task Form */}
         {modalView === 'task-edit' && activeTask && (
           <form onSubmit={handleSaveEdit} className="space-y-4 pt-1">
+              {conflicted && <section className="space-y-2 rounded-lg border border-border bg-surface-subtle p-3 text-sm" aria-live="polite">
+                {!latest ? <Button type="button" disabled={isSaving} onClick={viewCurrent}>Ver versão atual</Button> : <>
+                  <h3 className="font-semibold">Versão atual · {latest.title}</h3>
+                  <p className="whitespace-pre-wrap break-words">{latest.description || 'Sem descrição'}</p>
+                  <p>{latest.clientName || 'Sem cliente'} · {latest.responsibleUser || 'Sem responsável'} · {latest.dueDate || 'Sem prazo'}</p>
+                  <StatusBadge type="task" status={latest.status} /> <StatusBadge type="priority" status={latest.priority} />
+                  <p>Revise os campos antes de salvar. Reaplicar mantém os campos que você editou, inclusive se outra pessoa também os alterou.</p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="button" onClick={() => reviewCurrent(true)}>Reaplicar minhas alterações</Button>
+                    <Button type="button" variant="outline" onClick={() => reviewCurrent(false)}>Usar versão atual</Button>
+                  </div>
+                </>}
+              </section>}
             <Input
               label="Título da Tarefa"
               type="text"
@@ -933,12 +1005,12 @@ export default function TaskCalendar(props: TaskCalendarProps) {
                 type="button" 
                 variant="outline" 
                 size="sm"
-                onClick={() => setModalView('task-detail')}
+                onClick={() => { if (leave()) setModalView('task-detail'); }}
                 className="h-9"
               >
                 Cancelar
               </Button>
-              <Button disabled={!canWrite}
+              <Button disabled={!canWrite || conflicted || isSaving}
                 type="submit" 
                 isLoading={isSaving}
                 size="sm"
