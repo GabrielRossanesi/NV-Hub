@@ -198,9 +198,9 @@
     max-width: var(--measure);
     margin-inline: auto;
   }
-  .details { padding: 1.25rem .25rem .25rem; gap: .75rem; }
+  .details { padding: 0 .25rem 1rem; gap: .75rem; }
   .details h1 { font-size: var(--text-section-title); line-height: var(--text-section-title--line-height); }
-  .details dl { gap: .75rem; }
+  .details dl { gap: .375rem; }
   .details dl > div {
     display: flex;
     flex-wrap: wrap;
@@ -224,6 +224,7 @@
   .actions textarea { max-height: 24dvh; }
   .choices { grid-template-columns: 1.1fr 1fr; gap: .5rem; }
   .choices button { padding-inline: .25rem; }
+  .panel > p, .panel > div { max-width: var(--measure); margin-inline: auto; }
 }
 
 @media (max-width: 27rem) {
@@ -231,7 +232,9 @@
 }
 
 @media (max-width: 22rem) {
-  .choices { grid-template-columns: 1fr; }
+  .choices { grid-template-columns: 1fr 1fr; }
+  .choices button { font-size: .8125rem; padding-inline: .125rem; }
+  .details dt, .details dd { font-size: .8125rem; }
   .header > span { font-size: var(--text-caption); padding-inline: .5rem; }
   .toolbar { padding-inline: .5rem; }
   .toolbar > span { font-size: .75rem; }

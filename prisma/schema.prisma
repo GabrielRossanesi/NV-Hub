@@ -259,6 +259,7 @@ model Client {
   status          String       @default("active") // "active", "onboarding", "inactive", "archived"
   notes           String?
   responsibleUser String?
+  responsibleUserId String?
 
   archivedAt      DateTime?
   createdAt       DateTime     @default(now())
@@ -714,6 +715,7 @@ model Publication {
   approvalToken   String       @unique @default(uuid())
   clientComments  String?
   responsibleUser String
+  responsibleUserId String?
 
   platform        String
   imageSource     String?

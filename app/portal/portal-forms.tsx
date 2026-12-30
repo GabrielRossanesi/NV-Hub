@@ -34,7 +34,7 @@ export function PortalForm({ action, children, submit = 'Salvar', onSuccess, cla
       if (result.success) { intent.reset(); router.refresh(); }
     } catch { setFeedback({ ok: false, text: 'Não foi possível concluir. Tente novamente.' }); }
     finally { setBusy(false); }
-  }}><fieldset disabled={busy} className="space-y-4">{children}{submit && <Button type="submit" isLoading={busy}>{submit}</Button>}</fieldset>
+  }}><fieldset disabled={busy} aria-busy={busy} className="min-w-0 space-y-4">{busy && <span role="status">Enviando…</span>}{children}{submit && <Button type="submit" isLoading={busy}>{submit}</Button>}</fieldset>
     {feedback && <p role={feedback.ok ? 'status' : 'alert'} className={feedback.ok ? 'text-sm text-success' : 'text-sm text-danger'}>{feedback.text}</p>}
   </form>;
 }

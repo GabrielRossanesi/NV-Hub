@@ -39,6 +39,8 @@ export function Modal({ isOpen, onClose, title, description, children, footer, s
     const focusableSelector = 'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || document.querySelector('dialog[open]') ||
+          Array.from(document.querySelectorAll('[role="dialog"][aria-modal="true"]')).at(-1) !== dialog) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         onCloseRef.current();
@@ -52,9 +54,9 @@ export function Modal({ isOpen, onClose, title, description, children, footer, s
       const first = focusableElements[0];
       const last = focusableElements[focusableElements.length - 1];
 
-      if (focusableElements.length === 0) {
+      if (focusableElements.length === 0 || !dialog.contains(document.activeElement)) {
         event.preventDefault();
-        dialog.focus();
+        (first ?? dialog).focus();
       } else if (event.shiftKey && document.activeElement === first) {
         event.preventDefault();
         last.focus();
@@ -76,7 +78,7 @@ export function Modal({ isOpen, onClose, title, description, children, footer, s
       document.body.style.overflow = previousOverflow;
       cancelAnimationFrame(focusFrame);
       window.removeEventListener('keydown', handleKeyDown);
-      previouslyFocused?.focus();
+      if (previouslyFocused?.isConnected) previouslyFocused.focus({ preventScroll: true });
     };
   }, [isOpen, mounted, titleId]);
 

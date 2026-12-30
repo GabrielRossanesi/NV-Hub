@@ -5,7 +5,7 @@ import prisma from './prisma';
 
 type Scope = Parameters<typeof portalScope>[0];
 const order = [{ scheduledDate: 'asc' }, { id: 'asc' }] as const;
-const fields = { id: true, caption: true, scheduledDate: true, status: true, platform: true } as const;
+const fields = { id: true, caption: true, scheduledDate: true, status: true, platform: true, channels: true } as const;
 
 export async function calendarRows(access: Scope, start: string, end: string, page: number, list: boolean) {
   const where = portalPublications(access);
@@ -15,9 +15,9 @@ export async function calendarRows(access: Scope, start: string, end: string, pa
     return { records: rows.slice(0, 28), more: rows.length > 28, counts: new Map<string, number>() };
   }
   // Count the full period and transfer at most three cards per day.
-  const records = await prisma.$queryRaw<Array<{ id: string; caption: string; scheduledDate: string; status: string; platform: string; total: number }>>`
-    SELECT id, caption, "scheduledDate", status, platform, total FROM (
-      SELECT id, left(caption, 180) AS caption, "scheduledDate", status, platform,
+  const records = await prisma.$queryRaw<Array<{ id: string; caption: string; scheduledDate: string; status: string; platform: string; channels: unknown; total: number }>>`
+    SELECT id, caption, "scheduledDate", status, platform, channels, total FROM (
+      SELECT id, left(caption, 180) AS caption, "scheduledDate", status, platform, channels,
         (count(*) OVER (PARTITION BY "scheduledDate"))::int AS total,
         row_number() OVER (PARTITION BY "scheduledDate" ORDER BY id) AS pos
       FROM public.publication

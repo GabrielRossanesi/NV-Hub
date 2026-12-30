@@ -1,5 +1,7 @@
 'use client';
 
+import { useUnsaved } from '../../../hooks/useUnsaved';
+import { choiceLabel } from '../../../lib/choice-label';
 import { useWriteIntent } from '../../../hooks/useWriteIntent';
 import PublicationHistory from '../../../components/ui/publication-history';
 import { notify } from '../../../lib/notifications';
@@ -132,18 +134,11 @@ export default function ClientProfilePage({ header, tab }: { header?: Awaited<Re
   const members = useServerPage(undefined, { org }, profileMembers, !!org && isTaskModalOpen);
   const dbMembers = members.data?.members;
   const [taskTitle, setTaskTitle] = useState('');
-  const [taskResp, setTaskResp] = useState(isDatabaseMode ? (dbMembers?.[0]?.name || '') : 'Ana Silva');
+  const [taskResp, setTaskResp] = useState(isDatabaseMode ? '' : 'Ana Silva');
   const [taskPriority, setTaskPriority] = useState<TaskPriority>('medium');
   const [taskDueDate, setTaskDueDate] = useState('');
   const [taskDesc, setTaskDesc] = useState('');
 
-  // Update taskResp default once dbMembers load
-  React.useEffect(() => {
-    if (isDatabaseMode && dbMembers && dbMembers.length > 0) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setTaskResp(dbMembers[0].name);
-    }
-  }, [isDatabaseMode, dbMembers]);
 
   // Publication comment states
   const [pubComment, setPubComment] = useState<Record<string, string>>({});
@@ -158,6 +153,9 @@ export default function ClientProfilePage({ header, tab }: { header?: Awaited<Re
       });
     }
   }, [onboarding]);
+
+  const [taskDirty, setTaskDirty] = useState(false);
+  useUnsaved(isTaskModalOpen && taskDirty || Object.values(pubComment).some(Boolean));
 
   if (!mounted || (isDatabaseMode && isLoadingDb && !dbClient)) {
     return (
@@ -229,7 +227,11 @@ export default function ClientProfilePage({ header, tab }: { header?: Awaited<Re
   };
 
   const closeNewTask = () => {
-    if (isLoadingDb || ((taskTitle.trim() || taskDesc.trim()) && !window.confirm('Descartar a tarefa ainda não salva?'))) return;
+    if (isLoadingDb || ((taskDirty || taskTitle.trim() || taskDesc.trim()) && !window.confirm('Descartar a tarefa ainda não salva?'))) return;
+    setTaskDirty(false);
+    setTaskDueDate('');
+    setTaskPriority('medium');
+    setTaskResp(isDatabaseMode ? '' : 'Ana Silva');
     setTaskTitle('');
     setTaskDesc('');
     setIsTaskModalOpen(false);
@@ -308,7 +310,7 @@ export default function ClientProfilePage({ header, tab }: { header?: Awaited<Re
 
   const teamOptions = isDatabaseMode
     ? (dbMembers && dbMembers.length > 0
-        ? dbMembers.map(m => ({ value: m.name, label: m.name }))
+        ? [{ value: '', label: 'Sem responsável' }, ...dbMembers.map(m => ({ value: 'id:' + m.id, label: choiceLabel(m.name, m.id) }))]
         : [{ value: '', label: 'Nenhum usuário encontrado nesta empresa' }])
     : teamMembers.map(m => ({ value: m.name, label: m.name }));
   const priorityOptions = [
@@ -338,7 +340,7 @@ export default function ClientProfilePage({ header, tab }: { header?: Awaited<Re
           </div>
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-3">
-              <h2 className="text-xl font-bold text-foreground leading-tight">{client.companyName}</h2>
+              <h2 className="text-xl font-bold text-foreground leading-tight">{choiceLabel(client.companyName, client.id)}</h2>
               <StatusBadge type="client" status={client.commercialStatus} />
             </div>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
@@ -350,7 +352,7 @@ export default function ClientProfilePage({ header, tab }: { header?: Awaited<Re
         </div>
 
         <div className="flex flex-col items-start md:items-end gap-1.5 text-xs text-muted-foreground shrink-0 border-t border-border/20 pt-4 md:border-t-0 md:pt-0">
-          <span>Responsável operacional · <strong className="text-foreground">{client.responsibleUser || 'Sem responsável'}</strong></span>
+          <span>Responsável operacional · <strong className="text-foreground">{choiceLabel(client.responsibleUser, client.responsibleUserId) || 'Sem responsável'}</strong></span>
           <span>Criado em: <strong>{new Date(client.createdAt).toLocaleDateString('pt-BR')}</strong></span>
           {isDatabaseMode && dbFeatures.publications && canManagePortal && canSharePublications && client.commercialStatus !== 'archived' && <ClientPortalControl key={clientId}
             workspaceId={client.organizationId} clientId={clientId} initialExpiry={portalExpiry} />}
@@ -1064,7 +1066,7 @@ export default function ClientProfilePage({ header, tab }: { header?: Awaited<Re
                 <CardTitle>Tarefas do Cliente</CardTitle>
                 <CardDescription>Fluxo de tarefas criadas pela equipe ou geradas automaticamente.</CardDescription>
               </div>
-              <Button size="sm" disabled={!canWriteTasks} onClick={() => { intent.reset(); setIsTaskModalOpen(true); }} className="flex items-center gap-1 h-9">
+              <Button size="sm" disabled={!canWriteTasks} onClick={() => { intent.reset(); setTaskDirty(false); setTaskResp(isDatabaseMode ? '' : 'Ana Silva'); setIsTaskModalOpen(true); }} className="flex items-center gap-1 h-9">
                 <Plus className="h-4 w-4" /> Nova Tarefa
               </Button>
             </CardHeader>
@@ -1075,7 +1077,7 @@ export default function ClientProfilePage({ header, tab }: { header?: Awaited<Re
                     title="Nenhuma tarefa vinculada"
                     description="Não existem tarefas registradas para este cliente."
                     actionLabel="Criar Tarefa"
-                    onAction={() => { intent.reset(); setIsTaskModalOpen(true); }}
+                    onAction={() => { intent.reset(); setTaskDirty(false); setTaskResp(isDatabaseMode ? '' : 'Ana Silva'); setIsTaskModalOpen(true); }}
                   />
                 </div>
               ) : (
@@ -1223,7 +1225,8 @@ export default function ClientProfilePage({ header, tab }: { header?: Awaited<Re
         title="Cadastrar Tarefa Operacional"
         description="Associe uma nova tarefa para a equipe executar para este cliente."
       >
-        <form onSubmit={handleCreateTask} className="space-y-4 pt-2">
+        <form onChangeCapture={() => setTaskDirty(true)} onSubmit={handleCreateTask}>
+          <fieldset disabled={isLoadingDb} className="min-w-0 space-y-4 pt-2">
           {members.controls}
             {!isDatabaseMode && !checkLimit('tasks') && (
             <div className="p-3 bg-danger/10 border border-danger/20 text-danger text-xs font-semibold rounded-lg">
@@ -1249,7 +1252,7 @@ export default function ClientProfilePage({ header, tab }: { header?: Awaited<Re
             <DatePicker
               label="Data Limite (Prazo)"
               value={taskDueDate}
-              onChange={(e) => setTaskDueDate(e.target.value)}
+              onChange={(e) => { setTaskDirty(true); setTaskDueDate(e.target.value); }}
               required
             />
           </div>
@@ -1276,6 +1279,7 @@ export default function ClientProfilePage({ header, tab }: { header?: Awaited<Re
               Criar Tarefa
             </Button>
           </div>
+          </fieldset>
         </form>
       </Modal>
 

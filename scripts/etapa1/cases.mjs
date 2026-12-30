@@ -378,6 +378,115 @@ export async function run({ admin, left, right, memory, report }) {
   else await concurrent();
   await stageTwo({ admin, left, right, post, test, memory, report });
   await performanceCases({ admin, left, test });
+
+  await test('B08 revisão, agência, canais, falha de peça e histórico', async () => {
+    const channels = ['instagram','linkedin','facebook'];
+    const row = await publish('review-four', { channels, postType:'carousel', images:[image,''], revision:4 });
+    const view = await guest.pub.readPublicApproval(row.approvalToken);
+    assert.equal(view.agencyName,'QA A');
+    assert.equal(view.revision,4);
+    assert.deepEqual(view.channels,channels);
+    assert(!('responsibleUserId' in view));
+    denied(await approve(row));
+    denied(await decide(row));
+    ok(await adjust(row));
+    assert.equal((await history(row.id)).length,1);
+  });
+  await test('B11 edição obsoleta, recuperação sem sobrescrever o título', async () => {
+    const original = await task('recovery-four');
+    ok(await write(a,original,{ title:'Mais recente' }));
+    const draft = { description:'Meu texto' };
+    assert((await write(b,original,draft)).conflict);
+    ok(await write(b,await getTask(original.id),draft));
+    assert.equal((await getTask(original.id)).title,'Mais recente');
+    assert.equal((await getTask(original.id)).description,draft.description);
+  });
+  await test('B13 legado ativo e arquivado, vínculo anterior, homônimos e empresas', async () => {
+    const clients = await admin.client.findMany({where:{id:{in:['old-ca','old-cb']}},orderBy:{id:'asc'}});
+    assert.deepEqual(clients.map(c=>c.responsibleUserId),['ra','rb']);
+    const rows = await admin.publication.findMany({where:{id:{startsWith:'prior-'}}});
+    assert.equal(rows.length,39);
+    for (const row of rows) {
+      assert.equal(row.responsibleUserId,row.responsibleUser==='Rosa'?'ra':null);
+      assert.equal(row.revision,1);
+      assert.equal(row.approvalToken,'prior-token-'+row.id.slice(6));
+      assert.equal(row.updatedAt.toISOString(),'2024-01-01T00:00:00.000Z');
+    }
+  });
+  await test('B13 filtros por ID e nome legado, paginação e planner sem mistura', async () => {
+    const org='legacy-a', day='2032-01-05';
+    await admin.organization.update({where:{id:org},data:{planId:'pro'}});
+    await admin.session.create({data:{id:'ra',userId:'ra',token:'fixture-ra',activeOrganizationId:org,expiresAt:new Date(Date.now()+3600000)}});
+    const actor=actions(left,'ra');
+    const page=(person,status='all',n=1)=>actor.pub.publicationPage({org,filters:{person,status,search:'Anterior'},focused:''},n);
+    const active=await page('id:ra');
+    assert.equal(active.total,3);
+    assert.equal(active.counts.archived,30);
+    const all=[...active.rows,...(await page('id:ra','archived')).rows,...(await page('id:ra','archived',2)).rows];
+    assert.equal(new Set(all.map(row=>row.id)).size,33);
+    assert.equal((await page('Rosa','archived')).total,30);
+    assert.equal((await page('id:rb')).total,0);
+    assert.equal((await page('id:ra1')).total,0);
+    assert(!active.legacy.some(o=>o.label==='Somente B'));
+    const legacy=active.legacy.find(o=>o.label==='Dani').value;
+    assert.equal((await page(legacy)).rows[0].id,'prior-1');
+    assert.equal((await page(legacy,'archived')).rows[0].id,'prior-6');
+    assert.equal((await page('Dani')).total,1);
+    assert.equal((await page('legacy:'+'0'.repeat(64))).total,0);
+    const planner=actor.load('app/tarefas/planner-actions');
+    const agenda=responsible=>planner.plannerPage({org,today:day,selectedDate:day,period:'week',scope:'day',
+      kind:'publication',search:'Anterior',client:'all',responsible,showDone:true},1);
+    assert.equal((await agenda('id:ra')).total,3);
+    assert.equal((await agenda('id:ra2')).total,0);
+    assert.equal((await agenda(legacy)).total,1);
+    await admin.publication.update({where:{id:'prior-1'},data:{responsibleUserId:'ra2'}});
+    assert.equal((await page(legacy)).total,0);
+    assert.equal((await page('id:ra2')).total,1);
+    assert.equal((await page('id:ra1')).total,0);
+    assert.equal((await agenda('id:ra2')).total,1);
+  });
+  await test('B13 vínculos por ID, filtro, homônimos e empresa externa', async () => {
+    await admin.user.update({where:{id:'bravo'},data:{name:'alpha'}});
+    const client = { companyName:'QA A', name:'Contato', commercialStatus:'active', responsibleUser:'id:bravo' };
+    ok(await a.clients.updateClient('neighbor',client,'A'));
+    assert.equal((await admin.client.findUnique({where:{id:'neighbor'}})).responsibleUserId,'bravo');
+    const row = await publish('assigned-four');
+    ok(await savePost(row,{responsibleUser:'id:bravo'}));
+    assert.equal((await getPost(row.id)).responsibleUserId,'bravo');
+    const filters = { search:'', person:'id:bravo', status:'all' };
+    const pubPage = await a.pub.publicationPage({org:'A',filters,focused:row.id},1);
+    assert.equal(pubPage.rows[0].responsibleUserId,'bravo');
+    ok(await write(a,await task('assigned-task'),{responsibleUser:'id:bravo'}));
+    const tasks = await a.tasks.taskPage({org:'A',filters,calendar:''},1);
+    assert(tasks.rows.some(t=>t.id==='assigned-task' && t.responsibleUserId==='bravo'));
+    assert(tasks.stats.some(t=>t.id==='bravo') && tasks.stats.some(t=>t.id==='alpha'));
+    await assert.rejects(admin.client.update({where:{id:'clientB'},data:{responsibleUserId:'bravo'}}), {code:'P2003'});
+    denied(await a.clients.updateClient('neighbor',{...client,responsibleUser:'id:portal'},'A'));
+    await admin.user.update({where:{id:'bravo'},data:{name:'bravo'}});
+  });
+  await test('B14 capacidade independe do filtro e bloqueia criação', async () => {
+    const page = await a.clients.clientPage({org:'A',filters:{search:'sem-resultado-400',person:'all',status:'all'}},1);
+    assert.equal(page.total,0);
+    assert.equal(page.used,await admin.client.count({where:{organizationId:'A',status:{not:'archived'}}}));
+    assert.equal(page.limit,30);
+    denied(await a.clients.createClient({ name:'Teste', companyName:'Sem vaga', commercialStatus:'active' },'A',randomUUID()));
+  });
+  await test('B14 personalização, isolamento, modelo intacto e reenvio único', async () => {
+    const steps = [{ title:'Início', description:'Original', assignedUserId:'alpha', priority:'high', offset:2 }];
+    const models = a.load('app/tarefas/modelos/actions');
+    assert.equal((await models.getClientOnboardingModels('A','clientA')).data.configured,true);
+    assert.equal((await models.getClientOnboardingModels('A','neighbor')).data.configured,false);
+    const model = await admin.taskTemplate.create({data:{ organizationId:'A', serviceId:'social', name:'Plano', steps }});
+    const preview = (await models.getClientOnboardingModels('A','clientA')).data;
+    const input = {workspaceId:'A', clientId:'clientA', templateId:model.id, date:'2030-01-01', revision:preview.models[0].revision};
+    const change = { assignedUserId:'bravo', description:'Só aqui', offset:7, title:'Ignorar' };
+    assert.equal((await models.generateClientOnboarding({...input,overrides:[{...change,assignedUserId:'portal'}]})).ok,false);
+    const generate = () => models.generateClientOnboarding({...input,overrides:[change]});
+    assert.equal((await generate()).data.repeated,false);
+    assert.equal((await generate()).data.repeated,true);
+    assert.equal(await admin.task.count({where:{...scope,title:'Início',description:change.description,assignedUserId:'bravo',dueDate:new Date('2030-01-08')}}),1);
+    assert.deepEqual((await admin.taskTemplate.findUnique({where:{id:model.id}})).steps,steps);
+  });
   assert.equal(failures, 0);
   async function concurrent() {
     const pending = 'publication.updateMany';

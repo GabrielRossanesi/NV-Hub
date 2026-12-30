@@ -1,3 +1,4 @@
+import { choiceLabel } from '../../../../lib/choice-label';
 import { notFound } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
 import Link from 'next/link';
@@ -56,9 +57,9 @@ export default async function LeadDetailPage({ params, searchParams }: {
             ].filter(([, value]) => value).map(([label, value]) => <div key={label} className="min-w-0"><dt className="text-caption text-foreground-muted">{label}</dt><dd className="break-words font-medium">{value}</dd></div>)}
           </dl>
         </section>
-        <LeadEditor key={lead.version} workspaceId={organizationId} leadId={id} version={lead.version} canWrite={canWrite}
+        <LeadEditor key={JSON.stringify([organizationId, id, lead.version])} workspaceId={organizationId} leadId={id} version={lead.version} canWrite={canWrite}
           initial={{ status: lead.status as LeadStage, assignedUserId: lead.assignedUserId ?? '', nextAction: lead.nextAction ?? '', nextActionDate: lead.nextActionDate ? taskDay(lead.nextActionDate) : '' }}
-          assignedName={lead.assignedUser?.name ?? ''} members={members.map(member => ({ value: member.userId, label: member.user.name }))} />
+          assignedName={lead.assignedUser?.name ?? ''} members={members.map(member => ({ value: member.userId, label: choiceLabel(member.user.name, member.userId) }))} />
       </div>
       <section aria-labelledby="lead-history-title" className="min-w-0 self-start rounded-lg border border-border bg-surface">
         <h2 id="lead-history-title" className="border-b border-border px-5 py-4 text-section-title font-semibold">Histórico de atendimento</h2>

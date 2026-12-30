@@ -30,7 +30,7 @@ function CreativeSource({ src, fallback, alt = 'Criativo da publicação', prior
   </div>;
   if (isPublicationVideo(url)) return play
     // The publication caption remains available alongside the original video.
-    ? <video src={url} onLoadedMetadata={ready} controls preload="metadata" aria-label={alt} onError={fail} className="h-full max-h-full w-full object-contain" />
+    ? <video src={url} onLoadedData={ready} controls preload={onReady ? 'auto' : 'metadata'} playsInline aria-label={alt} onError={fail} className="h-full max-h-full w-full object-contain" />
     : <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-foreground-secondary">
       <Play className="size-6" aria-hidden="true" /><span className="text-xs">Vídeo</span>
     </div>;

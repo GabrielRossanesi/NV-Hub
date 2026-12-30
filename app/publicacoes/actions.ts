@@ -1,5 +1,6 @@
 'use server';
 
+import { publicationResponsibles, publicationResponsibleFilter } from '../../lib/publication-responsibles';
 import { literal, newest, pageScope, windowFor } from '../../lib/page-query';
 import { approvalStatuses, type ViewFilters, viewFilters } from '../../lib/workspace-views';
 import { claimIntent } from '../../lib/write-intent';
@@ -43,7 +44,7 @@ const PUBLIC_APPROVAL_SELECT = {
   channels: true,
   archivedAt: true,
   createdAt: true,
-  organization: { select: { isActive: true, archivedAt: true, planId: true, features: { select: { publications: true } } } },
+  organization: { select: { name: true, isActive: true, archivedAt: true, planId: true, features: { select: { publications: true } } } },
 } as const;
 
 type PublicApprovalRow = Pick<
@@ -51,7 +52,7 @@ type PublicApprovalRow = Pick<
   'id' | 'revision' | 'companyName' | 'caption' | 'scheduledDate' | 'status' | 'approvalToken'
   | 'clientComments' | 'platform' | 'postType' | 'images' | 'imageUrl' | 'channels'
   | 'archivedAt' | 'createdAt'
-> & { creatives?: { position: number }[] };
+> & { organization?: { name: string }; creatives?: { position: number }[] };
 
 function parseJsonStringArray(value: PrismaPublication['images']): string[] {
   if (!value) return [];
@@ -82,6 +83,7 @@ function mapRowToPublicApproval(dbPub: PublicApprovalRow): PublicApprovalPublica
 
   return {
     id: dbPub.id,
+    agencyName: dbPub.organization?.name,
     revision: dbPub.revision,
     companyName: dbPub.companyName || '',
     caption: dbPub.caption || '',
@@ -162,6 +164,7 @@ function mapDbPubToPub(dbPub: Parameters<typeof mapPublicationCreatives>[0] & Pr
       : dbPub.status === 'approved' ? 'approved' : (dbPub.status === 'changes_requested' ? 'changes_requested' : 'active'),
     approvalLinkExpiresAt: expiresAt,
     clientComments: dbPub.clientComments || undefined,
+    responsibleUserId: dbPub.responsibleUserId || undefined,
     responsibleUser: dbPub.responsibleUser || '',
     platform: (dbPub.platform || 'instagram') as Publication['platform'],
     imageSource: (dbPub.imageSource || 'external_url') as 'upload' | 'external_url',
@@ -181,10 +184,11 @@ export async function publicationPage(query: { org: string; filters: ViewFilters
   const canShare = writableFeatures?.includes('publications') === true;
   const { search, status, person } = viewFilters('publications', query.filters);
   const term = { contains: literal(search), mode: 'insensitive' as const };
-  const where = { organizationId: org, ...(focused && typeof focused === 'string' ? { id: focused } : {}),
-    ...(person !== 'all' && { responsibleUser: person }),
-    ...(search && { OR: [{ companyName: term }, { clientName: term }, { caption: term }] }) };
   return prisma.$transaction(async tx => {
+    const legacy = await publicationResponsibles(tx, org, true);
+    const where = { organizationId: org, ...(focused && typeof focused === 'string' ? { id: focused } : {}),
+      ...publicationResponsibleFilter(person, legacy),
+      ...(search && { OR: [{ companyName: term }, { clientName: term }, { caption: term }] }) };
     const groups = await tx.publication.groupBy({ by: ['status'], where: { ...where, archivedAt: null }, _count: true });
     const counts: Record<string, number> = { all: 0, awaiting_approval: 0, archived: 0 };
     for (const group of groups) {
@@ -198,7 +202,7 @@ export async function publicationPage(query: { org: string; filters: ViewFilters
       : { archivedAt: null, status: status === 'all' ? { not: 'archived' } : status === 'awaiting_approval' ? { in: approvalStatuses } : status };
     const rows = await tx.publication.findMany({ where: { AND: [where, state] }, skip: info.skip, take: info.take,
       orderBy: [...newest()], include: { creatives: { select: publicationCreativeSelect } } });
-    return { ...info, counts, rows: rows.map(row => mapDbPubToPub(row, canShare)) };
+    return { ...info, counts, legacy, rows: rows.map(row => mapDbPubToPub(row, canShare)) };
   }, { isolationLevel: 'RepeatableRead' });
 }
 
@@ -345,7 +349,7 @@ export async function createRealPublication(data: PublicationMutation, expectedO
           scheduledDate: data.scheduledDate,
           status: 'pending_approval',
           approvalToken: token,
-          responsibleUser: responsible?.name || '',
+          responsibleUser: responsible?.name || '', responsibleUserId: responsible?.id ?? null,
           platform: firstPlatform,
           channels: finalChannels,
           imageSource: data.imageSource || 'external_url',
@@ -661,7 +665,7 @@ export async function updatePublicationAction(
 
     const updatedDbPub = await writeInContext({ session, expectedOrg, membership, clientId: data.clientId }, async tx => {
       const canonicalClient = await requireClientRelation(activeOrgId, data.clientId, tx);
-      const responsible = await resolveResponsible(activeOrgId, data.responsibleUser, tx);
+      const responsible = data.responsibleUser === 'keep' ? undefined : await resolveResponsible(activeOrgId, data.responsibleUser, tx);
       const owner = { organizationId: activeOrgId, userId: membership.userId };
       const resolved = data.creativeInputs !== undefined ? await resolveCreativeInputs(tx, owner, data.creativeInputs, dbPub, data.postType) : null;
       const submitted = {
@@ -677,7 +681,7 @@ export async function updatePublicationAction(
         data: {
           ...submitted,
           clientName: canonicalClient.contactName || '',
-          responsibleUser: responsible?.name || '',
+          ...(responsible !== undefined && { responsibleUser: responsible?.name || '', responsibleUserId: responsible?.id ?? null }),
           updatedAt: new Date(Math.max(Date.now(), dbPub.updatedAt.getTime() + 1)),
           ...(changed ? {
             approvalToken: dbPub.approvalToken.startsWith('revoked_') ? dbPub.approvalToken : generateShortToken(),

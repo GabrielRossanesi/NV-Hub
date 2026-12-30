@@ -1,3 +1,4 @@
+import { choiceLabel } from '../../../lib/choice-label';
 import ModuleUnavailable from '../../../components/module-unavailable';
 import prisma from '../../../lib/prisma';
 import { operationalToday, parseTemplate, taskDay, type TaskFrequency } from '../../../lib/task-template-plan';
@@ -36,8 +37,8 @@ export default async function TaskModelsPage() {
 
   return <TaskModels key={organizationId} workspaceId={organizationId} canWrite={!!context.writableFeatures?.includes('tasks')}
     canSchedule={!context.supportMode && !!context.writableFeatures?.includes('tasks')} schedulerEnabled={isTaskSchedulerEnabled()}
-    today={taskDay(operationalToday())} clients={clients.map(client => ({ value: client.id, label: client.companyName }))}
-    members={members.map(member => ({ value: member.userId, label: member.user.name }))}
+    today={taskDay(operationalToday())} clients={clients.map(client => ({ value: client.id, label: choiceLabel(client.companyName, client.id) }))}
+    members={members.map(member => ({ value: member.userId, label: choiceLabel(member.user.name, member.userId) }))}
     services={services?.map(service => ({ value: service.id, label: service.name, active: !service.archivedAt })) ?? null}
     models={models.map(model => ({ id: model.id, serviceId: context.features.clients ? model.serviceId : null, ...parseTemplate(model), schedules: model.schedules.map(schedule => ({
       ...schedule,

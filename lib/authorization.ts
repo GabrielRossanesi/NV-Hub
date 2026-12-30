@@ -17,11 +17,14 @@ export async function requireTenantFeature(organizationId: string, feature: Oper
 // Inside a transaction, pass its client so the lookup uses the reserved connection.
 export async function resolveResponsible(organizationId: string, value?: string, db: Pick<Prisma.TransactionClient, 'member'> = prisma) {
   if (!value) return null;
+  if (typeof value !== 'string') throw new Error('Responsável inválido.');
+  const explicit = value.startsWith('id:');
+  const target = explicit ? value.slice(3) : value;
   const members = await db.member.findMany({
-    where: { organizationId, disabledAt: null, user: { disabledAt: null }, OR: [{ userId: value }, { user: { name: value } }] },
+    where: { organizationId, disabledAt: null, user: { disabledAt: null }, OR: explicit ? [{ userId: target }] : [{ userId: value }, { user: { name: value } }] },
     select: { userId: true, user: { select: { name: true } } },
   });
-  if (members.length !== 1) throw new Error('Responsável inválido ou ambíguo nesta organização.');
+  if (members.length !== 1 || (explicit && members[0].userId !== target)) throw new Error('Responsável inválido ou ambíguo nesta organização.');
   return { id: members[0].userId, name: members[0].user.name };
 }
 

@@ -6,6 +6,7 @@ import { viewFilters, type ViewFilters } from '../../lib/workspace-views';
 import { claimIntent } from '../../lib/write-intent';
 import { tenantAuditAction, requireTenantFeature, resolveResponsible } from '../../lib/authorization';
 import { logServerError, actionError } from '../../lib/action-errors';
+import { clientLimits } from '../../lib/organization-policy';
 import { enforceClientLimit } from '../../lib/client-limit';
 import prisma from '../../lib/prisma';
 import { writeInContext, expectedCompany } from '../../lib/write-context';
@@ -31,6 +32,7 @@ function mapDbClientToClient(dbClient: {
   status: string;
   notes: string | null;
   responsibleUser: string | null;
+  responsibleUserId?: string | null;
   createdAt: Date;
 }): Client {
   return {
@@ -41,6 +43,7 @@ function mapDbClientToClient(dbClient: {
     cnpj: dbClient.document || '',
     phone: dbClient.phone || '',
     email: dbClient.email || '',
+    responsibleUserId: dbClient.responsibleUserId || undefined,
     responsibleUser: dbClient.responsibleUser || '',
     commercialStatus: dbClient.status as ClientStatus,
     notes: dbClient.notes || '',
@@ -78,7 +81,7 @@ export async function getClients(includeArchived = false): Promise<Client[]> {
           phone: true,
           status: true,
           notes: true,
-          responsibleUser: true,
+          responsibleUser: true, responsibleUserId: true,
           createdAt: true,
         },
         orderBy: {
@@ -133,6 +136,7 @@ export async function createClient(data: {
       const receipt = await claimIntent(tx, activeOrgId, executorId, 'client', intent, data);
       if (receipt.replay) return tx.client.findFirstOrThrow({ where: { id: receipt.resultId, organizationId: activeOrgId } });
       if (data.commercialStatus !== 'archived') await enforceClientLimit(tx, activeOrgId);
+      const responsible = await resolveResponsible(activeOrgId, data.responsibleUser, tx);
       const record = await tx.client.create({
         data: {
           id: receipt.resultId,
@@ -146,7 +150,7 @@ export async function createClient(data: {
           status: data.commercialStatus,
           archivedAt: data.commercialStatus === 'archived' ? new Date() : null,
           notes: data.notes || null,
-          responsibleUser: (await resolveResponsible(activeOrgId, data.responsibleUser, tx))?.name || null,
+          ...(responsible !== undefined && { responsibleUser: responsible?.name || null, responsibleUserId: responsible?.id ?? null }),
         },
       });
 
@@ -220,6 +224,7 @@ export async function updateClient(
 
     const dbClient = await writeInContext({ session, expectedOrg, membership }, async tx => {
       if (existingClient.status === 'archived' && data.commercialStatus !== 'archived') await enforceClientLimit(tx, activeOrgId);
+      const responsible = data.responsibleUser === 'keep' ? undefined : await resolveResponsible(activeOrgId, data.responsibleUser, tx);
       const record = await tx.client.update({
         where: { id, organizationId: activeOrgId },
         data: {
@@ -232,7 +237,7 @@ export async function updateClient(
           status: data.commercialStatus,
           archivedAt: data.commercialStatus === 'archived' ? new Date() : null,
           notes: data.notes || null,
-          responsibleUser: (await resolveResponsible(activeOrgId, data.responsibleUser, tx))?.name || null,
+          ...(responsible !== undefined && { responsibleUser: responsible?.name || null, responsibleUserId: responsible?.id ?? null }),
         },
       });
 
@@ -445,7 +450,7 @@ export async function clientChoices({ org, search, selected }: { org: string; se
 
 export async function clientPage(query: { org: string; filters: ViewFilters }, requested: number) {
   const { org } = query;
-  await pageScope(org, 'clients');
+  const { organization } = await pageScope(org, 'clients');
   const { search, status } = viewFilters('clients', query.filters);
   const pattern = '%' + literal(search) + '%';
   const digits = /^[\d.\-/\s]+$/.test(search) ? search.replace(/\D/g, '') : '';
@@ -466,9 +471,10 @@ export async function clientPage(query: { org: string; filters: ViewFilters }, r
     const info = windowFor(counts[status] ?? 0, requested);
     const rows = await tx.$queryRaw<Parameters<typeof mapDbClientToClient>[0][]>`
       SELECT id, "organizationId", "companyName", document, "documentType", "contactName", email, phone,
-        status, notes, "responsibleUser", "createdAt" FROM client WHERE ${match} AND ${condition}
+        status, notes, "responsibleUser", "responsibleUserId", "createdAt" FROM client WHERE ${match} AND ${condition}
       ORDER BY "createdAt" DESC, id DESC LIMIT ${info.take} OFFSET ${info.skip}`;
-    return { ...info, rows: rows.map(mapDbClientToClient), counts };
+    const used = search ? await tx.client.count({ where: { organizationId: org, status: { not: 'archived' } } }) : counts.all;
+    return { ...info, rows: rows.map(mapDbClientToClient), counts, used, limit: clientLimits[organization.planId] ?? clientLimits.starter };
   }, { isolationLevel: 'RepeatableRead' });
   return { ...result, signals: await getClientSignals(org, result.rows.map(row => row.id)) };
 }
@@ -539,7 +545,7 @@ export async function profileHeader(key: ProfileKey) {
   const [client, summary] = await Promise.all([
     prisma.client.findFirstOrThrow({ where: { id: clientId, organizationId: org, archivedAt: null },
       select: { id: true, organizationId: true, companyName: true, document: true, documentType: true, contactName: true,
-        email: true, phone: true, status: true, notes: true, responsibleUser: true, createdAt: true, portalExpiresAt: true } }),
+        email: true, phone: true, status: true, notes: true, responsibleUser: true, responsibleUserId: true, createdAt: true, portalExpiresAt: true } }),
     profileSummary(key),
   ]);
   return { client: mapDbClientToClient(client), summary, tasks: features.tasks, publications: features.publications,

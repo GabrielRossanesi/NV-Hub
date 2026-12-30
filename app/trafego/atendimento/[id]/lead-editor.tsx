@@ -1,5 +1,7 @@
 'use client';
 
+import { useUnsaved } from '../../../../hooks/useUnsaved';
+
 import { useRef, useState, type FormEvent } from 'react';
 import Button from '../../../../components/ui/button';
 import DatePicker from '../../../../components/ui/date-picker';
@@ -33,6 +35,7 @@ export default function LeadEditor({ workspaceId, leadId, version, canWrite, ini
   const unavailableId = values.assignedUserId && !members.some(member => member.value === values.assignedUserId);
   const disabled = !mounted || !!busy;
 
+  useUnsaved(!!note.trim() || JSON.stringify(values) !== JSON.stringify(initial));
   function edit(value: Partial<Initial>) { setValues(previous => ({ ...previous, ...value })); }
 
   async function run(change: LeadChange) {
@@ -50,14 +53,18 @@ export default function LeadEditor({ workspaceId, leadId, version, canWrite, ini
     finally { locked.current = false; setBusy(null); }
   }
 
+  function allowDiscard(other: boolean) {
+    return !other || window.confirm('Salvar e descartar as alterações ainda não enviadas no outro formulário?');
+  }
+
   function update(event: FormEvent) {
     event.preventDefault(); setCheckedUpdate(true); setError(null);
-    if (!incomplete && !unavailableId) void run({ kind: 'update', input: { ...values, requestId: '', version } });
+    if (!incomplete && !unavailableId && allowDiscard(!!note.trim())) void run({ kind: 'update', input: { ...values, requestId: '', version } });
   }
 
   function contact(event: FormEvent) {
     event.preventDefault(); setCheckedContact(true); setError(null);
-    if (note.trim()) void run({ kind: 'contact', input: { version, requestId: '', channel, detail: note } });
+    if (note.trim() && allowDiscard(JSON.stringify(values) !== JSON.stringify(initial))) void run({ kind: 'contact', input: { version, requestId: '', channel, detail: note } });
   }
 
   if (!canWrite) return <section className={section}>

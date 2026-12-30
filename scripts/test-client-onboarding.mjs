@@ -38,6 +38,7 @@ function matchesTemplate(where) {
 }
 
 const db = {
+  clientService: { findFirst: async () => linked ? { serviceId: 's1' } : null },
   taskTemplate: {
     findMany: async ({ where }) => matchesTemplate(where) ? [template] : [],
     findFirst: async ({ where }) => matchesTemplate(where) ? template : null,
@@ -143,6 +144,8 @@ template.name = 'Alterado';
 assert.match((await generate()).error, /O modelo mudou/);
 template.name = 'Início';
 assert.equal((await generate({ date: '2026-02-30' })).ok, false);
+assert.equal((await generate({ overrides: [] })).ok, false);
+assert.equal((await generate({ overrides: [{ ...steps[0], offset: -1 }] })).ok, false);
 memberAvailable = false;
 assert.equal((await read()).data.models[0].steps[0].unavailable, true);
 assert.match((await generate()).error, /responsável indisponível/);

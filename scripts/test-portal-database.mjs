@@ -105,6 +105,7 @@ try {
     if (!locator) throw new Error('Defina o caminho temporário em NVHUB_PORTAL_TEST_LOCATOR.');
     const { writeFile } = await import('node:fs/promises');
     await mkdir(resolve(locator, '..'), { recursive: true });
+    await prisma.$disconnect();
     await writeFile(locator, databaseUrl, { flag: 'wx' });
     console.log('Disposable portal database ready for local UI verification.');
     await new Promise(resolveSignal => { process.once('SIGINT', resolveSignal); process.once('SIGTERM', resolveSignal); });
