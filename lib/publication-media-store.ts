@@ -106,7 +106,7 @@ export async function resolveCreativeInputs(tx: Prisma.TransactionClient, owner:
     }
     return browserPublicationUrl(input.url);
   });
-  return { images, links, draftIds, oldHashes: olderLinks.map(link => link.assetHash) };
+  return { images, links, draftIds, olderLinks, oldHashes: olderLinks.map(link => link.assetHash) };
 }
 
 export async function saveCreativeInputs(tx: Prisma.TransactionClient, owner: { organizationId: string; userId: string },

@@ -90,6 +90,25 @@ jobs:
             -v "$RUNNER_TEMP/etapa1:/work:ro" -w /work \
             -v "nvhub_socket_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}:/var/run/postgresql:ro" \
             node:24-bookworm node scripts/etapa1/runner.mjs --native | tee -a "$RUNNER_TEMP/etapa1-results"
+          test "$(grep -c '^OK B0' "$RUNNER_TEMP/etapa1-results")" = 47
+          test "$(grep -c '^OK barreira' "$RUNNER_TEMP/etapa1-results")" = 24
+
+      - name: Conferir dependências, tipos e build da candidata
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/etapa1"
+          git archive HEAD components hooks public proxy.ts tsconfig.json next.config.ts postcss.config.mjs | tar -x -C "$dir"
+          # Sem o socket do banco, arquivos de ambiente, tokens ou configurações de deploy.
+          docker run --rm --user "$(id -u):$(id -g)" -v "$dir:/work" -w /work \
+            -e HOME=/tmp -e CHECKPOINT_DISABLE=1 -e NEXT_TELEMETRY_DISABLED=1 \
+            -e PRISMA_GENERATE_SKIP_AUTOINSTALL=1 -e NEXT_PUBLIC_DATA_MODE=database \
+            -e DATABASE_URL=postgresql://fixture:fixture@127.0.0.1:1/nvhub_ci_ephemeral \
+            -e DIRECT_URL=postgresql://fixture:fixture@127.0.0.1:1/nvhub_ci_ephemeral \
+            -e BETTER_AUTH_URL=http://127.0.0.1:3000 -e NEXT_PUBLIC_APP_URL=http://127.0.0.1:3000 \
+            -e BETTER_AUTH_SECRET="$(openssl rand -hex 32)" \
+            node:24-bookworm sh -ec 'npm ls --depth=0 && node_modules/.bin/tsc --noEmit && npm run build'
+          echo 'OK dependências, TypeScript e build Linux' >> "$RUNNER_TEMP/etapa1-results"
 
       - name: Relatório da homologação
         if: always()

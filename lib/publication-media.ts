@@ -36,6 +36,33 @@ export type PublicationCreative = {
 export type PreparedPublicationCreative = PublicationCreative & { draftId: string };
 export type PublicationCreativeInput = { draftId: string } | { previousIndex: number } | { url: string };
 
+type ReviewContent = {
+  clientId?: string | null; companyName?: string | null; caption: string; scheduledDate: string;
+  postType?: string; platform?: string; channels?: unknown; images?: unknown; imageUrl?: string | null;
+};
+type AssetRef = { position: number; assetHash: string };
+
+// A referência estável de uma peça armazenada é o conteúdo, não o nome, rascunho ou URL de origem.
+export function changedPublicationContent(before: ReviewContent, after: ReviewContent,
+  previousAssets: AssetRef[] = [], nextAssets: AssetRef[] = []) {
+  function submitted(row: ReviewContent, assets: AssetRef[]) {
+    let channels = row.channels;
+    if (typeof channels === 'string') {
+      try { channels = JSON.parse(channels); } catch { channels = null; }
+    }
+    const platform = row.platform || 'instagram';
+    return JSON.stringify([
+      row.clientId, row.companyName || '', row.caption, row.scheduledDate, row.postType || 'single_image',
+      platform, Array.isArray(channels) && channels.length ? channels : [platform],
+      publicationSources({ images: row.images, imageUrl: row.imageUrl || null }).map((url, position) => {
+        const asset = assets.find(item => item.position === position);
+        return asset ? ['asset', asset.assetHash] : ['url', url];
+      }),
+    ]);
+  }
+  return submitted(before, previousAssets) !== submitted(after, nextAssets);
+}
+
 export const imageDataPattern = /^data:(image\/(?:png|jpeg|webp));base64,([a-z0-9+/=]+)$/i;
 
 export function isPublicationVideo(value: string) {

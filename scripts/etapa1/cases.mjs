@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { actions, backend, barrier, race } from './actions.mjs';
 
 async function fixtures(admin) {
@@ -52,6 +53,8 @@ export async function run({ admin, left, right, memory, report }) {
   const adjust = row => guest.pub.requestPublicationChangesByTokenAction(row.approvalToken, 'Corrigir', row.revision);
   const renew = row => b.pub.regeneratePublicationApprovalLinkAction(row.id, 'A', row.revision, row.updatedAt.toISOString());
   const edit = row => b.pub.updatePublicationAction(row.id, { ...post, caption: 'Atualizada', expectedVersion: row.updatedAt.toISOString() }, 'A');
+  const savePost = (row, changes = {}) => a.pub.updatePublicationAction(row.id,
+    { ...post, ...changes, expectedVersion: row.updatedAt.toISOString() }, 'A');
   const write = (actor, row, data) => actor.tasks.writeTask('A', { kind: 'update', id: row.id, version: row.version, data });
   const support = actions(left, 'support');
   const newTask = (title, actor = a, clientId) =>
@@ -107,10 +110,16 @@ export async function run({ admin, left, right, memory, report }) {
     ok(await adjust(row));
     ok(await renew(await getPost(row.id)));
     denied(await approve(row));
+    const renewed = await getPost(row.id);
+    assert.equal(renewed.status, 'changes_requested');
+    assert.equal(renewed.clientComments, 'Corrigir');
+    assert.equal(renewed.revision, row.revision);
+    denied(await decide(renewed));
+    ok(await edit(renewed));
     const next = await getPost(row.id);
     ok(await decide(next, 'comment', 'Comentário'));
     ok(await decide(next, 'changes_requested', 'Outro ajuste'));
-    ok(await edit(await getPost(row.id)));
+    ok(await savePost(await getPost(row.id), { caption: 'Segunda correção' }));
     ok(await a.pub.archivePublication(row.id, 'A'));
     ok(await a.pub.restorePublication(row.id, 'A'));
     assert.equal((await getPost(row.id)).revision, 4);
@@ -223,7 +232,7 @@ export async function run({ admin, left, right, memory, report }) {
       await admin.session.update({ where: { id: 'support' }, data: { supportOrganizationId: 'A' } });
     }
   });
-  await test('B01 comportamento vigente para troca de responsável interno', async () => {
+  await test('B01 troca de responsável preserva a aprovação', async () => {
     const row = await publish('administrative');
     ok(await approve(row));
     const approved = await getPost(row.id);
@@ -235,10 +244,118 @@ export async function run({ admin, left, right, memory, report }) {
       assert.deepEqual(after[field], approved[field], field);
     }
     assert.equal(after.responsibleUser, 'bravo');
-    assert.equal(after.revision, 2);
-    assert.equal(after.status, 'pending_approval');
-    assert.notEqual(after.approvalToken, approved.approvalToken);
+    assert.equal(after.revision, 1);
+    assert.equal(after.status, 'approved');
+    assert.equal(after.approvalToken, approved.approvalToken);
+    denied(await edit(approved));
     assert.equal((await history(row.id))[0].revision, 1);
+  });
+
+  await test('B01 salvar sem alterações e editar metadados', async () => {
+    const row = await publish('metadata', { channels: null });
+    ok(await decide(row, 'comment', 'Conferido'));
+    ok(await decide(row));
+    const original = await history(row.id);
+    for (const changes of [{}, { imageFileName: 'nome.webp', imageSize: 90 }]) {
+      ok(await savePost(await getPost(row.id), changes));
+      const updated = await getPost(row.id);
+      assert.equal(updated.status, 'approved');
+      assert.equal(updated.revision, 1);
+      assert.equal(updated.approvalToken, row.approvalToken);
+      assert.deepEqual(await history(row.id), original);
+    }
+  });
+  for (const channel of ['public', 'portal']) {
+    await test('B01 renovar link aprovado via ' + channel, async () => {
+      const row = await publish('rotate-' + channel);
+      ok(await (channel === 'portal' ? decide(row) : approve(row)));
+      const approved = await getPost(row.id);
+      const records = await history(row.id);
+      ok(await renew(approved));
+      const rotated = await getPost(row.id);
+      assert.equal(rotated.revision, approved.revision);
+      assert.equal(rotated.status, 'approved');
+      assert.notEqual(rotated.approvalToken, row.approvalToken);
+      assert.equal(await guest.pub.readPublicApproval(row.approvalToken), null);
+      assert.equal((await guest.pub.readPublicApproval(rotated.approvalToken)).status, 'approved');
+      denied(await approve(row));
+      denied(await adjust(rotated));
+      denied(await renew(approved));
+      assert.deepEqual(await history(row.id), records);
+      assert.equal((await events(row.id)).length, 2);
+    });
+  }
+  const replacement = 'https://example.invalid/new.webp';
+  for (const [field, changes] of Object.entries({
+    legenda: { caption: 'Revisada' }, data: { scheduledDate: '2027-01-02' },
+    canais: { channels: ['instagram', 'facebook'] }, plataforma: { platform: 'facebook' },
+    cliente: { clientId: 'neighbor' }, mídia: { imageUrl: replacement, images: [replacement] },
+    formato: { postType: 'carousel', images: [image, replacement] },
+  })) {
+    await test('B01 nova aprovação por mudança de ' + field, async () => {
+      const row = await publish('visible-' + field);
+      ok(await decide(row));
+      ok(await savePost(await getPost(row.id), changes));
+      const updated = await getPost(row.id);
+      assert.equal(updated.status, 'pending_approval');
+      assert.equal(updated.revision, 2);
+      assert.notEqual(updated.approvalToken, row.approvalToken);
+      denied(await approve(row));
+      denied(await decide(row));
+      if (field === 'cliente') {
+        denied(await decide(updated));
+        assert.deepEqual((await a.pub.getPublicationHistory(row.id, 'A', 0, 'neighbor')).rows, []);
+      }
+      ok(await approve(updated));
+      assert.deepEqual((await history(row.id)).map(r => r.revision).sort(), [1, 2]);
+    });
+  }
+  await test('B01 hashes de mídia, rascunho equivalente e ordem das peças', async () => {
+    const row = await publish('ordered', { images: ['', ''], imageUrl: '', postType: 'carousel' });
+    const hashes = [];
+    for (let position = 0; position < 3; position++) {
+      const content = Buffer.from([position + 1]);
+      const hash = createHash('sha256').update(content).digest('hex');
+      hashes.push(hash);
+      await admin.publicationAsset.create({ data: { organizationId: 'A', hash, content, bytes: 1, width: 1, height: 1 } });
+      if (position < 2) await admin.publicationMedia.create({ data: {
+        organizationId: 'A', publicationId: row.id, position, assetHash: hash, source: 'upload' } });
+    }
+    const draft = async assetHash => ({ draftId: (await admin.publicationMediaDraft.create({ data: {
+      organizationId: 'A', userId: 'alpha', source: 'upload', name: 'renomeada.webp', assetHash,
+      expiresAt: new Date(Date.now() + 60000) } })).id });
+    const previous = previousIndex => ({ previousIndex });
+    const replace = async creativeInputs => {
+      ok(await savePost(await getPost(row.id), { postType: 'carousel', creativeInputs }));
+      return getPost(row.id);
+    };
+    ok(await decide(row));
+    const same = await replace([await draft(hashes[0]), previous(1)]);
+    assert.equal(same.revision, 1);
+    assert.equal(same.status, 'approved');
+    assert.equal(same.approvalToken, row.approvalToken);
+    const reordered = await replace([previous(1), previous(0)]);
+    assert.equal(reordered.revision, 2);
+    assert.equal(reordered.status, 'pending_approval');
+    ok(await decide(reordered));
+    const changed = await replace([await draft(hashes[2]), previous(1)]);
+    assert.equal(changed.revision, 3);
+    assert.equal(changed.status, 'pending_approval');
+    assert.equal((await history(row.id)).length, 2);
+  });
+  await test('B02 restaurar decisão comprovada sem reativar links', async () => {
+    const row = await publish('restore-approved');
+    ok(await approve(row));
+    for (const bulk of [false, true]) {
+      const before = await getPost(row.id);
+      ok(await (bulk ? a.pub.archivePublications([row.id], 'A') : a.pub.archivePublication(row.id, 'A')));
+      ok(await (bulk ? a.pub.restorePublications([row.id], 'A') : a.pub.restorePublication(row.id, 'A')));
+      const after = await getPost(row.id);
+      assert.equal(after.status, 'approved');
+      assert.equal(after.revision, 1);
+      denied(await approve(before));
+      assert.equal((await history(row.id)).length, 1);
+    }
   });
 
   if (memory) await test('B01 B03 ações com papel SQL de runtime em sequência', async () => {
@@ -300,7 +417,7 @@ export async function run({ admin, left, right, memory, report }) {
             assert.equal(saved.approvalToken, row.approvalToken);
           } else {
             assert.equal(saved.status, 'pending_approval');
-            assert.equal(saved.revision, 2);
+            assert.equal(saved.revision, change === edit ? 2 : 1);
             assert.equal(saved.caption, change === edit ? 'Atualizada' : 'Inicial');
             assert.notEqual(saved.approvalToken, row.approvalToken);
             denied(await approve(row));
@@ -312,6 +429,37 @@ export async function run({ admin, left, right, memory, report }) {
         });
       }
     }
+    await test('B01 duas renovações da mesma versão já aprovada', async () => {
+      const row = await publish('rotate-race');
+      ok(await approve(row));
+      const approved = await getPost(row.id);
+      const results = await race(report,
+        [a, save, () => a.pub.regeneratePublicationApprovalLinkAction(row.id, 'A', 1, approved.updatedAt.toISOString())],
+        [b, save, () => renew(approved)]);
+      assert.equal(results.filter(result => result.success).length, 1);
+      const updated = await getPost(row.id);
+      assert.equal(updated.status, 'approved');
+      assert.equal(updated.revision, 1);
+      assert.notEqual(updated.approvalToken, approved.approvalToken);
+      assert.equal(updated.approvalToken, results.find(result => result.success).data.approvalToken);
+      assert.equal((await history(row.id)).length, 1);
+      assert.equal((await events(row.id)).length, 2);
+    });
+    await test('B01 aprovação após edição administrativa concorrente', async () => {
+      const row = await publish('admin-race');
+      const results = await race(report,
+        [b, save, () => b.pub.updatePublicationAction(row.id,
+          { ...post, responsibleUser: 'bravo', expectedVersion: row.updatedAt.toISOString() }, 'A')],
+        [customer, pending, () => decide(row)], true);
+      results.forEach(ok);
+      const updated = await getPost(row.id);
+      assert.equal(updated.responsibleUser, 'bravo');
+      assert.equal(updated.status, 'approved');
+      assert.equal(updated.revision, 1);
+      assert.equal(updated.approvalToken, row.approvalToken);
+      assert.equal((await history(row.id)).length, 1);
+      assert.equal((await events(row.id)).length, 2);
+    });
     await test('B02 arquivamento do cliente durante a decisão', async () => {
       await admin.client.create({ data: { id: 'during', companyName: 'Durante', organizationId: 'A' } });
       const row = await publish('archive-during', { clientId: 'during' });

@@ -6,7 +6,7 @@ import { getPortalSession, resolvePortalAccess } from '../../lib/portal-access';
 import { portalPublications, portalScope } from '../../lib/portal-data';
 import { getStageLabels, parseCommercialChange, resolveCommercialStage } from '../../lib/portal-leads';
 import { portalPath, portalText } from '../../lib/portal-policy';
-import { applyPublicationDecision, reviewSelect } from '../../lib/publication-approval';
+import { applyPublicationDecision, changedReview, reviewSelect } from '../../lib/publication-approval';
 import { serializable } from '../../lib/transaction';
 
 export async function portalVisit(accessId: string) {
@@ -88,14 +88,18 @@ export async function decidePortalPublication(accessId: string, publicationId: s
       throw new Error('Publicação indisponível.');
     }
     const decision = form.get('decision');
+    // Uma repetição após conflito não pode confirmar uma decisão iniciada antes da rotação.
+    let initialToken: string | undefined;
     const comment = portalText(form.get('comment') ?? '', 2000);
     if ((decision !== 'approved' && decision !== 'changes_requested' && decision !== 'comment') || (decision !== 'approved' && !comment)) throw new Error('Informe sua decisão ou escreva um comentário.');
     await serializable(async tx => {
       const access = await resolvePortalAccess(tx, session.user.id, accessId, session.session.id);
       if (!access?.grants.approve) throw new Error('Seu acesso não permite aprovar publicações.');
       const where = { ...portalPublications(access), id: publicationId };
-      const row = await tx.publication.findFirst({ where, select: reviewSelect });
+      const row = await tx.publication.findFirst({ where, select: { ...reviewSelect, approvalToken: true } });
       if (!row) throw new Error('Publicação indisponível.');
+      initialToken ??= row.approvalToken;
+      if (row.approvalToken !== initialToken) throw new Error(changedReview);
       const recorded = await applyPublicationDecision(tx, row, where, {
         revision: Number(form.get('revision')), decision, comment: comment || null,
         author: { id: session.user.id, name: access.user.name },

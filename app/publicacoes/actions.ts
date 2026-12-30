@@ -17,7 +17,7 @@ import type { Publication, PublicApprovalPublication } from '../../types';
 import { Publication as PrismaPublication } from '@prisma/client';
 import { measureServerTiming } from '../../lib/performance';
 import { getCurrentDatabaseTenantContext } from '../../lib/tenant-context-actions';
-import { browserPublicationUrl, imageDataPattern, publicationChannels, publicationImageLimits, publicationSources, type PublicationCreativeInput } from '../../lib/publication-media';
+import { browserPublicationUrl, changedPublicationContent, imageDataPattern, publicationChannels, publicationImageLimits, publicationSources, type PublicationCreativeInput } from '../../lib/publication-media';
 import { approvalCreativeSignature, mapPublicationCreatives, publicationCreativeSelect, resolveCreativeInputs, saveCreativeInputs } from '../../lib/publication-media-store';
 import { validatePublicationImage } from '../../lib/publication-image-server';
 
@@ -469,6 +469,19 @@ export async function archivePublications(publicationIds: string[], expectedOrg:
   }
 }
 
+// Uma decisão comprovada da mesma empresa, cliente e revisão continua válida.
+// Para pendências e legado sem prova, impedir decisões de telas anteriores ao arquivo.
+function restoredReview(row: Pick<PrismaPublication, 'id' | 'clientId' | 'revision' | 'approvalToken'>,
+  decisions: { publicationId: string; clientId: string | null; revision: number | null; decision: string }[]) {
+  const terminal = decisions.find(item => item.publicationId === row.id && item.clientId === row.clientId
+    && item.revision === row.revision && (item.decision === 'approved' || item.decision === 'changes_requested'));
+  return {
+    ...(terminal ? { status: terminal.decision } : { status: 'pending_approval', revision: { increment: 1 }, clientComments: null }),
+    approvalToken: row.approvalToken.startsWith('revoked_') ? row.approvalToken : generateShortToken(),
+    archivedAt: null, archivedBy: null,
+  };
+}
+
 export async function restorePublications(publicationIds: string[], expectedOrg: string): Promise<{ success: boolean; data?: Publication[]; error?: string }> {
   if (!isDatabaseDataMode) return { success: false, error: 'Database mode not active.' };
   try {
@@ -483,13 +496,18 @@ export async function restorePublications(publicationIds: string[], expectedOrg:
     const ids = [...new Set(publicationIds)];
     const restored = await writeInContext({ session, expectedOrg, membership }, async tx => {
       const rows = await tx.publication.findMany({ where: { organizationId, id: { in: ids } },
-        select: { id: true, approvalToken: true, companyName: true, status: true, archivedAt: true } });
+        select: { id: true, clientId: true, revision: true, approvalToken: true, companyName: true, status: true, archivedAt: true } });
       if (rows.length !== ids.length) throw new Error('A seleção mudou ou contém publicações indisponíveis. Recarregue a página.');
       const archived = rows.filter(row => row.status === 'archived' || !!row.archivedAt);
+      const decisions = archived.length ? await tx.publicationDecision.findMany({
+        where: { organizationId, decision: { in: ['approved', 'changes_requested'] },
+          OR: archived.map(row => ({ publicationId: row.id, revision: row.revision, clientId: row.clientId })) },
+        select: { publicationId: true, clientId: true, revision: true, decision: true },
+      }) : [];
       for (const row of archived) {
         const result = await tx.publication.updateMany({ where: { organizationId, id: row.id,
           OR: [{ status: 'archived' }, { archivedAt: { not: null } }] },
-          data: { status: 'pending_approval', revision: { increment: 1 }, approvalToken: row.approvalToken.startsWith('revoked_') ? row.approvalToken : generateShortToken(), clientComments: null, archivedAt: null, archivedBy: null } });
+          data: restoredReview(row, decisions) });
         if (result.count !== 1) throw new Error('A seleção mudou. Recarregue a página.');
       }
       if (archived.length) await tx.auditLog.createMany({ data: archived.map(row => ({ organizationId, userId: session.user.id,
@@ -528,17 +546,15 @@ export async function restorePublication(publicationId: string, expectedOrg: str
     }
 
     const restored = await writeInContext({ session, expectedOrg, membership }, async tx => {
+      const decisions = await tx.publicationDecision.findMany({
+        where: { organizationId: activeOrgId, publicationId, clientId: dbPub.clientId, revision: dbPub.revision,
+          decision: { in: ['approved', 'changes_requested'] } },
+        select: { publicationId: true, clientId: true, revision: true, decision: true },
+      });
       const record = await tx.publication.update({
         where: { id: publicationId, organizationId: activeOrgId, revision: dbPub.revision,
           OR: [{ status: 'archived' }, { archivedAt: { not: null } }] },
-        data: {
-          status: 'pending_approval',
-          revision: { increment: 1 },
-          approvalToken: dbPub.approvalToken.startsWith('revoked_') ? dbPub.approvalToken : generateShortToken(),
-          clientComments: null,
-          archivedAt: null,
-          archivedBy: null
-        },
+        data: restoredReview(dbPub, decisions),
         include: { creatives: { select: publicationCreativeSelect } },
       });
 
@@ -597,36 +613,32 @@ export async function updatePublicationAction(
     const firstPlatform = data.platform || (data.channels && data.channels.length > 0 ? data.channels[0] : 'instagram');
     const finalChannels = data.channels && data.channels.length > 0 ? data.channels : [firstPlatform];
 
-    // Determine status reset behavior
-    let statusUpdate = dbPub.status;
-
-    if (dbPub.status === 'approved' || dbPub.status === 'changes_requested') {
-      statusUpdate = 'pending_approval';
-    }
-
     const updatedDbPub = await writeInContext({ session, expectedOrg, membership, clientId: data.clientId }, async tx => {
       const canonicalClient = await requireClientRelation(activeOrgId, data.clientId, tx);
       const responsible = await resolveResponsible(activeOrgId, data.responsibleUser, tx);
       const owner = { organizationId: activeOrgId, userId: membership.userId };
       const resolved = data.creativeInputs !== undefined ? await resolveCreativeInputs(tx, owner, data.creativeInputs, dbPub, data.postType) : null;
+      const submitted = {
+        clientId: data.clientId, companyName: canonicalClient.companyName,
+        imageUrl: resolved ? resolved.images[0] : data.imageUrl, images: resolved?.images ?? data.images,
+        postType: data.postType, caption: data.caption, scheduledDate: data.scheduledDate,
+        platform: firstPlatform, channels: finalChannels,
+      };
+      const changed = changedPublicationContent(dbPub, submitted, resolved?.olderLinks, resolved?.links);
       const record = await tx.publication.update({
-        where: { id: publicationId, organizationId: activeOrgId, updatedAt: dbPub.updatedAt, revision: dbPub.revision },
+        where: { id: publicationId, organizationId: activeOrgId, updatedAt: dbPub.updatedAt,
+          revision: dbPub.revision, status: dbPub.status, approvalToken: dbPub.approvalToken, archivedAt: null },
         data: {
-          clientId: data.clientId,
+          ...submitted,
           clientName: canonicalClient.contactName || '',
-          companyName: canonicalClient.companyName,
-          imageUrl: resolved ? resolved.images[0] : data.imageUrl,
-          images: resolved?.images ?? data.images,
-          postType: data.postType,
-          caption: data.caption,
-          scheduledDate: data.scheduledDate,
           responsibleUser: responsible?.name || '',
-          platform: firstPlatform,
-          channels: finalChannels,
-          approvalToken: dbPub.approvalToken.startsWith('revoked_') ? dbPub.approvalToken : generateShortToken(),
-          revision: { increment: 1 },
-          status: statusUpdate,
-          clientComments: null,
+          updatedAt: new Date(Math.max(Date.now(), dbPub.updatedAt.getTime() + 1)),
+          ...(changed ? {
+            approvalToken: dbPub.approvalToken.startsWith('revoked_') ? dbPub.approvalToken : generateShortToken(),
+            revision: { increment: 1 },
+            status: 'pending_approval',
+            clientComments: null,
+          } : {}),
           imageSource: data.imageSource || 'external_url',
           imageFileName: data.imageFileName,
           imageSize: data.imageSize,
@@ -688,12 +700,11 @@ export async function regeneratePublicationApprovalLinkAction(
       if (dbPub.clientId) await requireClientRelation(activeOrgId, dbPub.clientId, tx);
       if (revision !== dbPub.revision || expectedVersion !== dbPub.updatedAt.toISOString()) throw new Error(changedReview);
       const record = await tx.publication.update({
-        where: { id: publicationId, organizationId: activeOrgId, revision, updatedAt: dbPub.updatedAt, archivedAt: null },
+        where: { id: publicationId, organizationId: activeOrgId, revision, updatedAt: dbPub.updatedAt,
+          status: dbPub.status, approvalToken: dbPub.approvalToken, archivedAt: null },
         data: {
-          revision: { increment: 1 },
           approvalToken: token,
-          status: 'pending_approval',
-          clientComments: null,
+          updatedAt: new Date(Math.max(Date.now(), dbPub.updatedAt.getTime() + 1)),
         },
         include: { creatives: { select: publicationCreativeSelect } },
       });

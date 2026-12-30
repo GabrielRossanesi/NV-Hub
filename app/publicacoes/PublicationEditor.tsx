@@ -233,7 +233,10 @@ export default function PublicationEditor({ publication, recoverIndex, date, cli
       const images = prepare ? [] : await Promise.all(media.map(item => item.file ? toDataUrl(item.file) : item.url));
       const result = await onSave({
         clientId, clientName: client.name, companyName: client.companyName, caption, postType, scheduledDate,
-        responsibleUser: responsible, channels, platform: channels[0], imageUrl: images[0] || '', images,
+        responsibleUser: responsible, channels,
+        platform: publication?.platform && publication.channels?.length === channels.length &&
+          channels.every((value, index) => publication.channels?.[index] === value) ? publication.platform : channels[0],
+        imageUrl: images[0] || '', images,
         imageSource: media[0].source, imageFileName: media[0].name, imageSize: media[0].bytes,
         imageMimeType: media[0].bytes ? 'image/webp' : undefined,
         creativeInputs: prepare ? media.map(item => item.input) : undefined, expectedVersion: publication?.updatedAt,

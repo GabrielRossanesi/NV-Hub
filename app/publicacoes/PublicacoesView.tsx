@@ -100,10 +100,10 @@ function PublicationCard({ item, client, layout, canWrite, priority, now, pendin
 }) {
   const archived = isArchived(item);
   const linkExpired = item.approvalLinkStatus !== 'not_created' && !!item.approvalLinkExpiresAt && Date.parse(item.approvalLinkExpiresAt) <= now;
-  const linkAvailable = !linkExpired && !archived && item.status !== 'changes_requested'
+  const linkAvailable = !linkExpired && !archived
     && (!!item.approvalLink || item.approvalLinkStatus === 'active');
   const linkActive = !!item.approvalLink && linkAvailable;
-  const showApproval = !archived && item.status !== 'approved';
+  const showApproval = !archived;
   const channels = item.channels?.length ? item.channels : item.platform ? [item.platform] : [];
   const mediaCount = item.creatives?.length || item.images?.length || Number(!!item.imageUrl);
   const media = publicationMedia(item);
@@ -113,8 +113,7 @@ function PublicationCard({ item, client, layout, canWrite, priority, now, pendin
   const type = item.postType === 'carousel' || mediaCount > 1 ? 'Carrossel' : isPublicationVideo(media.src || '') ? 'Vídeo' : 'Imagem';
   const canGenerate = showApproval && canWrite && !linkActive;
   const canRecover = !!(item.creatives?.[0]?.originalUrl || media.fallback);
-  const linkLabel = item.status === 'changes_requested' ? 'Gerar link após ajustes'
-    : item.approvalLinkExpiresAt && linkExpired ? 'Renovar link' : 'Gerar link';
+  const linkLabel = linkExpired ? 'Renovar link' : 'Gerar link';
   const linkDetail = linkAvailable && item.approvalLinkExpiresAt
     ? `Expira em ${new Date(item.approvalLinkExpiresAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}` : '';
   let linkState = 'Sem link';
@@ -185,6 +184,10 @@ function PublicationCard({ item, client, layout, canWrite, priority, now, pendin
         <div className="absolute right-0 z-10 mt-1 grid min-w-36 gap-1 rounded-md border border-border bg-surface-elevated p-1 shadow-elevated"
           onKeyDown={event => { if (event.key === 'Escape') { const menu = event.currentTarget.closest('details'); if (menu) { menu.open = false; menu.querySelector('summary')?.focus(); } } }}>
           {linkActive && <a href={item.approvalLink} target="_blank" rel="noopener noreferrer" className="pub-menu-item"><ExternalLink className="size-4" aria-hidden="true" />Abrir link</a>}
+          {canWrite && linkActive && <button type="button" className="pub-menu-item" disabled={pending} onClick={event => {
+            const menu = event.currentTarget.closest('details'); if (menu) menu.open = false;
+            if (window.confirm('Renovar o link? O endereço anterior deixará de funcionar. A revisão e a decisão do cliente serão mantidas.')) onLink();
+          }}><RefreshCw className="size-4" aria-hidden="true" />Renovar link</button>}
           {canWrite && canRecover && !unavailable && <button type="button" className="pub-menu-item" disabled={pending} onClick={event => {
             const menu = event.currentTarget.closest('details'); if (menu) menu.open = false;
             onEdit(0);
@@ -377,7 +380,7 @@ export default function PublicacoesView({ savedViews, defaultView, initialPublic
       footer={<><Button type="button" variant="ghost" disabled={!!pending} onClick={() => setConfirmBulk(false)}>Cancelar</Button>
         <Button type="button" variant={restoring ? 'primary' : 'danger'} isLoading={pending === 'bulk'} disabled={!selected.length} onClick={() => void runBulk()}>{restoring ? 'Restaurar' : 'Arquivar'} {selected.length} {selected.length === 1 ? 'publicação' : 'publicações'}</Button></>}>
       <p className="text-sm text-foreground-secondary">{restoring
-        ? `${selected.length} ${selected.length === 1 ? 'publicação voltará' : 'publicações voltarão'} para Aguardando aprovação, com novos links. Os links antigos continuarão inválidos e os comentários de ajustes serão apagados.`
+        ? 'As decisões registradas para a revisão atual serão mantidas. As demais publicações voltarão para Aguardando aprovação. Os links antigos continuarão inválidos.'
         : `${selected.length} ${selected.length === 1 ? 'publicação vai' : 'publicações vão'} para a aba Arquivadas. Os links de aprovação ficarão indisponíveis. Você pode restaurar as publicações depois.`}</p>
       <ul className="mt-4 max-h-56 space-y-2 overflow-y-auto text-sm text-foreground-secondary" aria-label="Publicações selecionadas">
         {selected.map(item => <li key={item.id}><span className="font-medium">{item.companyName || item.clientName}</span><span className="ml-2">{item.caption.slice(0, 100) || 'Sem legenda'}</span></li>)}
