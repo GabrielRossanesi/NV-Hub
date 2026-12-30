@@ -1,5 +1,8 @@
 'use server';
 
+import { Prisma } from '@prisma/client';
+import { pageScope, windowFor, literal } from '../../lib/page-query';
+import { viewFilters, type ViewFilters } from '../../lib/workspace-views';
 import { claimIntent } from '../../lib/write-intent';
 import { tenantAuditAction, requireTenantFeature, resolveResponsible } from '../../lib/authorization';
 import { logServerError, actionError } from '../../lib/action-errors';
@@ -12,7 +15,7 @@ import { measureServerTiming } from '../../lib/performance';
 import { getCurrentDatabaseTenantContext } from '../../lib/tenant-context-actions';
 import type { Client, ClientStatus, TaskStatus, TaskPriority } from '../../types';
 import { operationalToday, taskDay } from '../../lib/task-template-plan';
-import { approvalStatuses, openTaskStatuses } from '../../lib/workspace-views';
+import { approvalStatuses, openTaskStatuses, publicationHref, taskHref } from '../../lib/workspace-views';
 
 
 // Map database Client model to frontend Client type
@@ -59,6 +62,7 @@ export async function getClients(includeArchived = false): Promise<Client[]> {
 
     const dbClients = await measureServerTiming('clients/query', () =>
       prisma.client.findMany({
+        take: 24,
         where: {
           organizationId: activeOrgId,
           ...(includeArchived ? {} : { status: { not: 'archived' } }),
@@ -370,7 +374,7 @@ export async function getTenantMembers(feature: 'clients' | 'publications' = 'cl
     const tenantContext = await getCurrentDatabaseTenantContext();
     if (!tenantContext) throw new Error('Unauthorized tenant context.');
     const activeOrgId = tenantContext.organization.id;
-    await requireTenantFeature(activeOrgId, feature);
+    if (!['clients', 'publications'].includes(feature) || !tenantContext.features[feature]) throw new Error('Acesso indisponível.');
 
     const members = await measureServerTiming('members/query', () =>
       prisma.member.findMany({
@@ -424,19 +428,64 @@ export async function getClientById(clientId: string): Promise<Client | null> {
   }
 }
 
-export async function getClientSignals() {
+export async function clientChoices({ org, search, selected }: { org: string; search: string; selected: string }, requested: number) {
+  await pageScope(org, 'clients');
+  if (typeof selected !== 'string') throw new Error('Cliente inválido.');
+  const base = { organizationId: org, archivedAt: null, status: { not: 'archived' } };
+  const where = { ...base, companyName: { contains: literal(search.trim().slice(0, 140)), mode: 'insensitive' as const } };
+  const select = { id: true, companyName: true, contactName: true };
+  const info = windowFor(await prisma.client.count({ where }), requested);
+  const rows = await prisma.client.findMany({ where, select, take: info.take, skip: info.skip, orderBy: [{ companyName: 'asc' }, { id: 'asc' }] });
+  if (selected && !rows.some(row => row.id === selected)) {
+    const current = await prisma.client.findFirst({ where: { ...base, id: selected }, select });
+    if (current) rows.unshift(current);
+  }
+  return { ...info, rows: rows.map(({ id, companyName, contactName }) => ({ id, companyName, name: contactName ?? '', logoUrl: undefined })) };
+}
+
+export async function clientPage(query: { org: string; filters: ViewFilters }, requested: number) {
+  const { org } = query;
+  await pageScope(org, 'clients');
+  const { search, status } = viewFilters('clients', query.filters);
+  const pattern = '%' + literal(search) + '%';
+  const digits = /^[\d.\-/\s]+$/.test(search) ? search.replace(/\D/g, '') : '';
+  const match = Prisma.sql`"organizationId" = ${org} ${search ? Prisma.sql`AND (
+    "companyName" ILIKE ${pattern} OR "contactName" ILIKE ${pattern} OR email ILIKE ${pattern}
+    ${digits ? Prisma.sql`OR regexp_replace(document, '[^0-9]', '', 'g') LIKE ${'%' + digits + '%'}` : Prisma.empty})` : Prisma.empty}`;
+  const condition = status === 'all' ? Prisma.sql`status <> 'archived'`
+    : status === 'portfolio' ? Prisma.sql`status IN ('active', 'onboarding')` : Prisma.sql`status = ${status}`;
+  const result = await prisma.$transaction(async tx => {
+    const groups = await tx.$queryRaw<{ status: string; n: number }[]>`
+      SELECT status, count(*)::int n FROM client WHERE ${match} GROUP BY status`;
+    const counts: Record<string, number> = { all: 0, portfolio: 0 };
+    for (const group of groups) {
+      counts[group.status] = group.n;
+      if (group.status !== 'archived') counts.all += group.n;
+      if (['active', 'onboarding'].includes(group.status)) counts.portfolio += group.n;
+    }
+    const info = windowFor(counts[status] ?? 0, requested);
+    const rows = await tx.$queryRaw<Parameters<typeof mapDbClientToClient>[0][]>`
+      SELECT id, "organizationId", "companyName", document, "documentType", "contactName", email, phone,
+        status, notes, "responsibleUser", "createdAt" FROM client WHERE ${match} AND ${condition}
+      ORDER BY "createdAt" DESC, id DESC LIMIT ${info.take} OFFSET ${info.skip}`;
+    return { ...info, rows: rows.map(mapDbClientToClient), counts };
+  }, { isolationLevel: 'RepeatableRead' });
+  return { ...result, signals: await getClientSignals(org, result.rows.map(row => row.id)) };
+}
+
+async function getClientSignals(org: string, ids: string[]) {
   const context = await getCurrentDatabaseTenantContext();
-  if (!context?.features.clients || (!context.features.tasks && !context.features.publications)) return {};
+  if (!ids.length || context?.organization.id !== org || !context.features.clients || (!context.features.tasks && !context.features.publications)) return {};
   const today = operationalToday();
   const clients = await prisma.client.findMany({
-    where: { organizationId: context.organization.id, archivedAt: null, status: { not: 'archived' } },
+    where: { id: { in: ids }, organizationId: org, archivedAt: null, status: { not: 'archived' } },
     select: {
       id: true,
-      tasks: context.features.tasks ? { where: { archivedAt: null, status: { in: openTaskStatuses, not: 'overdue' }, dueDate: { gte: today } }, take: 1,
+      tasks: context.features.tasks ? { where: { organizationId: org, archivedAt: null, status: { in: openTaskStatuses, not: 'overdue' }, dueDate: { gte: today } }, take: 1,
         orderBy: [{ dueDate: 'asc' }, { id: 'asc' }], select: { id: true, title: true, dueDate: true } } : false,
       _count: { select: {
-        tasks: context.features.tasks ? { where: { archivedAt: null, status: { in: openTaskStatuses }, OR: [{ status: 'overdue' }, { dueDate: { lt: today } }] } } : false,
-        publications: context.features.publications ? { where: { archivedAt: null, status: { in: approvalStatuses } } } : false,
+        tasks: context.features.tasks ? { where: { organizationId: org, archivedAt: null, status: { in: openTaskStatuses }, OR: [{ status: 'overdue' }, { dueDate: { lt: today } }] } } : false,
+        publications: context.features.publications ? { where: { organizationId: org, archivedAt: null, status: { in: approvalStatuses } } } : false,
       } },
     },
   });
@@ -446,73 +495,91 @@ export async function getClientSignals() {
   }));
 }
 
-export async function getClientProfileDbData(clientId: string) {
-  if (!isDatabaseDataMode) {
-    return { success: false, error: 'Apenas em modo database.' };
-  }
+type ProfileKey = { org: string; clientId: string };
 
-  try {
-    const activeOrgId = await getActiveOrganizationId();
-    await requireTenantFeature(activeOrgId, 'clients', false);
+export async function profileMembers({ org }: { org: string }) {
+  await pageScope(org, 'clients');
+  await pageScope(org, 'tasks');
+  return { ...windowFor(1, 1), members: await getTenantMembers() };
+}
 
-    // 1. Fetch Client
-    const client = await getClientById(clientId);
-    if (!client) {
-      return { success: false, error: 'Cliente não encontrado ou não pertence à organização ativa.' };
+export async function profileSummary({ org, clientId }: ProfileKey) {
+  const { features } = await pageScope(org, 'clients');
+  if (!clientId || typeof clientId !== 'string') throw new Error('Cliente inválido.');
+  const today = operationalToday();
+  const where = { organizationId: org, archivedAt: null };
+  const record = await prisma.client.findFirst({
+    where: { ...where, id: clientId },
+    select: {
+      id: true, _count: { select: {
+        tasks: features.tasks ? { where } : false,
+        publications: features.publications ? { where: { ...where, status: { in: approvalStatuses } } } : false,
+      } },
+      tasks: features.tasks ? { where: { ...where, status: { in: openTaskStatuses, not: 'overdue' }, dueDate: { gte: today } },
+        select: { title: true, id: true, dueDate: true }, orderBy: [{ dueDate: 'asc' }, { id: 'asc' }], take: 1 } : false,
+      publications: features.publications ? { where: { ...where, status: { notIn: ['posted','published','archived'] }, scheduledDate: { gte: taskDay(today) } },
+        select: { id: true, scheduledDate: true }, orderBy: [{ scheduledDate: 'asc' }, { id: 'asc' }], take: 1 } : false,
+    },
+  });
+  if (!record) throw new Error('Cliente indisponível.');
+  const late = features.tasks ? await prisma.task.count({ where: { ...where, clientId, status: { in: openTaskStatuses },
+    OR: [{ status: 'overdue' }, { dueDate: { lt: today } }] } }) : 0;
+  const task = record.tasks?.[0], publication = record.publications?.[0];
+  const next = [
+    ...(task?.dueDate ? [{ date: taskDay(task.dueDate), label: task.title, href: taskHref(task.id) }] : []),
+    ...(publication ? [{ date: publication.scheduledDate, label: 'Publicação', href: publicationHref(publication.id) }] : []),
+  ].sort((a, b) => a.date.localeCompare(b.date))[0];
+  return { ...windowFor(1, 1), late, next, pending: record._count?.publications ?? 0, taskCount: record._count?.tasks ?? 0 };
+}
+
+export async function profileHeader(key: ProfileKey) {
+  const { org, clientId } = key;
+  if (!clientId || typeof clientId !== 'string') throw new Error('Cliente inválido.');
+  const { features } = await pageScope(org, 'clients');
+  const [client, summary] = await Promise.all([
+    prisma.client.findFirstOrThrow({ where: { id: clientId, organizationId: org, archivedAt: null },
+      select: { id: true, organizationId: true, companyName: true, document: true, documentType: true, contactName: true,
+        email: true, phone: true, status: true, notes: true, responsibleUser: true, createdAt: true, portalExpiresAt: true } }),
+    profileSummary(key),
+  ]);
+  return { client: mapDbClientToClient(client), summary, tasks: features.tasks, publications: features.publications,
+    expiry: features.publications ? client.portalExpiresAt?.toISOString() ?? null : null };
+}
+
+export async function profileTab({ org, clientId, tab }: ProfileKey & { tab: string }, requested: number) {
+  const { features } = await pageScope(org, 'clients');
+  if (!clientId || typeof clientId !== 'string') throw new Error('Cliente inválido.');
+  const where = { organizationId: org, clientId, archivedAt: null };
+  const pubWhere = { ...where, status: { not: 'archived' } };
+  return prisma.$transaction(async tx => {
+    await tx.client.findFirstOrThrow({ where: { id: clientId, organizationId: org, archivedAt: null }, select: { id: true } });
+    if (tab === 'tarefas' && features.tasks) {
+      const info = windowFor(await tx.task.count({ where }), requested);
+      const tasks = await tx.task.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: info.take, skip: info.skip,
+        select: { id: true, version: true, title: true, description: true, dueDate: true, status: true, priority: true,
+          assignedUser: { select: { name: true } } } });
+      return { ...info, tasks: tasks.map(({ assignedUser, ...t }) => ({ ...t, responsibleUser: assignedUser?.name ?? '',
+        status: t.status as TaskStatus, priority: t.priority as TaskPriority, dueDate: t.dueDate ? taskDay(t.dueDate) : '' })) };
     }
-
-    // 2. Fetch Tasks
-    const context = await getCurrentDatabaseTenantContext();
-    const features = context?.organization.id === activeOrgId ? context.features : null;
-    const [dbTasks, clientPublications, portal] = await Promise.all([features?.tasks ? prisma.task.findMany({
-      where: {
-        clientId,
-        organizationId: activeOrgId,
-        archivedAt: null,
-      },
-      include: { assignedUser: { select: { name: true } } },
-      orderBy: {
-        createdAt: 'desc',
-      },
-    }) : [], features?.publications ? prisma.publication.findMany({
-      where: { clientId, organizationId: activeOrgId, archivedAt: null, status: { not: 'archived' } },
-      select: { id: true, revision: true, scheduledDate: true, status: true, caption: true, createdAt: true, updatedAt: true },
-      orderBy: [{ scheduledDate: 'asc' }, { id: 'asc' }],
-    }) : [], features?.publications ? prisma.client.findFirst({ where: { id: clientId, organizationId: activeOrgId },
-      select: { portalExpiresAt: true } }) : null]);
-
-    const tasks = dbTasks.map((t) => ({
-      id: t.id,
-      version: t.version,
-      organizationId: t.organizationId,
-      clientId: t.clientId || '',
-      clientName: client.companyName,
-      title: t.title,
-      description: t.description || '',
-      status: t.status as TaskStatus,
-      priority: t.priority as TaskPriority,
-      dueDate: t.dueDate ? t.dueDate.toISOString().split('T')[0] : '',
-      completedAt: t.completedAt ? t.completedAt.toISOString() : undefined,
-      responsibleUser: t.assignedUser?.name || '',
-      createdAt: t.createdAt.toISOString(),
-    }));
-
-    const targets = [clientId, ...tasks.map(task => task.id), ...clientPublications.map(publication => publication.id)];
-    // 3. Fetch recent history for this client's visible records.
-    const dbAuditLogs = await prisma.auditLog.findMany({
-      where: {
-        target: { in: targets },
-        organizationId: activeOrgId,
-      },
-      orderBy: {
-        createdAt: 'desc',
-      },
-      take: 50,
-    });
-
-    const actorIds = [...new Set(dbAuditLogs.flatMap(log => log.userId ? [log.userId] : []))];
-    const actors = actorIds.length ? await prisma.user.findMany({ where: { id: { in: actorIds } }, select: { id: true, name: true } }) : [];
-    const actorNames = new Map(actors.map(actor => [actor.id, actor.name]));
+    if (tab === 'publicacoes' && features.publications) {
+      const info = windowFor(await tx.publication.count({ where: pubWhere }), requested);
+      const publications = await tx.publication.findMany({ where: pubWhere, orderBy: [{ scheduledDate: 'asc' }, { id: 'asc' }],
+        take: info.take, skip: info.skip, select: { id: true, revision: true, scheduledDate: true, status: true, caption: true } });
+      return { ...info, publications };
+    }
+    if (tab !== 'historico') throw new Error('Aba indisponível.');
+    const targets = Prisma.sql`a."organizationId"=${org} AND (a.target=${clientId}
+      ${features.tasks ? Prisma.sql`OR EXISTS (SELECT 1 FROM task t WHERE t.id=a.target AND t."organizationId"=${org}
+        AND t."clientId"=${clientId} AND t."archivedAt" IS NULL)` : Prisma.empty}
+      ${features.publications ? Prisma.sql`OR EXISTS (SELECT 1 FROM publication p WHERE p.id=a.target AND p."organizationId"=${org}
+        AND p."clientId"=${clientId} AND p."archivedAt" IS NULL AND p.status<>'archived')` : Prisma.empty})`;
+    const [count] = await tx.$queryRaw<{ n: number }[]>`SELECT count(*)::int n FROM audit_log a WHERE ${targets}`;
+    const info = windowFor(count.n, requested);
+    const rows = await tx.$queryRaw<{ id: string; action: string; actor: string; title: string | null; createdAt: Date }[]>`
+      SELECT a.id, a.action, a."createdAt", CASE WHEN a."userId" IS NULL THEN 'Cliente externo' ELSE coalesce(u.name,'Usuário removido') END actor,
+        ${features.tasks ? Prisma.sql`(SELECT title FROM task WHERE id=a.target AND "organizationId"=${org} AND "clientId"=${clientId} AND "archivedAt" IS NULL)` : Prisma.sql`NULL`} title
+      FROM audit_log a LEFT JOIN "user" u ON a."userId"=u.id WHERE ${targets}
+      ORDER BY a."createdAt" DESC, a.id DESC LIMIT ${info.take} OFFSET ${info.skip}`;
     const labels: Record<string, string> = {
       CLIENT_CREATED: 'Cliente cadastrado', CLIENT_UPDATED: 'Cadastro atualizado', TASK_CREATED: 'Tarefa criada',
       CLIENT_SERVICES_UPDATED: 'Serviços contratados atualizados',
@@ -521,32 +588,8 @@ export async function getClientProfileDbData(clientId: string) {
       PUBLIC_APPROVAL_APPROVED_EXTERNAL: 'Publicação aprovada', PUBLIC_APPROVAL_CHANGES_REQUESTED_EXTERNAL: 'Alteração solicitada',
       CLIENT_PORTAL_LINK_CREATED: 'Link do portal gerado', CLIENT_PORTAL_LINK_REVOKED: 'Acesso ao portal revogado',
     };
-    const taskNames = new Map(tasks.map(task => [task.id, task.title]));
-    const history = dbAuditLogs.map((log) => ({
-      id: log.id,
-      title: labels[log.action.replace(/^\[SIMULACAO_OPERADOR\] /, '').split(':')[0]] ?? 'Registro atualizado',
-      description: [log.target ? taskNames.get(log.target) : null, log.userId ? actorNames.get(log.userId) ?? 'Usuário removido' : 'Cliente externo'].filter(Boolean).join(' · '),
-      type: 'client_created' as const,
-      organizationId: log.organizationId,
-      clientId,
-      createdAt: log.createdAt.toISOString(),
-    }));
-
-    return {
-      success: true,
-      client,
-      tasks,
-      history,
-      publications: clientPublications.map(publication => ({ ...publication, createdAt: publication.createdAt.toISOString(), updatedAt: publication.updatedAt.toISOString() })),
-      tasksEnabled: !!features?.tasks,
-      publicationsEnabled: !!features?.publications,
-      portalExpiresAt: portal?.portalExpiresAt?.toISOString() ?? null,
-    };
-  } catch (error) {
-    logServerError('Error in getClientProfileDbData:', error);
-    return {
-      success: false,
-      error: actionError(error, 'Erro ao obter dados do cliente.')
-    };
-  }
+    return { ...info, history: rows.map(row => ({ id: row.id,
+      title: labels[row.action.replace(/^\[SIMULACAO_OPERADOR\] /, '').split(':')[0]] ?? 'Registro atualizado',
+      description: [row.title, row.actor].filter(Boolean).join(' · '), createdAt: row.createdAt.toISOString() })) };
+  }, { isolationLevel: 'RepeatableRead' });
 }

@@ -277,6 +277,7 @@ model Client {
   @@index([organizationId])
   @@unique([id, organizationId])
   @@index([organizationId, status])
+  @@index([organizationId, createdAt(sort: Desc), id(sort: Desc)], map: "client_workspace_page")
   @@map("client")
   adConnections   AdConnection[]
   leadIntake      LeadIntake?
@@ -644,6 +645,7 @@ model Task {
   @@index([organizationId, dueDate])
   @@index([organizationId, clientId])
   @@index([organizationId, assignedUserId])
+  @@index([organizationId, createdAt(sort: Desc), id(sort: Desc)], map: "task_workspace_page")
   @@map("task")
   @@unique([id, organizationId])
 }
@@ -731,6 +733,7 @@ model Publication {
   @@index([organizationId, status])
   @@index([approvalToken])
   @@index([organizationId, clientId, scheduledDate])
+  @@index([organizationId, createdAt(sort: Desc), id(sort: Desc)], map: "publication_workspace_page")
   @@map("publication")
 }
 

@@ -5,7 +5,7 @@ import { useOperationNotifications } from '../../hooks/useOperationNotifications
 
 import { useFormOrganization } from '../../hooks/useFormOrganization';
 import { useWritePermission } from '../../hooks/useWritePermission';
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useCallback } from 'react';
 import Link from 'next/link';
 import { Plus, Building2, SearchCode, Edit3, Archive, RotateCcw, ArrowRight, Mail, Phone } from 'lucide-react';
 import { useTenantStore } from '../../lib/store';
@@ -28,7 +28,8 @@ import { ClientStatus, Client } from '../../types';
 import { isDatabaseDataMode } from '../../lib/data-mode';
 import CnpjDocumentField from '../../components/cnpj-document-field';
 import type { CnpjCompany } from '../../lib/cnpj';
-import { getClients, createClient, updateClient, archiveClient, restoreClient, getTenantMembers } from './actions';
+import { useServerPage } from '../../components/ui/server-page';
+import { clientPage, createClient, updateClient, archiveClient, restoreClient } from './actions';
 import SavedViews from '../../components/ui/saved-views';
 import { emptyFilters, type SavedView, type ViewFilters } from '../../lib/workspace-views';
 import { formatDateBR } from '../../lib/date';
@@ -64,17 +65,16 @@ function getClientInitials(companyName: string) {
 }
 
 export default function ClientesPageClient({
-  initialClients,
+  org = '', initialClients,
   initialMembers,
   initialFilters = emptyFilters,
-  signals = {},
   savedViews = [],
   defaultView,
 }: {
-  initialClients?: Client[];
+  org?: string;
+  initialClients?: Awaited<ReturnType<typeof clientPage>>;
   initialMembers?: { id: string; name: string }[];
   initialFilters?: ViewFilters;
-  signals?: Record<string, ClientSignal>;
   savedViews?: SavedView[];
   defaultView?: string;
 }) {
@@ -88,10 +88,7 @@ export default function ClientesPageClient({
   const sandboxStore = useTenantStore();
 
   // Database States
-  const [dbClients, setDbClients] = useState<Client[]>(initialClients ?? []);
-  const [dbMembers, setDbMembers] = useState<{ id: string; name: string }[]>(initialMembers ?? []);
-  const [isLoading, setIsLoading] = useState(isDatabaseMode && initialClients === undefined);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const dbMembers = initialMembers ?? [];
 
   // Common UI States
   const [searchTerm, setSearchTerm] = useState(initialFilters.search);
@@ -136,65 +133,23 @@ export default function ClientesPageClient({
   const [cnpjSearchMessage, setCnpjSearchMessage] = useState<{ text: string; success: boolean } | null>(null);
 
   // Load clients in database mode
-  const loadClients = useCallback(async () => {
-    if (!isDatabaseMode) return;
-    try {
-      setLoadError(null);
-      const [fetchedClients, fetchedMembers] = await Promise.all([
-        getClients(true), // Include archived for client-side status filtering
-        getTenantMembers(),
-      ]);
-      setDbClients(fetchedClients);
-      setDbMembers(fetchedMembers);
-    } catch (err) {
-      console.error('Erro ao carregar dados do inquilino:', err);
-      setLoadError(err instanceof Error ? err.message : 'Não foi possível carregar a carteira de clientes.');
-    } finally {
-      setIsLoading(false);
-    }
-  }, [isDatabaseMode]);
+  const page = useServerPage(initialClients, { org, filters: { search: searchTerm, status: statusFilter, person: 'all' } }, clientPage);
+  const loadClients = page.reload;
+  const dbClients = page.data?.rows ?? [];
+  const signals: Record<string, ClientSignal> = page.data?.signals ?? {};
+  const isLoading = page.pending;
 
-  useEffect(() => {
-    let active = true;
-    if (isDatabaseMode && initialClients === undefined) {
-      const fetchInitial = async () => {
-        try {
-          setLoadError(null);
-          const [fetchedClients, fetchedMembers] = await Promise.all([
-            getClients(true),
-            getTenantMembers(),
-          ]);
-          if (active) {
-            setDbClients(fetchedClients);
-            setDbMembers(fetchedMembers);
-            setIsLoading(false);
-          }
-        } catch (err) {
-          console.error('Erro ao carregar dados do inquilino inicialmente:', err);
-          if (active) {
-            setLoadError(err instanceof Error ? err.message : 'Não foi possível carregar a carteira de clientes.');
-            setIsLoading(false);
-          }
-        }
-      };
-      fetchInitial();
-    }
-    return () => {
-      active = false;
-    };
-  }, [isDatabaseMode, initialClients]);
-
-  if ((!mounted && !isDatabaseMode) || (isDatabaseMode && isLoading && dbClients.length === 0)) {
+  if (!mounted && !isDatabaseMode) {
     return <PageLoadingSkeleton variant="table" />;
   }
 
   // Active client list based on mode
   const activeClients = isDatabaseMode ? dbClients : sandboxStore.clients;
 
-  // Filter clients locally
+  // Only the demo store needs local filtering.
   const search = searchTerm.trim().toLocaleLowerCase('pt-BR');
   const documentSearch = /^[\d.\-\/\s]+$/.test(search) ? search.replace(/\D/g, '') : '';
-  const filteredClients = activeClients.filter((client) => {
+  const filteredClients = page.data ? dbClients : activeClients.filter((client) => {
     const matchesSearch =
       client.name.toLocaleLowerCase('pt-BR').includes(search) ||
       client.companyName.toLocaleLowerCase('pt-BR').includes(search) ||
@@ -211,7 +166,7 @@ export default function ClientesPageClient({
   });
 
   const portfolioClients = activeClients.filter(client => client.commercialStatus !== 'archived');
-  const statusCounts: Record<ClientFilter, number> = {
+  const statusCounts: Record<ClientFilter, number> = page.data ? { all: 0, portfolio: 0, active: 0, inactive: 0, lead: 0, archived: 0, onboarding: 0, ...page.data.counts } : {
     all: portfolioClients.length,
     portfolio: activeClients.filter(client => ['active', 'onboarding'].includes(client.commercialStatus)).length,
     lead: activeClients.filter(client => client.commercialStatus === 'lead').length,
@@ -442,13 +397,7 @@ export default function ClientesPageClient({
       {feedback && <p role="status" className="rounded-md border border-success/20 bg-success-subtle px-4 py-3 text-body-small text-success">{feedback}</p>}
       {actionError && <ErrorState compact description={actionError} />}
 
-      {loadError && (
-        <ErrorState
-          compact
-          description="A carteira não pôde ser atualizada. Os dados exibidos podem estar desatualizados."
-          onRetry={loadClients}
-        />
-      )}
+      {page.controls}
 
       <TableToolbar
         actions={isDatabaseMode && <SavedViews module="clients" initial={savedViews} initialDefault={defaultView} filters={{ search: searchTerm, status: statusFilter, person: 'all' }} onApply={filters => {
@@ -465,8 +414,8 @@ export default function ClientesPageClient({
         }
         resultSummary={
           <span aria-live="polite">
-            <strong className="font-semibold tabular-nums text-foreground">{filteredClients.length}</strong>
-            {filteredClients.length === 1 ? ' cliente encontrado' : ' clientes encontrados'}
+            <strong className="font-semibold tabular-nums text-foreground">{page.data?.total ?? filteredClients.length}</strong>
+            {(page.data?.total ?? filteredClients.length) === 1 ? ' cliente encontrado' : ' clientes encontrados'}
           </span>
         }
         filters={
@@ -502,14 +451,14 @@ export default function ClientesPageClient({
       <section aria-labelledby="client-list-title" className="space-y-3">
         <h2 id="client-list-title" className="text-section-title font-semibold text-foreground">Carteira de clientes</h2>
 
-        {filteredClients.length === 0 ? (
+        {page.error || page.pending ? null : filteredClients.length === 0 ? (
           <EmptyState
             title={hasActiveFilters
               ? 'Nenhum cliente para os filtros selecionados'
-              : activeClients.length > 0 ? 'Nenhum cliente na carteira' : 'Nenhum cliente cadastrado'}
+              : (page.data?.counts.archived ?? activeClients.length) > 0 ? 'Nenhum cliente na carteira' : 'Nenhum cliente cadastrado'}
             description={hasActiveFilters
               ? 'Ajuste a busca ou limpe os filtros.'
-              : activeClients.length > 0 ? 'Consulte o filtro Arquivados.' : undefined}
+              : (page.data?.counts.archived ?? activeClients.length) > 0 ? 'Consulte o filtro Arquivados.' : undefined}
             actionLabel={hasActiveFilters ? 'Limpar filtros' : 'Cadastrar cliente'}
             onAction={hasActiveFilters ? clearFilters : canWrite ? handleOpenCreateModal : undefined}
             icon={<Building2 className="h-5 w-5" aria-hidden="true" />}
@@ -558,7 +507,7 @@ export default function ClientesPageClient({
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="flex items-center justify-end gap-1">
-                          <Link
+                          <Link prefetch={false}
                             href={`/clientes/${client.id}`}
                             className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-label font-semibold text-foreground-secondary transition-colors hover:bg-surface-subtle hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35"
                           >
@@ -636,7 +585,7 @@ export default function ClientesPageClient({
                         </dl>
 
                         <div className="mt-2 flex items-center justify-between gap-1">
-                          <Link
+                          <Link prefetch={false}
                             href={`/clientes/${client.id}`}
                             className="inline-flex min-h-11 items-center gap-1.5 rounded-md text-label font-semibold text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                           >

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID, createHash } from 'node:crypto';
+import { performanceCases } from './performance.mjs';
 import { stageTwo } from './stage-two.mjs';
 import { actions, backend, barrier, race } from './actions.mjs';
 
@@ -376,6 +377,7 @@ export async function run({ admin, left, right, memory, report }) {
   if (memory) report('PENDENTE disputas entre conexões independentes · PGlite é sequencial');
   else await concurrent();
   await stageTwo({ admin, left, right, post, test, memory, report });
+  await performanceCases({ admin, left, test });
   assert.equal(failures, 0);
   async function concurrent() {
     const pending = 'publication.updateMany';

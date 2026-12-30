@@ -11,6 +11,7 @@ import PublicationCreativeView from '../../components/ui/publication-creative';
 import { browserPublicationUrl, isPublicationVideo, publicationChannels, publicationImageLimits as limits,
   type PreparedPublicationCreative, type PublicationCreative, type PublicationCreativeInput } from '../../lib/publication-media';
 import { optimizePublicationInBrowser } from '../../lib/publication-image-browser';
+import { useClientOptions } from '../../components/ui/client-options';
 import { ChannelIcon, channelName, ClientMark } from './publication-ui';
 import type { Client, Publication } from '../../types';
 import type { PublicationActionResult, PublicationFormPayload } from './PublicacoesView';
@@ -81,7 +82,9 @@ export default function PublicationEditor({ publication, recoverIndex, date, cli
   const [discard, setDiscard] = useState(false);
   const [mediaError, setMediaError] = useState('');
   const [formError, setFormError] = useState('');
-  const client = clients.find(item => item.id === clientId);
+  const options = useClientOptions(!!prepare, clientId);
+  const available = prepare ? options.rows : clients;
+  const client = available.find(item => item.id === clientId);
   const preview = pendingPreview || media[Math.min(selectedIndex, media.length - 1)];
   const maxItems = postType === 'carousel' ? limits.count : 1;
 
@@ -260,8 +263,8 @@ export default function PublicationEditor({ publication, recoverIndex, date, cli
     <form id={formId} onSubmit={submit} onChange={() => setDirty(true)} className="pub-editor grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
       <fieldset disabled={saving} className="min-w-0 space-y-5">
         <legend className="pb-3 text-base font-semibold">Configuração</legend>
-        <Select label="Cliente" value={clientId} onChange={event => setClientId(event.target.value)}
-          options={[{ value: '', label: 'Selecione o cliente' }, ...clients.map(item => ({ value: item.id, label: item.companyName }))]} required />
+        <div>{options.tools}<Select label="Cliente" value={clientId} onChange={event => setClientId(event.target.value)}
+          options={[{ value: '', label: 'Selecione o cliente' }, ...available.map(item => ({ value: item.id, label: item.companyName }))]} required /></div>
         <fieldset className="min-w-0">
           <legend className="mb-2 text-sm font-medium">Redes sociais</legend>
           <div className="grid grid-cols-2 gap-2">

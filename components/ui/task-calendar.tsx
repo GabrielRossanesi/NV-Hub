@@ -1,16 +1,18 @@
 'use client';
 import { TaskConflict } from '../../lib/task-command';
-import { getTaskById } from '../../app/tarefas/actions';
+import { useClientOptions } from './client-options';
+import { useServerPage } from './server-page';
+import { taskDetail, getTaskById } from '../../app/tarefas/actions';
 import { notify } from '../../lib/notifications';
 
 import { useWritePermission } from '../../hooks/useWritePermission';
 import React, { useState, useMemo } from 'react';
-import { 
-  ChevronLeft, 
-  ChevronRight, 
-  Clock, 
-  User, 
-  Check, 
+import {
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  User,
+  Check,
   AlertTriangle,
   Calendar as CalendarIcon,
   Briefcase
@@ -28,11 +30,15 @@ import { formatDateBR } from '../../lib/date';
 import { plannerDate, dateFromKey } from '../../lib/planner';
 
 interface TaskCalendarProps {
+  org?: string;
+  revision?: number;
+  month?: Date;
+  onMonth?: (month: Date) => void;
   detailTaskId?: string;
   onDetailClose?: () => void;
   allowUnassigned?: boolean;
   tasks: TeamTask[];
-  updateTaskStatus: (taskId: string, status: TaskStatus) => void | Promise<boolean | void>;
+  updateTaskStatus: (taskId: string, status: TaskStatus, version?: number) => void | Promise<boolean | void>;
   clients?: { id: string; companyName: string }[];
   teamMembers?: { id: string; name: string }[];
   updateTask?: (taskId: string, updates: Partial<TeamTask>) => void | Promise<boolean | void>;
@@ -55,15 +61,17 @@ export default function TaskCalendar(props: TaskCalendarProps) {
   // Store actions & data
   const canWrite = useWritePermission('tasks');
   const store = useTenantStore();
-  const clients = props.clients || store.clients;
+
   const teamMembers = props.teamMembers || store.teamMembers;
   const updateTask = props.updateTask || store.updateTask;
   const addTaskNote = props.addTaskNote || store.addTaskNote;
   const updateTaskStatus = props.updateTaskStatus || store.updateTaskStatus;
 
   // Navigation states
-  const [currentDate, setCurrentDate] = useState(() => new Date());
-  
+  const [localDate, setLocalDate] = useState(() => new Date());
+  const currentDate = props.month ?? localDate;
+  const setCurrentDate = props.onMonth ?? setLocalDate;
+
   const currentMonth = currentDate.getMonth();
   const currentYear = currentDate.getFullYear();
 
@@ -144,10 +152,15 @@ export default function TaskCalendar(props: TaskCalendarProps) {
   const todayStr = useMemo(() => getLocalDateString(new Date()), []);
 
   // Find active selected task details dynamically from tasks list to stay reactive
+  const options = useClientOptions(!!props.org && isMainModalOpen && modalView === 'task-edit', editClientId);
+  const clients = props.org ? options.rows : props.clients || store.clients;
+  const detail = useServerPage(undefined, { org: props.org ?? '', id: activeTaskId ?? '', revision: props.revision },
+    taskDetail, !!props.org && !!activeTaskId && isMainModalOpen);
   const activeTask = useMemo(() => {
+    if (props.org) return detail.data?.row.id === activeTaskId ? detail.data.row : null;
     if (!activeTaskId) return null;
     return tasks.find(t => t.id === activeTaskId) || null;
-  }, [activeTaskId, tasks]);
+  }, [activeTaskId, tasks, props.org, detail.data]);
 
   // Tasks for selected day (respects filters since 'tasks' prop is already filtered)
   const dayTasks = useMemo(() => {
@@ -301,7 +314,7 @@ export default function TaskCalendar(props: TaskCalendarProps) {
     if (isOverdue) {
       return 'border-l-4 border-danger bg-danger/5 text-foreground hover:bg-danger/10';
     }
-    
+
     switch (task.priority) {
       case 'urgent':
         return 'border-l-4 border-danger bg-danger/5 text-foreground hover:bg-danger/10';
@@ -393,23 +406,23 @@ export default function TaskCalendar(props: TaskCalendarProps) {
           </h2>
         </div>
         <div className="flex items-center gap-2">
-          <Button 
-            variant="outline" 
-            size="sm" 
+          <Button
+            variant="outline"
+            size="sm"
             onClick={goToToday}
             className="text-xs h-8 border-border/60 hover:bg-muted/40"
           >
             Hoje
           </Button>
           <div className="flex items-center rounded-lg border border-border/60 overflow-hidden bg-background">
-            <button 
+            <button
               onClick={prevMonth}
               className="p-2 hover:bg-muted/40 text-muted-foreground hover:text-foreground transition-colors cursor-pointer border-r border-border/60"
               title="Mês anterior"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
-            <button 
+            <button
               onClick={nextMonth}
               className="p-2 hover:bg-muted/40 text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
               title="Próximo mês"
@@ -425,8 +438,8 @@ export default function TaskCalendar(props: TaskCalendarProps) {
         {/* Days Header */}
         <div className="grid grid-cols-7 border-b border-border/80 bg-muted/20">
           {WEEKDAY_NAMES.map(day => (
-            <div 
-              key={day} 
+            <div
+              key={day}
               className="py-2.5 text-center text-xs font-semibold text-muted-foreground tracking-wider uppercase select-none"
             >
               {day}
@@ -442,7 +455,7 @@ export default function TaskCalendar(props: TaskCalendarProps) {
             const visibleTasks = dayTasks.slice(0, 2);
 
             return (
-              <div 
+              <div
                 key={`${day.dateString}-${idx}`}
                 className={`p-1.5 flex flex-col justify-between transition-colors group relative hover:bg-muted/5 ${
                   day.isCurrentMonth ? 'bg-card' : 'bg-muted/10'
@@ -456,18 +469,18 @@ export default function TaskCalendar(props: TaskCalendarProps) {
                 />
                 {/* Day Number Row */}
                 <div className="flex justify-between items-center mb-1">
-                  <span 
+                  <span
                     className={`text-xs font-bold flex items-center justify-center h-6 w-6 rounded-full transition-colors select-none ${
-                      day.isToday 
-                        ? 'bg-primary text-primary-foreground shadow-sm' 
-                        : day.isCurrentMonth 
-                          ? 'text-foreground/90' 
+                      day.isToday
+                        ? 'bg-primary text-primary-foreground shadow-sm'
+                        : day.isCurrentMonth
+                          ? 'text-foreground/90'
                           : 'text-muted-foreground/50'
                     }`}
                   >
                     {day.dayNumber}
                   </span>
-                  
+
                   {dayTasks.length > 0 && (
                     <span className="text-[10px] text-muted-foreground font-semibold px-1 bg-muted/40 rounded border border-border/20 group-hover:bg-muted/60 transition-colors">
                       {dayTasks.length} {dayTasks.length === 1 ? 'tarefa' : 'tarefas'}
@@ -487,7 +500,7 @@ export default function TaskCalendar(props: TaskCalendarProps) {
                         <span className="truncate flex-1 font-semibold" title={task.title}>
                           {task.title}
                         </span>
-                        <span 
+                        <span
                           className="shrink-0 text-[8px] px-1 py-0.5 rounded bg-foreground/5 text-muted-foreground font-bold"
                           title={`Responsável: ${task.responsibleUser}`}
                         >
@@ -639,6 +652,7 @@ export default function TaskCalendar(props: TaskCalendarProps) {
         }
         size="md"
       >
+        {detail.controls}
         {mutationError && <p ref={revealError} role="alert" className="mb-4 rounded-md bg-danger-subtle p-3 text-body-small text-danger">{mutationError}</p>}
         {/* Navigation Breadcrumb */}
         {modalView !== 'day-tasks' && activeDateStr && (
@@ -654,7 +668,7 @@ export default function TaskCalendar(props: TaskCalendarProps) {
             }}
             className="mb-4 text-xs font-semibold text-primary hover:text-primary/80 transition-colors flex items-center gap-1 cursor-pointer select-none"
           >
-            <ChevronLeft className="h-4 w-4" /> 
+            <ChevronLeft className="h-4 w-4" />
             {modalView === 'task-edit' ? 'Voltar para detalhes' : 'Voltar para a lista do dia'}
           </button>
         )}
@@ -674,7 +688,7 @@ export default function TaskCalendar(props: TaskCalendarProps) {
                   const isOverdue = !['completed', 'cancelled', 'archived'].includes(task.status) && (task.status === 'overdue' || !!plannerDate(task.dueDate) && plannerDate(task.dueDate) < todayStr);
 
                   return (
-                    <div 
+                    <div
                       key={task.id}
                       className="relative p-3 rounded-lg border border-border bg-muted/10 hover:border-primary/40 hover:bg-muted/20 transition-all flex items-center justify-between gap-4"
                     >
@@ -715,9 +729,9 @@ export default function TaskCalendar(props: TaskCalendarProps) {
               </div>
             )}
             <div className="flex justify-end pt-3 border-t border-border/10">
-              <Button 
-                variant="outline" 
-                size="sm" 
+              <Button
+                variant="outline"
+                size="sm"
                 onClick={() => {
                   setIsMainModalOpen(false);
                   setActiveTaskId(null);
@@ -794,7 +808,7 @@ export default function TaskCalendar(props: TaskCalendarProps) {
               <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-3">
                 Observações ({activeTask.notes?.length || 0})
               </h4>
-              
+
               <div className="space-y-3 max-h-48 overflow-y-auto pr-1 mb-4 modal-scrollbar">
                 {!activeTask.notes || activeTask.notes.length === 0 ? (
                   <p className="text-xs text-muted-foreground italic py-1">Nenhuma observação adicionada.</p>
@@ -825,7 +839,7 @@ export default function TaskCalendar(props: TaskCalendarProps) {
                 />
                 <div className="flex justify-end">
                   <Button disabled={!canWrite || conflicted || isSaving}
-                    type="submit" 
+                    type="submit"
                     isLoading={isSaving}
                     size="sm"
                     className="text-xs h-8"
@@ -845,7 +859,7 @@ export default function TaskCalendar(props: TaskCalendarProps) {
                     variant="outline"
                     size="sm"
                     onClick={() => {
-                      void runAction(() => updateTaskStatus(activeTask.id, 'completed'));
+                      void runAction(() => updateTaskStatus(activeTask.id, 'completed', activeTask.version));
                     }}
                     disabled={!canWrite || isSaving}
                     className="text-xs h-9 border-success/30 hover:bg-success/5 text-success hover:border-success/60 flex items-center gap-1.5 justify-center"
@@ -858,7 +872,7 @@ export default function TaskCalendar(props: TaskCalendarProps) {
                     variant="outline"
                     size="sm"
                     onClick={() => {
-                      void runAction(() => updateTaskStatus(activeTask.id, 'pending'));
+                      void runAction(() => updateTaskStatus(activeTask.id, 'pending', activeTask.version));
                     }}
                     disabled={!canWrite || isSaving}
                     className="text-xs h-9 border-warning/30 hover:bg-warning/5 text-warning hover:border-warning/60 flex items-center gap-1.5 justify-center"
@@ -866,7 +880,7 @@ export default function TaskCalendar(props: TaskCalendarProps) {
                     Reabrir Tarefa
                   </Button>
                 )}
-                
+
                 <Button
                   type="button"
                   variant="outline"
@@ -890,9 +904,9 @@ export default function TaskCalendar(props: TaskCalendarProps) {
                   Editar Tarefa
                 </Button>
               </div>
-              <Button 
-                variant="secondary" 
-                size="sm" 
+              <Button
+                variant="secondary"
+                size="sm"
                 onClick={() => {
                     if (!leave(true)) return;
                     if (activeDateStr) {
@@ -937,6 +951,7 @@ export default function TaskCalendar(props: TaskCalendarProps) {
               className="text-xs"
             />
 
+            {options.tools}
             <Select
               label="Cliente Vinculado"
               options={[...(props.allowUnassigned ? [{ value: '', label: 'Sem cliente' }] : []), ...clients.map(c => ({ value: c.id, label: c.companyName }))]}
@@ -1001,9 +1016,9 @@ export default function TaskCalendar(props: TaskCalendarProps) {
             />
 
             <div className="flex justify-end gap-3 pt-4 border-t border-border/10">
-              <Button 
-                type="button" 
-                variant="outline" 
+              <Button
+                type="button"
+                variant="outline"
                 size="sm"
                 onClick={() => { if (leave()) setModalView('task-detail'); }}
                 className="h-9"
@@ -1011,7 +1026,7 @@ export default function TaskCalendar(props: TaskCalendarProps) {
                 Cancelar
               </Button>
               <Button disabled={!canWrite || conflicted || isSaving}
-                type="submit" 
+                type="submit"
                 isLoading={isSaving}
                 size="sm"
                 className="h-9"

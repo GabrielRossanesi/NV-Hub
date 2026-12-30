@@ -19,6 +19,8 @@ import type { Client, Publication } from '../../types';
 import { formatDateBR } from '../../lib/date';
 import { browserPublicationUrl, isPublicationVideo, type PreparedPublicationCreative, type PublicationCreativeInput } from '../../lib/publication-media';
 import PublicationEditor from './PublicationEditor';
+import { useServerPage } from '../../components/ui/server-page';
+import { publicationPage } from './actions';
 import { ChannelIcon, channelName, ClientMark, PlannerLink, publicationStatusTabs } from './publication-ui';
 import './publications.css';
 
@@ -53,6 +55,8 @@ interface PublicacoesViewProps {
   plannerIntent?: { publicationId?: string; date?: string; create?: boolean; filters?: ViewFilters };
   savedViews?: SavedView[];
   defaultView?: string;
+  serverPage?: Awaited<ReturnType<typeof publicationPage>>;
+  org?: string;
   initialPublications: Publication[];
   clients: Client[];
   members: { name: string }[];
@@ -203,7 +207,7 @@ function PublicationCard({ item, client, layout, canWrite, priority, now, pendin
   </article>;
 }
 
-export default function PublicacoesView({ savedViews, defaultView, initialPublications, clients, members, prepare,
+export default function PublicacoesView({ org = '', serverPage, savedViews, defaultView, initialPublications, clients, members, prepare,
   onCreate, onUpdate, onArchive, onArchiveMany, onRestore, onRestoreMany, onRegenerateLink, plannerIntent, plannerEnabled }: PublicacoesViewProps) {
   const [publications, setPublications] = useState(initialPublications);
   const [previousInitial, setPreviousInitial] = useState(initialPublications);
@@ -219,7 +223,9 @@ export default function PublicacoesView({ savedViews, defaultView, initialPublic
   const [editor, setEditor] = useState<{ item?: Publication; recoverIndex?: number } | null>(plannerIntent?.create ? {} : null);
   const [archive, setArchive] = useState<Publication | null>(null);
   const [selecting, setSelecting] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [selected, setSelected] = useState<Pick<Publication, 'id' | 'companyName' | 'clientName' | 'caption'>[]>([]);
+  const selectedIds = selected.map(row => row.id);
+  const selectionRow = ({ id, companyName, clientName, caption }: Publication) => ({ id, companyName, clientName, caption: caption.slice(0, 100) });
   const [confirmBulk, setConfirmBulk] = useState(false);
   const [viewer, setViewer] = useState<{ item: Publication; index: number } | null>(null);
   const [pending, setPending] = useState<string | null>(null);
@@ -232,14 +238,14 @@ export default function PublicacoesView({ savedViews, defaultView, initialPublic
     return () => window.clearInterval(timer);
   }, []);
 
-  const matching = publications.filter(item => (!focused || focused === item.id)
+  const remote = useServerPage(serverPage, { org, filters, focused }, publicationPage);
+  const matching = remote.data?.rows ?? publications.filter(item => (!focused || focused === item.id)
     && (filters.person === 'all' || item.responsibleUser === filters.person)
     && [item.companyName, item.clientName, item.caption].some(value => value.toLocaleLowerCase('pt-BR').includes(filters.search.trim().toLocaleLowerCase('pt-BR'))));
-  const filtered = matching.filter(item => focused || matchesStatus(item, filters.status));
+  const filtered = remote.data?.rows ?? matching.filter(item => focused || matchesStatus(item, filters.status));
   const restoring = filters.status === 'archived' && !focused;
   const selectable = filtered.filter(item => isArchived(item) === restoring);
-  const selected = selectable.filter(item => selectedIds.includes(item.id));
-  const clearSelection = () => { setSelectedIds([]); setSelecting(false); };
+  const clearSelection = () => { setSelected([]); setSelecting(false); };
   const applyFilters = (next: ViewFilters) => { setFilters(next); setLimit(batchSize); setFocused(''); clearSelection(); };
   const update = (result: Publication) => setPublications(items => items.map(item => item.id === result.id ? result : item));
   const closeEditor = () => {
@@ -261,6 +267,7 @@ export default function PublicacoesView({ savedViews, defaultView, initialPublic
       const result = operation === 'link' ? await onRegenerateLink(item.id, item.revision ?? 0, item.updatedAt ?? '')
         : await (operation === 'archive' ? onArchive : onRestore)(item.id);
       if (!result.success) { notify.error(result.error || 'Não foi possível concluir a ação.'); return; }
+      if (serverPage) remote.reload();
       if (result.data) update(result.data);
       else if (operation === 'archive') update({ ...item, status: 'archived', archivedAt: new Date().toISOString() });
       else if (operation === 'restore') update({ ...item, status: 'pending_approval', archivedAt: undefined, archivedBy: undefined, approvalLink: '', approvalLinkExpiresAt: undefined });
@@ -273,6 +280,7 @@ export default function PublicacoesView({ savedViews, defaultView, initialPublic
   const save = async (payload: PublicationFormPayload) => {
     const result = editor?.item ? await onUpdate(editor.item.id, payload) : await onCreate(payload, intent.key());
     if (result.success && result.data) {
+      if (serverPage) { if (editor?.item) remote.reload(); else remote.go(1); }
       if (editor?.item) update(result.data);
       else { setPublications(items => [result.data!, ...items.filter(item => item.id !== result.data!.id)]); applyFilters(emptyFilters); }
       closeEditor();
@@ -292,6 +300,7 @@ export default function PublicacoesView({ savedViews, defaultView, initialPublic
         if (!result.success || !result.data) { notify.error(result.error || 'Não foi possível restaurar as publicações.'); return; }
         const restored = new Map(result.data.map(item => [item.id, item]));
         setPublications(items => items.map(item => restored.get(item.id) || item));
+        if (serverPage) remote.reload();
         setConfirmBulk(false);
         clearSelection();
         notify.success(`${result.data.length} ${result.data.length === 1 ? 'publicação restaurada' : 'publicações restauradas'}.`);
@@ -302,6 +311,7 @@ export default function PublicacoesView({ savedViews, defaultView, initialPublic
       const archivedIds = result.archivedIds || ids;
       setPublications(items => items.map(item => archivedIds.includes(item.id)
         ? { ...item, status: 'archived', archivedAt: item.archivedAt || new Date().toISOString() } : item));
+      if (serverPage) remote.reload();
       setConfirmBulk(false);
       clearSelection();
       notify.success(`${archivedIds.length} ${archivedIds.length === 1 ? 'publicação arquivada' : 'publicações arquivadas'}.`);
@@ -340,26 +350,27 @@ export default function PublicacoesView({ savedViews, defaultView, initialPublic
       <div className="pub-tabs flex min-w-0 gap-1 overflow-x-auto border-t border-border px-2" role="group" aria-label="Status de aprovação">
         {publicationStatusTabs.map(([key, label]) => <button key={key} type="button" aria-pressed={filters.status === key && !focused}
           onClick={() => applyFilters({ ...filters, status: key })} className="shrink-0 whitespace-nowrap px-2.5 py-3 text-xs font-medium">
-          {label}<span className="ml-1.5 tabular-nums text-foreground-muted">{matching.filter(item => matchesStatus(item, key)).length}</span>
+          {label}<span className="ml-1.5 tabular-nums text-foreground-muted">{remote.data ? remote.data.counts[key] ?? 0 : matching.filter(item => matchesStatus(item, key)).length}</span>
         </button>)}
       </div>
     </section>
-    {canWrite && selectable.length > 0 && <div className="flex flex-wrap items-center gap-2" aria-label="Ações em massa">
+    {canWrite && !remote.error && !remote.pending && selectable.length > 0 && <div className="flex flex-wrap items-center gap-2" aria-label="Ações em massa">
       {!selecting ? <Button type="button" variant="outline" size="sm" disabled={!!pending} onClick={() => setSelecting(true)}>Selecionar publicações</Button> : <>
         <span role="status" className="mr-auto text-sm tabular-nums text-foreground-secondary">{selected.length} {selected.length === 1 ? 'selecionada' : 'selecionadas'}</span>
-        <Button type="button" variant="ghost" size="sm" disabled={!!pending} onClick={() => setSelectedIds(selectable.slice(0, 200).map(item => item.id))}>
-          {selectable.length > 200 ? 'Selecionar primeiras 200' : `Selecionar resultados (${selectable.length})`}
+        <Button type="button" variant="ghost" size="sm" disabled={!!pending} onClick={() => setSelected([...selected, ...selectable.filter(item => !selectedIds.includes(item.id)).map(selectionRow)].slice(0, 200))}>
+          {serverPage ? 'Selecionar esta página' : selectable.length > 200 ? 'Selecionar primeiras 200' : `Selecionar resultados (${selectable.length})`}
         </Button>
         <Button type="button" variant="ghost" size="sm" disabled={!!pending} onClick={clearSelection}>Cancelar seleção</Button>
         <Button type="button" variant={restoring ? 'primary' : 'danger'} size="sm" disabled={!selected.length || !!pending} onClick={() => setConfirmBulk(true)}>{restoring ? 'Restaurar selecionadas' : 'Arquivar selecionadas'}</Button>
       </>}
     </div>}
-    {filtered.length ? <>
+    {remote.controls}
+    {remote.error || remote.pending ? null : filtered.length ? <>
       <div className={layout === 'grid' ? 'pub-grid grid gap-4' : 'grid gap-2'}>
         {filtered.slice(0, limit).map((item, index) => <PublicationCard key={`${item.id}:${item.updatedAt || ''}:${item.imageUrl}`} item={item}
           client={clients.find(client => client.id === item.clientId)} layout={layout} canWrite={canWrite} priority={index < 2} now={now} pending={pending === item.id}
           selecting={selecting && canWrite && isArchived(item) === restoring} selected={selectedIds.includes(item.id)} selectionDisabled={!!pending || (!selectedIds.includes(item.id) && selected.length >= 200)}
-          onSelect={() => setSelectedIds(ids => ids.includes(item.id) ? ids.filter(id => id !== item.id) : [...ids, item.id])}
+          onSelect={() => setSelected(rows => selectedIds.includes(item.id) ? rows.filter(row => row.id !== item.id) : [...rows, selectionRow(item)])}
           onOpen={() => setViewer({ item, index: 0 })} onEdit={recoverIndex => setEditor({ item, recoverIndex })}
           onArchive={() => setArchive(item)} onRestore={() => void run(item, 'restore')} onLink={() => void run(item, 'link')} />)}
       </div>
@@ -369,8 +380,8 @@ export default function PublicacoesView({ savedViews, defaultView, initialPublic
       </div>}
     </> : <div className="rounded-lg border border-border bg-surface px-4 py-12">
       <EmptyState icon={<ImageIcon className="size-5" aria-hidden="true" />} title="Nenhuma publicação encontrada"
-        description={focused ? 'Confira as outras publicações do espaço de trabalho.' : publications.length ? 'Altere os filtros para ampliar a busca.' : 'Cadastre um criativo para acompanhar a aprovação.'} />
-      {(publications.length > 0 || focused) && <div className="mt-3 text-center"><Button type="button" variant="outline" size="sm" onClick={() => applyFilters(emptyFilters)}>Limpar filtros</Button></div>}
+        description={focused || serverPage ? 'Confira as outras publicações do espaço de trabalho.' : publications.length ? 'Altere os filtros para ampliar a busca.' : 'Cadastre um criativo para acompanhar a aprovação.'} />
+      {(serverPage || publications.length > 0 || focused) && <div className="mt-3 text-center"><Button type="button" variant="outline" size="sm" onClick={() => applyFilters(emptyFilters)}>Limpar filtros</Button></div>}
     </div>}
     {editor && canWrite && <PublicationEditor publication={editor.item} recoverIndex={editor.recoverIndex} date={plannerIntent?.date}
       clients={clients} members={members} prepare={prepare} onClose={closeEditor} onSave={save} />}

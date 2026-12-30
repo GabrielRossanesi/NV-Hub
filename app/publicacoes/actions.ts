@@ -1,5 +1,7 @@
 'use server';
 
+import { literal, newest, pageScope, windowFor } from '../../lib/page-query';
+import { approvalStatuses, type ViewFilters, viewFilters } from '../../lib/workspace-views';
 import { claimIntent } from '../../lib/write-intent';
 import { requireTenantFeature, resolveResponsible, requireClientRelation } from '../../lib/authorization';
 import { decisionHistory } from '../../lib/publication-history';
@@ -173,6 +175,42 @@ function mapDbPubToPub(dbPub: Parameters<typeof mapPublicationCreatives>[0] & Pr
   };
 }
 
+export async function publicationPage(query: { org: string; filters: ViewFilters; focused: string }, requested: number) {
+  const { org, focused } = query;
+  const { writableFeatures } = await pageScope(org, 'publications');
+  const canShare = writableFeatures?.includes('publications') === true;
+  const { search, status, person } = viewFilters('publications', query.filters);
+  const term = { contains: literal(search), mode: 'insensitive' as const };
+  const where = { organizationId: org, ...(focused && typeof focused === 'string' ? { id: focused } : {}),
+    ...(person !== 'all' && { responsibleUser: person }),
+    ...(search && { OR: [{ companyName: term }, { clientName: term }, { caption: term }] }) };
+  return prisma.$transaction(async tx => {
+    const groups = await tx.publication.groupBy({ by: ['status'], where: { ...where, archivedAt: null }, _count: true });
+    const counts: Record<string, number> = { all: 0, awaiting_approval: 0, archived: 0 };
+    for (const group of groups) {
+      counts[group.status] = group._count;
+      if (group.status !== 'archived') counts.all += group._count;
+      if (approvalStatuses.includes(group.status)) counts.awaiting_approval += group._count;
+    }
+    counts.archived += await tx.publication.count({ where: { ...where, archivedAt: { not: null } } });
+    const info = windowFor(focused ? counts.all + counts.archived : counts[status] ?? 0, requested);
+    const state = focused ? {} : status === 'archived' ? { OR: [{ status }, { archivedAt: { not: null } }] }
+      : { archivedAt: null, status: status === 'all' ? { not: 'archived' } : status === 'awaiting_approval' ? { in: approvalStatuses } : status };
+    const rows = await tx.publication.findMany({ where: { AND: [where, state] }, skip: info.skip, take: info.take,
+      orderBy: [...newest()], include: { creatives: { select: publicationCreativeSelect } } });
+    return { ...info, counts, rows: rows.map(row => mapDbPubToPub(row, canShare)) };
+  }, { isolationLevel: 'RepeatableRead' });
+}
+
+export async function plannerDetail({ org, id }: { org: string; id: string }) {
+  await pageScope(org, 'publications');
+  if (!id || typeof id !== 'string') throw new Error('Publicação inválida.');
+  const row = await prisma.publication.findFirst({ where: { id, organizationId: org, archivedAt: null, status: { not: 'archived' } },
+    include: { creatives: { select: publicationCreativeSelect } } });
+  if (!row) throw new Error('Publicação indisponível.');
+  return { ...windowFor(1, 1), item: mapDbPubToPub(row, false) };
+}
+
 async function listPublications(allowApprovalLinks: boolean): Promise<Publication[]> {
   if (!isDatabaseDataMode) return [];
 
@@ -188,6 +226,7 @@ async function listPublications(allowApprovalLinks: boolean): Promise<Publicatio
 
     const dbPubs = await measureServerTiming('publications/query', () =>
       prisma.publication.findMany({
+        take: 24,
         where: {
           organizationId: activeOrgId,
         },

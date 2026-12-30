@@ -34,7 +34,7 @@ export function channelName(channel: string) {
   return publicationChannels[channel as PublicationChannel] ?? channel;
 }
 
-export function ClientMark({ client, name }: { client?: Client; name: string }) {
+export function ClientMark({ client, name }: { client?: Pick<Client, 'logoUrl'>; name: string }) {
   const initials = name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase();
   return <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-md border border-border bg-surface-subtle text-xs font-semibold text-foreground-secondary">
     {/* eslint-disable-next-line @next/next/no-img-element */}
