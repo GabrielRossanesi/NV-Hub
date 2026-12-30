@@ -1,4 +1,5 @@
 'use client';
+import type { clientMetrics, taskMetrics, publicationMetrics } from '../../lib/dashboard-data';
 
 import React from 'react';
 import Link from 'next/link';
@@ -16,7 +17,7 @@ import MetricCard from '../../components/ui/metric-card';
 import PageHeader from '../../components/ui/page-header';
 import PageLoadingSkeleton from '../../components/ui/page-loading-skeleton';
 import StatusBadge from '../../components/ui/status-badge';
-import type { Client, FinancialEntry, TeamTask, Publication } from '../../types';
+import type { FinancialEntry, TeamTask } from '../../types';
 import { financeMoney } from '../../lib/tenant-finance';
 import type { FinanceSummary as RealFinanceSummary } from '../../lib/tenant-finance-data';
 import { approvalStatuses, publicationHref, taskHref } from '../../lib/workspace-views';
@@ -28,11 +29,11 @@ const monthLabel = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'nume
 const shortDate = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: timezone });
 const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 
-function isOpenTask(task: TeamTask) {
+function isOpenTask(task: Pick<TeamTask, 'status'>) {
   return task.status === 'pending' || task.status === 'in_progress' || task.status === 'in_review' || task.status === 'overdue';
 }
 
-function isLateTask(task: TeamTask, today: string) {
+function isLateTask(task: Pick<TeamTask, 'status' | 'dueDate'>, today: string) {
   return task.status === 'overdue' || Boolean(task.dueDate && task.dueDate.slice(0, 10) < today);
 }
 
@@ -100,12 +101,12 @@ function FinanceSummary({ entries, today }: { entries: FinancialEntry[]; today: 
 export default function DashboardPageClient({
   initialClients,
   initialTasks,
-  initialPublications = [],
+  initialPublications = null,
   initialFinance = null,
 }: {
-  initialClients: Client[] | null;
-  initialTasks: TeamTask[] | null;
-  initialPublications?: Publication[] | null;
+  initialClients: Awaited<ReturnType<typeof clientMetrics>> | null;
+  initialTasks: Awaited<ReturnType<typeof taskMetrics>> | null;
+  initialPublications?: Awaited<ReturnType<typeof publicationMetrics>> | null;
   initialFinance?: Pick<RealFinanceSummary, 'received' | 'paid' | 'toReceive' | 'toPay' | 'entryCount'> | null;
 }) {
   const router = useRouter();
@@ -122,28 +123,30 @@ export default function DashboardPageClient({
   const showClients = hasWorkspace && Boolean(features?.clients);
   const showPublications = hasWorkspace && Boolean(features?.publications);
   const showFinancial = hasWorkspace && Boolean(features?.financial);
-  const activeTasks = isDatabaseMode ? initialTasks : store.tasks;
-  const activeClients = isDatabaseMode ? initialClients : store.clients;
-  const publications = isDatabaseMode ? initialPublications : store.publications;
+  const activeTasks = isDatabaseMode ? initialTasks?.rows : store.tasks;
+  const activeClients = isDatabaseMode ? initialClients?.rows : store.clients;
+  const publications = isDatabaseMode ? initialPublications?.rows : store.publications;
   const showHistory = hasWorkspace && !isDatabaseMode && Boolean(features?.history);
   const showTeam = showTasks && Boolean(features?.team);
 
   const now = new Date();
   const today = dateKey.format(now);
   const openTasks = activeTasks?.filter(isOpenTask) ?? [];
-  const overdueTasks = openTasks.filter(task => isLateTask(task, today)).length;
+  const overdueTasks = initialTasks?.late ?? openTasks.filter(task => isLateTask(task, today)).length;
   const upcomingTasks = [...openTasks].sort((a, b) => (
     (a.dueDate || '9999').localeCompare(b.dueDate || '9999')
   )).slice(0, 5);
   const portfolio = activeClients?.filter(client => client.commercialStatus === 'active' || client.commercialStatus === 'onboarding') ?? [];
-  const awaitingApproval = publications?.filter(item => approvalStatuses.includes(item.status)).length ?? 0;
-  const revisions = publications?.filter(item => item.status === 'changes_requested').length ?? 0;
+  const awaitingApproval = initialPublications?.awaiting ?? publications?.filter(item => approvalStatuses.includes(item.status)).length ?? 0;
+  const revisions = initialPublications?.revisions ?? publications?.filter(item => item.status === 'changes_requested').length ?? 0;
   const publicationQueue = publications?.filter(item => approvalStatuses.includes(item.status) || item.status === 'changes_requested')
     .sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate)).slice(0, 4) ?? [];
   const activity = showHistory ? store.historyEvents.slice(0, 5) : [];
 
   const team = new Map<string, { total: number; completed: number }>();
-  if (showTeam) {
+  if (showTeam && initialTasks) {
+    for (const row of initialTasks.team) team.set(row.name, row);
+  } else if (showTeam) {
     for (const task of activeTasks ?? []) {
       if (!task.responsibleUser || (!isOpenTask(task) && task.status !== 'completed')) continue;
       const totals = team.get(task.responsibleUser) ?? { total: 0, completed: 0 };
@@ -156,9 +159,9 @@ export default function DashboardPageClient({
   const metrics = [
     ...(showTasks ? [
       { title: 'Tarefas em atraso', value: activeTasks ? overdueTasks : '—', tone: overdueTasks ? 'danger' as const : 'neutral' as const, href: '/tarefas?status=overdue' },
-      { title: 'Tarefas abertas', value: activeTasks ? openTasks.length : '—', tone: 'neutral' as const, href: '/tarefas?status=open' },
+      { title: 'Tarefas abertas', value: activeTasks ? initialTasks?.open ?? openTasks.length : '—', tone: 'neutral' as const, href: '/tarefas?status=open' },
     ] : []),
-    ...(showClients ? [{ title: 'Clientes na carteira ativa', value: activeClients ? portfolio.length : '—', tone: 'neutral' as const, href: '/clientes?status=portfolio' }] : []),
+    ...(showClients ? [{ title: 'Clientes na carteira ativa', value: activeClients ? initialClients?.total ?? portfolio.length : '—', tone: 'neutral' as const, href: '/clientes?status=portfolio' }] : []),
     ...(showPublications ? [{ title: 'Publicações para aprovar', value: publications ? awaitingApproval : '—', tone: awaitingApproval ? 'warning' as const : 'neutral' as const, href: '/publicacoes?status=awaiting_approval' }] : []),
   ];
   const metricsColumns = ['grid-cols-1', 'grid-cols-1', 'grid-cols-2', 'grid-cols-2 md:grid-cols-3', 'grid-cols-2 md:grid-cols-4'][metrics.length];
@@ -265,7 +268,7 @@ export default function DashboardPageClient({
                 <ul className="divide-y divide-border px-card">
                   {portfolio.slice(0, 5).map(client => (
                     <li key={client.id}>
-                      <Link href={`/clientes/${client.id}`} className="group flex min-h-14 items-center justify-between gap-3 rounded-sm py-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                      <Link prefetch={false} href={`/clientes/${client.id}`} className="group flex min-h-14 items-center justify-between gap-3 rounded-sm py-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
                         <div className="min-w-0">
                           <p className="break-words text-sm font-semibold transition-colors group-hover:text-primary">{client.companyName}</p>
                           <p className="mt-0.5 break-words text-caption text-foreground-muted">{client.responsibleUser || client.cnpj || 'Sem responsável'}</p>
@@ -297,7 +300,7 @@ export default function DashboardPageClient({
               </ul>
               {showPublications && publicationQueue.length > 0 && <ul aria-label="Publicações com pendências" className="divide-y divide-border border-t border-border px-card">
                 {publicationQueue.map(publication => <li key={publication.id}>
-                  <Link href={publicationHref(publication.id)} className="flex min-h-12 flex-wrap items-center justify-between gap-2 rounded-sm py-2 text-sm hover:text-primary focus-visible:outline-2 focus-visible:outline-primary">
+                  <Link prefetch={false} href={publicationHref(publication.id)} className="flex min-h-12 flex-wrap items-center justify-between gap-2 rounded-sm py-2 text-sm hover:text-primary focus-visible:outline-2 focus-visible:outline-primary">
                     <span className="min-w-0 break-words font-medium">{publication.companyName || publication.clientName || 'Publicação'}</span>
                     <StatusBadge type="publication" status={publication.status} />
                   </Link>

@@ -4,8 +4,8 @@ import ModuleUnavailable from '../../components/module-unavailable';
 // client-side que causava o delay de 1-2s e o flash de estado vazio.
 
 import { isDatabaseDataMode } from '../../lib/data-mode';
-import { getClients, getTenantMembers } from '../clientes/actions';
-import { getRealPublications } from './actions';
+import { getTenantMembers } from '../clientes/actions';
+import { publicationPage } from './actions';
 import PublicacoesPageClient from './PublicacoesPageClient';
 import PublicacoesSandboxClient from './PublicacoesSandboxClient';
 import { measureServerTiming } from '../../lib/performance';
@@ -31,12 +31,10 @@ export default async function PublicacoesPage({ searchParams }: { searchParams: 
   // buscas em paralelo, entregues como props prontas ao componente cliente.
   const context = await getCurrentDatabaseTenantContext();
   if (!context?.features.publications) return <ModuleUnavailable title="Publicacoes" description="Este recurso está desabilitado para sua organização. Consulte o administrador." />;
-  const [clients, members, publications, personal] = await measureServerTiming(
+  const [members, personal] = await measureServerTiming(
     'publications/data-total',
     () => Promise.all([
-      context?.features.clients ? getClients(false) : Promise.resolve([]),
       getTenantMembers('publications'),
-      getRealPublications(),
       getWorkspaceState(context.organization.id),
     ]),
   );
@@ -44,12 +42,13 @@ export default async function PublicacoesPage({ searchParams }: { searchParams: 
   const defaultId = personal.defaultViews.publications;
   const defaultFilters = !plannerIntent.publicationId && !plannerIntent.create && !hasFilterParams(params)
     ? personal.views.publications?.find(view => view.id === defaultId)?.filters : undefined;
+  const publications = await publicationPage({ org: context.organization.id, filters: defaultFilters ?? plannerIntent.filters, focused: plannerIntent.publicationId ?? '' }, 1);
   return (
     <PublicacoesPageClient
       key={context.organization.id}
       plannerIntent={{ ...plannerIntent, filters: defaultFilters ?? plannerIntent.filters }}
       plannerEnabled={context?.features.tasks === true}
-      initialClients={clients}
+      org={context.organization.id}
       initialMembers={members}
       initialPublications={publications}
       savedViews={personal.views.publications ?? []}

@@ -16,7 +16,7 @@ import {
   restorePublications,
   regeneratePublicationApprovalLinkAction,
 } from './actions';
-import type { Client, Publication } from '../../types';
+import type { publicationPage } from './actions';
 import type { SavedView, ViewFilters } from '../../lib/workspace-views';
 import { preparePublicationCreative } from './media-actions';
 
@@ -25,13 +25,13 @@ interface PublicacoesPageClientProps {
   plannerIntent?: { publicationId?: string; date?: string; create?: boolean; filters?: ViewFilters };
   savedViews?: SavedView[];
   defaultView?: string;
-  initialClients: Client[];
+  org: string;
   initialMembers: { name: string }[];
-  initialPublications: Publication[];
+  initialPublications: Awaited<ReturnType<typeof publicationPage>>;
 }
 
 export default function PublicacoesPageClient({
-  initialClients,
+  org,
   initialMembers,
   initialPublications,
   plannerIntent,
@@ -45,8 +45,8 @@ export default function PublicacoesPageClient({
       key={JSON.stringify(plannerIntent)}
       plannerIntent={plannerIntent}
       plannerEnabled={plannerEnabled}
-      initialPublications={initialPublications}
-      clients={initialClients}
+      initialPublications={initialPublications.rows} serverPage={initialPublications} org={org}
+      clients={[]}
       members={initialMembers}
       savedViews={savedViews}
       defaultView={defaultView}

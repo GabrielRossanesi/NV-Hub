@@ -91,6 +91,7 @@ jobs:
             -v "nvhub_socket_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}:/var/run/postgresql:ro" \
             node:24-bookworm node scripts/etapa1/runner.mjs --native | tee -a "$RUNNER_TEMP/etapa1-results"
           test "$(grep -c '^OK B0' "$RUNNER_TEMP/etapa1-results")" = 53
+          test "$(grep -c '^OK B10' "$RUNNER_TEMP/etapa1-results")" = 5
           test "$(grep -c '^OK barreira' "$RUNNER_TEMP/etapa1-results")" = 25
 
       - name: Conferir dependências, tipos e build da candidata

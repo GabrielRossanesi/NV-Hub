@@ -293,17 +293,18 @@ for (const pathname of ['/api/leads/capture', '/api/leads/capture/other', '/api/
 // Render the actual profile function: even closed modal children are evaluated.
 // Real-mode store methods deliberately throw, so the profile must never call them.
 for (const databaseMode of [true, false]) {
-  const file = 'app/clientes/[id]/page.tsx';
+  const file = 'app/clientes/[id]/ClientProfile.tsx';
   const source = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
   const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const componentStub = new Proxy({ __esModule: true, default: () => null }, { get: (target, key) => key in target ? target[key] : () => null });
   const imports = Object.fromEntries(ast.statements.filter(ts.isImportDeclaration).map(node => [node.moduleSpecifier.text, componentStub]));
-  let stateIndex = 0, demoCalls = 0;
+  let demoCalls = 0;
   const client = { id: 'client1', organizationId: 'org1', companyName: 'Cliente QA', createdAt: '2026-12-02T00:00:00Z', commercialStatus: 'active' };
   const react = { createElement: (type, props, ...children) => ({ type, props, children }), useEffect: () => {}, useCallback: callback => callback,
-    useState: initial => { const index = stateIndex++; return [index === 0 ? client : index === 7 ? false : initial, () => {}]; } };
+    useState: initial => [initial, () => {}] };
   Object.assign(imports, {
     react,
+    '../../../components/ui/server-page': { useServerPage: data => ({ data, controls: null }) },
     'next/navigation': { useParams: () => ({ id: 'client1' }), useRouter: () => ({ push: () => {} }) },
     '../../../hooks/useMounted': { useMounted: () => true }, '../../../hooks/useWritePermission': { useWritePermission: () => true },
     '../../../lib/data-mode': { isDatabaseDataMode: databaseMode },
@@ -312,7 +313,7 @@ for (const databaseMode of [true, false]) {
     '../../../lib/store': { useTenantStore: () => ({ clients: [client], proposals: [], contracts: [], charges: [], onboardings: [], publications: [], tasks: [], historyEvents: [], teamMembers: [],
       checkLimit: () => { demoCalls++; if (databaseMode) throw Error('Operação demonstrativa indisponível no modo real.'); return false; } }) },
   });
-  const rendered = load(file, imports).default();
+  const rendered = load(file, imports).default({ header: databaseMode ? { client, tasks:true, publications:true, summary:{taskCount:0,pending:0,late:0} } : null });
   equal(!!rendered, true, 'The populated client profile must render without invoking disabled store functions');
   equal(demoCalls, databaseMode ? 0 : 1, 'Only sandbox profiles consult the demo task limit');
 }

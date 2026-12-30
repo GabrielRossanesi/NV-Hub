@@ -79,8 +79,9 @@ async function seed(from,to) {
 }
 async function plan() {
   for(const table of ['client','task','publication']){
-    const order=table==='publication'?'"scheduledDate" DESC, id DESC':'"createdAt" DESC, id DESC';
-    const statement='EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) SELECT id FROM public.'+table+' WHERE "organizationId"=\'lab-a\' ORDER BY '+order+' LIMIT 24';
+    const order='"createdAt" DESC, id DESC';
+    const where=table==='publication'?' AND "archivedAt" IS NULL':'';
+    const statement='EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) SELECT * FROM public.'+table+' WHERE "organizationId"=\'lab-a\' AND status<>\'archived\''+where+' ORDER BY '+order+' LIMIT 24';
     const explain=async()=> {
       const plan=(await db.$queryRawUnsafe(statement))[0]['QUERY PLAN'][0];
       return [plan.Plan.Plans[0]['Node Type'],plan.Plan['Shared Hit Blocks'],plan['Execution Time']];
