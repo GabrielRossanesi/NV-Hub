@@ -1,8 +1,8 @@
 import { loadPortalAccess } from '../../../../../../lib/portal-access';
-import { portalAdSummaries } from '../../../../../../lib/portal-ads';
+import { adCsvRows, portalAdSummaries } from '../../../../../../lib/portal-ads';
 import { portalOverview, portalReports } from '../../../../../../lib/portal-data';
 import { portalPeriod } from '../../../../../../lib/portal-period';
-import { portalModules, portalReportServices } from '../../../../../../lib/portal-policy';
+import { portalReportServices } from '../../../../../../lib/portal-policy';
 import prisma from '../../../../../../lib/prisma';
 import { taskDay } from '../../../../../../lib/task-template-plan';
 
@@ -51,16 +51,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ acce
       add('Social Media', 'Programadas ou aprovadas', view.scheduled);
       add('Social Media', 'Aguardando aprovação', view.pending);
     }
-    for (const { accounts } of ads) for (const account of accounts) {
-      const name = [portalModules[account.provider], account.label || 'Conta de anúncios'].join(' / ');
-      const metrics = account.totals;
-      for (const [label, value] of [['Investimento', metrics?.spend], ['Impressões', metrics?.impressions],
-        ['Cliques', metrics?.clicks], ['Conversões atribuídas', metrics?.conversions]] as const) {
-        rows.push([name, label, value == null ? 'Indisponível' : String(value), account.currency ?? '',
-          account.period.start, account.period.end, 'Atual', account.source, account.zone ?? '', account.timing,
-          account.syncedAt?.toISOString() ?? '', account.failed ? 'Falha na última tentativa' : account.syncedAt ? 'Sincronizado' : 'Aguardando']);
-      }
-    }
+    for (const { accounts } of ads) rows.push(...accounts.flatMap(adCsvRows));
     return exportCsv(rows, 'relatorio-de-resultados.csv');
   }
   const report = await prisma.clientPortalReport.findFirst({ where: { ...portalReports(result.access, result.access.grants.reads), id: reportId },
