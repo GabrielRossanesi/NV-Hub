@@ -32,6 +32,7 @@ model User {
   updatedAt          DateTime     @updatedAt
   sessions           Session[]
   accounts           Account[]
+  calendar           CalendarAccount?
   memberships        Member[]
   assignedTasks      Task[]     @relation("TaskAssignedUser")
   assignedLeads      CapturedLead[] @relation("LeadAssignedUser")
@@ -156,6 +157,7 @@ model Organization {
 }
 
 model Member {
+  calendar       CalendarSpace?
   id             String       @id @default(uuid())
   role           String       // "owner", "admin", "member", "viewer"
   disabledAt     DateTime?
@@ -804,3 +806,58 @@ model WriteIntent {
   @@map("write_intent")
 }
 
+
+
+// One Google identity per NV Hub user. Only this server integration opens the vault.
+model CalendarAccount {
+  userId String @id
+  user User @relation(fields:[userId], references:[id], onDelete:Cascade)
+  secret String?
+  pending String?
+  spaces CalendarSpace[]
+  @@map("calendar_account")
+}
+
+model CalendarSpace {
+  userId String
+  organizationId String
+  account CalendarAccount @relation(fields:[userId], references:[userId], onDelete:Cascade)
+  member Member @relation(fields:[organizationId,userId], references:[organizationId,userId],onDelete:Cascade)
+  settings String
+  revision Int @default(0)
+  syncedAt DateTime?
+  status String @default("pending")
+  events CalendarEvent[]
+  job CalendarJob?
+  @@id([organizationId,userId])
+  @@index([userId])
+  @@map("calendar_space")
+}
+
+model CalendarEvent {
+  id String @id
+  organizationId String
+  userId String
+  space CalendarSpace @relation(fields:[organizationId,userId], references:[organizationId,userId],onDelete:Cascade)
+  calendar String
+  remote String
+  series String?
+  firstDay String
+  lastDay String
+  title String
+  payload Json
+  @@unique([organizationId,userId,calendar,remote])
+  @@index([organizationId,userId,lastDay,firstDay])
+  @@map("calendar_event")
+}
+
+// No OAuth data or event content in the scheduler.
+model CalendarJob {
+  organizationId String
+  userId String
+  space CalendarSpace @relation(fields:[organizationId,userId], references:[organizationId,userId],onDelete:Cascade)
+  nextRun DateTime @default(now())
+  @@id([organizationId,userId])
+  @@index([nextRun])
+  @@map("calendar_job")
+}

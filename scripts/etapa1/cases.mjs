@@ -1,3 +1,4 @@
+import { calendarCases } from './calendar.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID, createHash } from 'node:crypto';
 import { performanceCases } from './performance.mjs';
@@ -487,6 +488,7 @@ export async function run({ admin, left, right, memory, report }) {
     assert.equal(await admin.task.count({where:{...scope,title:'Início',description:change.description,assignedUserId:'bravo',dueDate:new Date('2030-01-08')}}),1);
     assert.deepEqual((await admin.taskTemplate.findUnique({where:{id:model.id}})).steps,steps);
   });
+  await calendarCases({admin,left,right,memory,test});
   assert.equal(failures, 0);
   async function concurrent() {
     const pending = 'publication.updateMany';

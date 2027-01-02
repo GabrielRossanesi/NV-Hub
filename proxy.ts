@@ -20,7 +20,7 @@ const PUBLIC_PREFIXES = ['/a/', '/publicacao/', '/proposta/', '/api/auth/', '/ap
 // Rotas públicas exatas (landing e as bases das rotas públicas acima).
 // Capture authenticates with its own per-client API key, without a session cookie.
 // The task scheduler authenticates with CRON_SECRET in its route handler.
-const PUBLIC_EXACT = new Set(['/', '/login', '/a', '/publicacao', '/proposta', '/portal', '/portal/entrar', '/portal/convite', '/portal/recuperar', '/portal/redefinir', '/api/auth', '/api/leads/capture', '/api/cron/task-schedules', '/api/cron/portal-ads', '/api/client-portal']);
+const PUBLIC_EXACT = new Set(['/', '/login', '/a', '/publicacao', '/proposta', '/portal', '/portal/entrar', '/portal/convite', '/portal/recuperar', '/portal/redefinir', '/api/auth', '/api/leads/capture', '/api/cron/task-schedules', '/api/cron/portal-ads', '/api/cron/calendar', '/api/calendar/push', '/api/client-portal']);
 
 function isPublicPath(pathname: string): boolean {
   if (PUBLIC_EXACT.has(pathname)) return true;

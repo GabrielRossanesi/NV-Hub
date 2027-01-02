@@ -2,7 +2,8 @@ import type { Publication, TeamTask } from '../types';
 
 export type PlannerItem = {
   id: string;
-  kind: 'task' | 'publication';
+  kind: 'task' | 'publication' | 'event';
+  appointment?: import('./calendar/model').Appointment;
   title: string;
   date: string;
   clientId: string;
@@ -73,5 +74,5 @@ export function plannerItems(tasks: TeamTask[], publications: Publication[]): Pl
 }
 
 export function isPlannerOverdue(item: PlannerItem, today: string): boolean {
-  return !item.done && (!!item.date && item.date < today || item.status === 'overdue');
+  return item.kind !== 'event' && !item.done && (!!item.date && item.date < today || item.status === 'overdue');
 }
